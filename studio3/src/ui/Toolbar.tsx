@@ -8,24 +8,25 @@ import { errMsg } from '../util.ts';
 
 /* file I/O lives outside the component (plain async code; React Compiler only optimizes render logic) */
 async function openProjectFile(
-  f: File,
+  file: File,
   mediaIds: string[],
   replace: (p: Project) => void,
   setStatus: (s: string) => void,
 ) {
   try {
-    const p = sanitize(JSON.parse(await f.text()), mediaIds);
-    if (!p) throw new Error('not a studio v3 project');
-    replace(p);
-    setStatus(`Opened ${f.name}. Undo brings the previous project back.`);
+    const project = sanitize(JSON.parse(await file.text()), mediaIds);
+    if (!project) throw new Error('not a studio v3 project');
+    replace(project);
+    setStatus(`Opened ${file.name}. Undo brings the previous project back.`);
   } catch (e) {
     setStatus('Could not open: ' + errMsg(e));
   }
 }
+/* top bar: panel toggles, variant switch, undo/redo, open/save and the Render sheet */
 export default function Toolbar() {
   const view = useStudio(s => s.view),
     setView = useStudio(s => s.setView),
-    P = useProject(p => p),
+    project = useProject(p => p),
     media = useStudio(s => s.media);
   const undo = useStudio(s => s.undo),
     redo = useStudio(s => s.redo),
@@ -34,24 +35,18 @@ export default function Toolbar() {
   const setVariantProject = useStudio(s => s.setVariantProject),
     replace = useStudio(s => s.replace),
     setStatus = useStudio(s => s.setStatus);
-  const [sheet, setSheet] = useState(false),
-    file = useRef<HTMLInputElement>(null);
+  const [renderSheetOpen, setRenderSheetOpen] = useState(false),
+    fileInput = useRef<HTMLInputElement>(null);
+  const mediaIds = () => media.map(m => m.id);
   const save = () => {
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(P, null, 1)], { type: 'application/json' }));
-    a.download = `${P.variant}-project.json`;
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(project, null, 1)], { type: 'application/json' }));
+    a.download = `${project.variant}-project.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
-    setStatus(`Saved ${P.variant}-project.json to your downloads.`);
+    setStatus(`Saved ${project.variant}-project.json to your downloads.`);
   };
-  const load = (f: File) =>
-    openProjectFile(
-      f,
-      media.map(m => m.id),
-      replace,
-      setStatus,
-    );
   return (
     <div className="toolbar">
       <button
@@ -62,19 +57,14 @@ export default function Toolbar() {
         <Icon d={I.side} />
       </button>
       <div>
-        <div className="title">{VARIANTS[P.variant].title}</div>
+        <div className="title">{VARIANTS[project.variant].title}</div>
         <div className="sub">John Summit · particle film · studio 3</div>
       </div>
       <span style={{ width: 14 }} />
       <Segmented
-        value={P.variant}
+        value={project.variant}
         options={{ wyhi: 'Where Your Heart Is', experts: 'Experts Only' }}
-        onChange={v =>
-          setVariantProject(
-            v,
-            media.map(m => m.id),
-          )
-        }
+        onChange={v => setVariantProject(v, mediaIds())}
       />
       <span className="spacer" />
       <button className="tb" title="Undo (Ctrl+Z)" disabled={!canUndo} onClick={undo}>
@@ -84,24 +74,24 @@ export default function Toolbar() {
         <Icon d={I.redo} />
       </button>
       <span style={{ width: 6 }} />
-      <button className="tb" title="Open a project file" onClick={() => file.current?.click()}>
+      <button className="tb" title="Open a project file" onClick={() => fileInput.current?.click()}>
         Open…
       </button>
       <button className="tb" title="Save the project as a file" onClick={save}>
         Save
       </button>
       <input
-        ref={file}
+        ref={fileInput}
         type="file"
         accept=".json"
         hidden
         onChange={e => {
-          const f = e.target.files?.[0];
+          const file = e.target.files?.[0];
           e.target.value = '';
-          if (f) load(f);
+          if (file) void openProjectFile(file, mediaIds(), replace, setStatus);
         }}
       />
-      <button className="tb prominent" onClick={() => setSheet(true)}>
+      <button className="tb prominent" onClick={() => setRenderSheetOpen(true)}>
         <Icon d={I.render} /> Render
       </button>
       <button
@@ -111,7 +101,7 @@ export default function Toolbar() {
       >
         <Icon d={I.sideR} />
       </button>
-      {sheet && <RenderSheet onClose={() => setSheet(false)} />}
+      {renderSheetOpen && <RenderSheet onClose={() => setRenderSheetOpen(false)} />}
     </div>
   );
 }

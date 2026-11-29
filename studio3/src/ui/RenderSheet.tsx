@@ -13,6 +13,7 @@ import {
   type RenderState,
 } from '../runtime.ts';
 import { barT, tBar, DUR, fmt, SECTIONS } from '../model/song.ts';
+import type { Clip } from '../model/types.ts';
 
 /** 3 h 05 min · 12 min · 40 s */
 const fmtDur = (s: number) => {
@@ -25,54 +26,60 @@ const QUALITY_OPTIONS = Object.fromEntries(Object.entries(RENDER_PRESETS).map(([
   RenderPresetName,
   string
 >;
+
+/** the chosen range in seconds, clipped to the song */
+function rangeSeconds(range: string, selectedClip: Clip | undefined): [t0: number, t1: number] {
+  if (range === 'song') return [0, DUR];
+  if (range === 'clip' && selectedClip)
+    return [Math.max(0, barT(selectedClip.start)), Math.min(DUR, barT(selectedClip.end))];
+  const s = SECTIONS[+range.slice(1)];
+  return [Math.max(0, barT(s[0])), Math.min(DUR, barT(s[1]))];
+}
+
+/* the Render movie dialog: range, quality, file name, time estimate, progress */
 export function RenderSheet({ onClose }: { onClose: () => void }) {
-  const P = useProject(p => p),
-    sel = useStudio(s => s.selection);
-  const selClip = sel.kind === 'clip' ? P.clips.find(c => c.id === sel.id) : undefined;
+  const project = useProject(p => p),
+    selection = useStudio(s => s.selection);
+  const selectedClip = selection.kind === 'clip' ? project.clips.find(c => c.id === selection.id) : undefined;
   /* 'song', 'clip' or 's<section index>' */
   const ranges: Record<string, string> = {
     song: 'Whole song',
-    ...(selClip ? { clip: 'Selected clip' } : {}),
+    ...(selectedClip ? { clip: 'Selected clip' } : {}),
     ...Object.fromEntries(SECTIONS.map(([a, , n], k) => ['s' + k, `${n} (${fmt(barT(Math.max(a, tBar(0))))})`])),
   };
   const [range, setRange] = useState('song'),
-    [q, setQ] = useState<RenderPresetName>('draft'),
-    [name, setName] = useState(P.variant === 'experts' ? 'Experts Only' : 'Where Your Heart Is');
-  const [prog, setProg] = useState<RenderProgress | null>(null),
+    [quality, setQuality] = useState<RenderPresetName>('draft'),
+    [name, setName] = useState(project.variant === 'experts' ? 'Experts Only' : 'Where Your Heart Is');
+  const [progress, setProgress] = useState<RenderProgress | null>(null),
     [result, setResult] = useState<RenderState | null>(null),
     /* measured seconds per frame, per quality */
     [perFrame, setPerFrame] = useState<Partial<Record<RenderPresetName, number>>>({}),
     [measuring, setMeasuring] = useState(false);
-  const span = () => {
-    if (range === 'song') return [0, DUR];
-    if (range === 'clip' && selClip) return [Math.max(0, barT(selClip.start)), Math.min(DUR, barT(selClip.end))];
-    const s = SECTIONS[+range.slice(1)];
-    return [Math.max(0, barT(s[0])), Math.min(DUR, barT(s[1]))];
-  };
-  const [t0, t1] = span(),
-    preset: (typeof RENDER_PRESETS)[RenderPresetName] = RENDER_PRESETS[q],
+  const [t0, t1] = rangeSeconds(range, selectedClip),
+    preset: (typeof RENDER_PRESETS)[RenderPresetName] = RENDER_PRESETS[quality],
     frames = Math.round((t1 - t0) * preset.fps),
     isMaster = 'output' in preset && preset.output === 'prores',
-    spf = perFrame[q];
+    secondsPerFrame = perFrame[quality];
   const measure = async () => {
     setMeasuring(true);
-    const s = await measureRender(preset, (t0 + t1) / 2);
-    if (s != null) setPerFrame(m => ({ ...m, [q]: s }));
+    const seconds = await measureRender(preset, (t0 + t1) / 2);
+    if (seconds != null) setPerFrame(m => ({ ...m, [quality]: seconds }));
     setMeasuring(false);
   };
   const start = async () => {
     setResult(null);
-    setProg({ done: 0, total: frames });
-    const r = await renderRange(t0, t1, { ...preset, name: `${name} ${q}`.replace(/[^A-Za-z0-9 _.-]/g, '') }, setProg);
-    setResult(r);
-    setProg(null);
+    setProgress({ done: 0, total: frames });
+    const fileName = `${name} ${quality}`.replace(/[^A-Za-z0-9 _.-]/g, '');
+    const state = await renderRange(t0, t1, { ...preset, name: fileName }, setProgress);
+    setResult(state);
+    setProgress(null);
   };
-  const busy = !!prog;
+  const busy = !!progress;
   return (
     <Dialog.Root
       open
-      onOpenChange={o => {
-        if (!o && !busy) onClose();
+      onOpenChange={open => {
+        if (!open && !busy) onClose();
       }}
     >
       <Dialog.Portal>
@@ -91,7 +98,7 @@ export function RenderSheet({ onClose }: { onClose: () => void }) {
           <div className="row">
             <div className="lab static">Quality</div>
             <div className="ctl">
-              <Popup value={q} options={QUALITY_OPTIONS} onChange={setQ} />
+              <Popup value={quality} options={QUALITY_OPTIONS} onChange={setQuality} />
             </div>
           </div>
           <div className="row">
@@ -122,8 +129,8 @@ export function RenderSheet({ onClose }: { onClose: () => void }) {
           <div className="kv">
             <span>Render time</span>
             <b>
-              {spf != null ? (
-                `≈ ${fmtDur(spf * frames)} (${spf.toFixed(2)} s a frame on this computer)`
+              {secondsPerFrame != null ? (
+                `≈ ${fmtDur(secondsPerFrame * frames)} (${secondsPerFrame.toFixed(2)} s a frame on this computer)`
               ) : (
                 <button className="tb" disabled={busy || measuring} onClick={() => void measure()}>
                   {measuring ? 'Measuring…' : 'Measure'}
@@ -131,20 +138,20 @@ export function RenderSheet({ onClose }: { onClose: () => void }) {
               )}
             </b>
           </div>
-          {prog && (
+          {progress && (
             <>
               <div className="progress">
-                <i style={{ width: (100 * prog.done) / Math.max(1, prog.total) + '%' }} />
+                <i style={{ width: (100 * progress.done) / Math.max(1, progress.total) + '%' }} />
               </div>
               <div className="kv">
                 <span>
-                  {prog.encoding
+                  {progress.encoding
                     ? isMaster
                       ? 'Finishing the master and making the MP4 copy…'
                       : 'Encoding MP4…'
-                    : `Frame ${prog.done} of ${prog.total}`}
+                    : `Frame ${progress.done} of ${progress.total}`}
                 </span>
-                <b>{prog.left != null ? `~${fmtDur(prog.left)} left` : ''}</b>
+                <b>{progress.left != null ? `~${fmtDur(progress.left)} left` : ''}</b>
               </div>
             </>
           )}

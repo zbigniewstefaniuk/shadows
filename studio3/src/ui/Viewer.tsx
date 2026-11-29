@@ -6,72 +6,83 @@ import { fmt, fmtBar, tBar, barT, BEAT, DUR, sectionAt, clamp } from '../model/s
 import { tearShare } from '../model/derive.ts';
 import { errMsg } from '../util.ts';
 
-let started = false;
+/* The engine is a one-time, app-wide singleton with no teardown, so it is started once per page load
+   (React's "initializing the application" pattern), not once per mount. */
+let runtimeStarted = false;
+
+/* centre column: the particle canvas, its HUD and the transport */
 export default function Viewer() {
-  const cv = useRef<HTMLCanvasElement>(null),
-    au = useRef<HTMLAudioElement>(null);
-  const [err, setErr] = useState('');
+  const canvasRef = useRef<HTMLCanvasElement>(null),
+    audioRef = useRef<HTMLAudioElement>(null);
+  const [engineError, setEngineError] = useState('');
   useEffect(() => {
-    const canvas = cv.current,
-      audio = au.current;
-    if (started || !canvas || !audio) return;
-    started = true;
+    const canvas = canvasRef.current,
+      audio = audioRef.current;
+    if (runtimeStarted || !canvas || !audio) return;
+    runtimeStarted = true;
     startRuntime(canvas, audio).catch((e: unknown) => {
-      setErr(errMsg(e));
+      setEngineError(errMsg(e));
       console.error(e);
     });
   }, []);
   /* skim: drag across the picture (8 s per width); click = play/pause */
-  const drag = useRef<{ x: number; t: number; moved: boolean; was: boolean } | null>(null);
-  const onDown = (e: PointerEvent<HTMLCanvasElement>) => {
+  const skim = useRef<{ startX: number; startT: number; moved: boolean; wasPlaying: boolean } | null>(null);
+  const onPointerDown = (e: PointerEvent<HTMLCanvasElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { x: e.clientX, t: playState().t, moved: false, was: playState().playing };
+    skim.current = { startX: e.clientX, startT: playState().t, moved: false, wasPlaying: playState().playing };
   };
-  const onMove = (e: PointerEvent<HTMLCanvasElement>) => {
-    const d = drag.current;
-    if (!d) return;
-    const dx = e.clientX - d.x;
-    if (!d.moved && Math.abs(dx) > 4) {
-      d.moved = true;
-      if (d.was) setPlaying(false);
+  const onPointerMove = (e: PointerEvent<HTMLCanvasElement>) => {
+    const s = skim.current;
+    if (!s) return;
+    const dx = e.clientX - s.startX;
+    if (!s.moved && Math.abs(dx) > 4) {
+      s.moved = true;
+      if (s.wasPlaying) setPlaying(false);
     }
-    if (d.moved) seek(clamp(d.t + (dx / e.currentTarget.getBoundingClientRect().width) * 8, 0, DUR - 0.01));
+    if (s.moved) seek(clamp(s.startT + (dx / e.currentTarget.getBoundingClientRect().width) * 8, 0, DUR - 0.01));
   };
-  const onUp = () => {
-    const d = drag.current;
-    drag.current = null;
-    if (!d) return;
-    if (!d.moved) setPlaying(!playState().playing);
-    else if (d.was) setPlaying(true);
+  const onPointerUp = () => {
+    const s = skim.current;
+    skim.current = null;
+    if (!s) return;
+    if (!s.moved) setPlaying(!playState().playing);
+    else if (s.wasPlaying) setPlaying(true);
   };
   return (
     <div className="viewer">
       <div className="stage">
-        <canvas ref={cv} width="540" height="960" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} />
+        <canvas
+          ref={canvasRef}
+          width="540"
+          height="960"
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+        />
         <Hud />
-        {err && (
+        {engineError && (
           <div className="toast err" style={{ bottom: 'auto', top: 40 }}>
-            Engine error: {err}
+            Engine error: {engineError}
           </div>
         )}
       </div>
       <Transport />
-      <audio ref={au} src="/assets/track.m4a" preload="auto" />
+      <audio ref={audioRef} src="/assets/track.m4a" preload="auto" />
     </div>
   );
 }
+/* overlay on the picture: section name, air speed vs. grip, share tearing off, build status */
 function Hud() {
   const t = usePlay(s => Math.round(s.t * 15) / 15);
   const grip = useStudio(s => Number(s.valueAt('grip', t))),
     gripVar = useProject(p => p.scene.gripVar),
-    building = useStudio(s => s.status);
-  const C = RT.C,
-    speed = C ? C.speedAt(t) : 0,
-    sec = sectionAt(tBar(t)),
+    status = useStudio(s => s.status);
+  const speed = RT.C ? RT.C.speedAt(t) : 0,
+    [, , sectionName] = sectionAt(tBar(t)),
     share = tearShare(speed, grip, gripVar);
   return (
     <div className="hud">
-      <span>{sec[2]}</span>
+      <span>{sectionName}</span>
       <span
         className={share > 0 ? 'hot' : ''}
         title="Fastest air speed any part of the image feels right now (motion + wind) · fall-off speed"
@@ -83,10 +94,11 @@ function Hud() {
           {Math.round(share * 100)}% tearing off
         </span>
       )}
-      {building ? <span>{building}</span> : null}
+      {status ? <span>{status}</span> : null}
     </div>
   );
 }
+/* play/pause, beat and cut stepping, timecode and preview quality */
 function Transport() {
   const t = usePlay(s => s.t),
     playing = usePlay(s => s.playing),
