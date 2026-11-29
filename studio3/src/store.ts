@@ -58,5 +58,3 @@ export const currentProject = (): Project => loaded(useStudio.getState().project
 export function useProject<T>(selector: (p: Project) => T): T {
   return useStudio(s => selector(loaded(s.project)));
 }
-export { VARIANTS } from './model/project.ts';
-export { barT, tBar, BAR_START, BAR_END } from './model/song.ts';
