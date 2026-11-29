@@ -11,22 +11,27 @@ function coverData(img, W, H, fx = .5, fy = .5) {
   const s = Math.max(W / img.width, H / img.height), w = img.width * s, h = img.height * s;
   x.drawImage(img, clamp(W / 2 - fx * w, W - w, 0), clamp(H / 2 - fy * h, H - h, 0), w, h); return x.getImageData(0, 0, W, H).data;
 }
-async function loadDepth(m) {   // prefers the 16-bit Depth Anything V2 Large map (<id>_depthL.png: R = high byte, G = low byte), else the old 8-bit map
-  for (const [src, packed] of [[m.depth.replace(/_depth\.png$/, '_depthL.png'), true], [m.depth, false]]) {
+async function loadDepth(m) {   // the Small model's <id>_depth.png first (the user preferred it: its softer depth bends where the Large
+  // model's sharper <id>_depthL.png opened gaps on orbits); the 16-bit Large map only if a photo has no _depth.png
+  for (const [src, packed] of [[m.depth, false], [m.depth.replace(/_depth\.png$/, '_depthL.png'), true]]) {
     try { const r = await fetch(src); if (!r.ok) continue; return { bmp: await createImageBitmap(await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }), packed }; }
     catch (e) { /* try the next one */ }
   }
   throw new Error('could not load the depth map for ' + m.id);
 }
 function coverDepth(D, W, H, fx = .5, fy = .5) {   // the depth cover-cropped exactly like coverData, as floats 0..1 (bilinear, no 8-bit rounding)
-  const iw = D.bmp.width, ih = D.bmp.height, c = document.createElement('canvas'); c.width = iw; c.height = ih; const x = c.getContext('2d', { willReadFrequently: true });
-  x.drawImage(D.bmp, 0, 0); const p = x.getImageData(0, 0, iw, ih).data, src = new Float32Array(iw * ih);
-  for (let k = 0; k < iw * ih; k++) src[k] = D.packed ? (p[4 * k] * 256 + p[4 * k + 1]) / 65535 : p[4 * k] / 255;
-  const s = Math.max(W / iw, H / ih), ox = clamp(W / 2 - fx * iw * s, W - iw * s, 0), oy = clamp(H / 2 - fy * ih * s, H - ih * s, 0), out = new Float32Array(W * H);
+  return coverPacked(D.bmp, W, H, fx, fy, D.packed)[0];
+}
+function coverPacked(bmp, W, H, fx = .5, fy = .5, packed = true) {   // [depth (R,G 16-bit, or R 8-bit), B channel 0..1], cover-cropped like coverData
+  const iw = bmp.width, ih = bmp.height, c = document.createElement('canvas'); c.width = iw; c.height = ih; const x = c.getContext('2d', { willReadFrequently: true });
+  x.drawImage(bmp, 0, 0); const p = x.getImageData(0, 0, iw, ih).data, sd = new Float32Array(iw * ih), sb = new Float32Array(iw * ih);
+  for (let k = 0; k < iw * ih; k++) { sd[k] = packed ? (p[4 * k] * 256 + p[4 * k + 1]) / 65535 : p[4 * k] / 255; sb[k] = p[4 * k + 2] / 255; }
+  const s = Math.max(W / iw, H / ih), ox = clamp(W / 2 - fx * iw * s, W - iw * s, 0), oy = clamp(H / 2 - fy * ih * s, H - ih * s, 0), od = new Float32Array(W * H), ob = new Float32Array(W * H);
   for (let Y = 0; Y < H; Y++) { const sy = clamp((Y + .5 - oy) / s - .5, 0, ih - 1), y0 = Math.floor(sy), y1 = Math.min(ih - 1, y0 + 1), ty = sy - y0;
-    for (let X = 0; X < W; X++) { const sx = clamp((X + .5 - ox) / s - .5, 0, iw - 1), x0 = Math.floor(sx), x1 = Math.min(iw - 1, x0 + 1), tx = sx - x0;
-      out[Y * W + X] = (src[y0 * iw + x0] * (1 - tx) + src[y0 * iw + x1] * tx) * (1 - ty) + (src[y1 * iw + x0] * (1 - tx) + src[y1 * iw + x1] * tx) * ty; } }
-  return out;
+    for (let X = 0; X < W; X++) { const sx = clamp((X + .5 - ox) / s - .5, 0, iw - 1), x0 = Math.floor(sx), x1 = Math.min(iw - 1, x0 + 1), tx = sx - x0,
+        a = y0 * iw + x0, b = y0 * iw + x1, c2 = y1 * iw + x0, d = y1 * iw + x1, w00 = (1 - tx) * (1 - ty), w10 = tx * (1 - ty), w01 = (1 - tx) * ty, w11 = tx * ty;
+      od[Y * W + X] = sd[a] * w00 + sd[b] * w10 + sd[c2] * w01 + sd[d] * w11; ob[Y * W + X] = sb[a] * w00 + sb[b] * w10 + sb[c2] * w01 + sb[d] * w11; } }
+  return [od, ob];
 }
 const newT = () => ({ pos: new Float32Array(NMAX * 4), col: new Uint8ClampedArray(NMAX * 4), gain: 1, video: null });
 let SZ = 64;
@@ -48,12 +53,41 @@ function blur121(src, W, H, C) {   // separable [1 2 1] blur on a C-channel floa
     for (let c = 0; c < C; c++) out[o + c] = (tmp[a + c] + 2 * tmp[o + c] + tmp[b + c]) * .25; }
   return out;
 }
+function boxBlur(src, W, H, R) {   // separable box blur of radius R (running sums, clamped edges)
+  const n = W * H, t = new Float32Array(n), o = new Float32Array(n), d = 2 * R + 1;
+  for (let y = 0; y < H; y++) { const r = y * W; let s = 0; for (let x = -R; x <= R; x++) s += src[r + clamp(x, 0, W - 1)];
+    for (let x = 0; x < W; x++) { t[r + x] = s / d; s += src[r + Math.min(W - 1, x + R + 1)] - src[r + Math.max(0, x - R)]; } }
+  for (let x = 0; x < W; x++) { let s = 0; for (let y = -R; y <= R; y++) s += t[clamp(y, 0, H - 1) * W + x];
+    for (let y = 0; y < H; y++) { o[y * W + x] = s / d; s += t[Math.min(H - 1, y + R + 1) * W + x] - t[Math.max(0, y - R) * W + x]; } }
+  return o;
+}
+function softenSteps(z, member, W, H, R = 14, CAPS = .04) {
+  // smooth local surface of the layer = normalised 3-pass box blur (~Gaussian, sigma ~ 1.7 R px) over the layer's own pixels only;
+  // each pixel's deviation from it goes through CAPS * tanh(e / CAPS) (symmetric: steps forward and back both shrink)
+  const n = W * H, a = new Float32Array(n), w = new Float32Array(n);
+  for (let k = 0; k < n; k++) if (member(k)) { a[k] = z[k]; w[k] = 1; }
+  let ab = a, wb = w; for (let p = 0; p < 3; p++) { ab = boxBlur(ab, W, H, R); wb = boxBlur(wb, W, H, R); }
+  for (let k = 0; k < n; k++) if (w[k] && wb[k] > .05) { const base = ab[k] / wb[k], e = z[k] - base; z[k] = base + CAPS * Math.tanh(e / CAPS); }
+}
 function dirMin(src, W, H, R, dx, dy) {   // min over the R pixels on ONE side of each pixel (dx/dy = -1/0/1), excluding the pixel itself
   const out = new Float32Array(W * H);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let m = 9;
     for (let s = 1; s <= R; s++) { const xx = x + dx * s, yy = y + dy * s; if (xx < 0 || xx >= W || yy < 0 || yy >= H) break; const v = src[yy * W + xx]; if (v < m) m = v; }
     out[y * W + x] = m; }
   return out;
+}
+function capThin(z, member, W, H, RB = 16, CAP = .03) {   // step 4b of depthLayers, also used by the baked layers; returns how many pixels moved > .01
+  // Thin protrusions only (lower surface of the same layer on both sides - left+right or above+below - within RB px) are pulled back
+  // to at most ~CAP in front of it with a soft tanh curve. Faces and body relief pass unchanged; the rim of a large surface is left alone.
+  const n = W * H, v = new Float32Array(n); let moved = 0;
+  for (let k = 0; k < n; k++) v[k] = member(k) ? z[k] : 9;   // other layer ignored
+  const mL = dirMin(v, W, H, RB, -1, 0), mR = dirMin(v, W, H, RB, 1, 0), mU = dirMin(v, W, H, RB, 0, -1), mD = dirMin(v, W, H, RB, 0, 1);
+  for (let k = 0; k < n; k++) {
+    if (v[k] > 5) continue;
+    const h = mL[k] < 5 && mR[k] < 5 ? Math.max(mL[k], mR[k]) : 9, vv = mU[k] < 5 && mD[k] < 5 ? Math.max(mU[k], mD[k]) : 9, base = Math.min(h, vv), e = z[k] - base;
+    if (base < 5 && e > 0) { const zn = base + CAP * Math.tanh(e / CAP); if (z[k] - zn > .01) moved++; z[k] = zn; }
+  }
+  return moved;
 }
 function rangeFilter(d, W, H, R) {   // local min and max in a (2R+1)^2 window (separable)
   const n = W * H, a = new Float32Array(n), b = new Float32Array(n), mn = new Float32Array(n), mx = new Float32Array(n);
@@ -140,16 +174,12 @@ function depthLayers(px, depth, W, H) {   // px: RGBA bytes, depth: Float32 0..1
   //      is untouched because each layer is capped against itself.
   //      Only THIN protrusions count: lower surface on both sides (left+right or above+below) within RB px. The rim of a large near surface
   //      (p3's wall next to his face) has itself on one side, so it is left alone - bending such rims smeared the wall across the face.
-  const RB = 16, CAP = .03; let nCapped = 0;
-  for (const want of [1, 0]) {
-    const v = new Float32Array(n); for (let k = 0; k < n; k++) v[k] = fgm[k] === want ? z[k] : 9;   // other layer ignored
-    const mL = dirMin(v, W, H, RB, -1, 0), mR = dirMin(v, W, H, RB, 1, 0), mU = dirMin(v, W, H, RB, 0, -1), mD = dirMin(v, W, H, RB, 0, 1);
-    for (let k = 0; k < n; k++) {
-      if (fgm[k] !== want) continue;
-      const h = mL[k] < 5 && mR[k] < 5 ? Math.max(mL[k], mR[k]) : 9, vv = mU[k] < 5 && mD[k] < 5 ? Math.max(mU[k], mD[k]) : 9, base = Math.min(h, vv), e = z[k] - base;
-      if (base < 5 && e > 0) { const zn = base + CAP * Math.tanh(e / CAP); if (want && z[k] - zn > .01) nCapped++; z[k] = zn; }
-    }
-  }
+  const nCapped = capThin(z, k => fgm[k] === 1, W, H);   // each layer is capped against itself (the count is for the subject)
+  capThin(z, k => fgm[k] === 0, W, H);
+  // 4c - soften steps inside each layer (the user's "close the arm/hand tears"): an arm or hand in front of the body is too wide for the
+  //      thin cap, so on orbits its outline tore open. Depth deviations from a smooth local surface of the same layer are compressed with
+  //      a soft curve - an arm 0.1 in front of the chest comes back to ~0.05 - while face relief (a few hundredths) passes nearly unchanged.
+  softenSteps(z, k => fgm[k] === 1, W, H); softenSteps(z, k => fgm[k] === 0, W, H);
   // 5 - clean plate: background colour + depth painted in behind the subject and over a 2-px fringe ring around it
   const dil = rangeFilter(fgm, W, H, 2)[1], ring = new Uint8Array(n), wt = new Float32Array(n), pv = new Float32Array(n * 4);
   for (let k = 0; k < n; k++) { ring[k] = dil[k] > 0 && !fgm[k] ? 1 : 0; wt[k] = dil[k] > 0 ? 0 : 1; pv[4 * k] = col[3 * k]; pv[4 * k + 1] = col[3 * k + 1]; pv[4 * k + 2] = col[3 * k + 2]; pv[4 * k + 3] = z[k]; }
@@ -169,18 +199,31 @@ function portrait(img, D, fx, fy) {
   // Importance sampling. The dim, defocused background layer (the clean plate under the subject included) gets density BGD; the subject layer
   // gets density 1 on top. So faces get ~1.5-2x the particles of uniform sampling and the background ~3-4x fewer, larger ones. Size compensates
   // density (light per area ~ density x size^2), so every layer keeps exactly the brightness it had with uniform sampling.
-  const BGD = .25, dens = new Float32Array(n), rowC = new Float64Array(H + 1), colC = new Float32Array(n); let tot = 0;
-  for (let k = 0; k < n; k++) { dens[k] = BGD + L.fgw[k]; tot += dens[k]; }
-  for (let y = 0; y < H; y++) { const o = y * W; let s = 0; for (let x = 0; x < W; x++) { s += dens[o + x]; colC[o + x] = s; } for (let x = 0; x < W; x++) colC[o + x] /= s; rowC[y + 1] = rowC[y] + s; }
-  for (let y = 1; y <= H; y++) rowC[y] /= rowC[H];
-  const mean = tot / n, sz = r => Math.min(200, Math.round(64 * Math.sqrt(mean / r)));   // size byte for a layer of relative density r (64 = 1x)
+  // Overscan (the user's "no black edge wedges"): the background continues MX/MY px past every photo edge - the clean plate (artist
+  // removed) mirrored at the edge, fading out towards the outer border - so strong orbits reveal a soft fade, not a black wedge.
+  const BGD = .25, MB = .6 * BGD, MX = Math.round(.08 * W), MY = Math.round(.08 * H), We = W + 2 * MX, He = H + 2 * MY;
+  const dens = new Float32Array(We * He), rowC = new Float64Array(He + 1), colC = new Float32Array(We * He); let tot = 0;
+  const mir = (q, N) => { q = ((q % (2 * N)) + 2 * N) % (2 * N); return q < N ? q : 2 * N - 1 - q; };
+  for (let ye = 0; ye < He; ye++) for (let xe = 0; xe < We; xe++) { const x = xe - MX, y = ye - MY, d = x >= 0 && x < W && y >= 0 && y < H ? BGD + L.fgw[y * W + x] : MB; dens[ye * We + xe] = d; tot += d; }
+  for (let y = 0; y < He; y++) { const o = y * We; let s = 0; for (let x = 0; x < We; x++) { s += dens[o + x]; colC[o + x] = s; } for (let x = 0; x < We; x++) colC[o + x] /= s; rowC[y + 1] = rowC[y] + s; }
+  for (let y = 1; y <= He; y++) rowC[y] /= rowC[He];
+  const mean = tot / n, sz = r => Math.min(200, Math.round(64 * Math.sqrt(mean / r)));   // size byte for a layer of relative density r (64 = 1x; brightness as before)
   let ls = 0, ln = 0;
   for (let i = 0; i < NMAX; i++) {
     // the R2 point warped through the density's inverse CDF: still low-discrepancy, so every prefix (preview / draft counts) stays even
-    const a = r2v(i), b = r2u(i); let lo = 0, hi = H - 1; while (lo < hi) { const md = (lo + hi) >> 1; if (rowC[md + 1] < a) lo = md + 1; else hi = md; }
-    const y = lo, o = y * W, ty = clamp((a - rowC[y]) / Math.max(1e-12, rowC[y + 1] - rowC[y]), 0, 1); let l2 = 0, h2 = W - 1;
+    const a = r2v(i), b = r2u(i); let lo = 0, hi = He - 1; while (lo < hi) { const md = (lo + hi) >> 1; if (rowC[md + 1] < a) lo = md + 1; else hi = md; }
+    const ye = lo, o = ye * We, ty = clamp((a - rowC[ye]) / Math.max(1e-12, rowC[ye + 1] - rowC[ye]), 0, 1); let l2 = 0, h2 = We - 1;
     while (l2 < h2) { const md = (l2 + h2) >> 1; if (colC[o + md] < b) l2 = md + 1; else h2 = md; }
-    const x = l2, c0 = x ? colC[o + x - 1] : 0, tx = clamp((b - c0) / Math.max(1e-9, colC[o + x] - c0), 0, 1), u = (x + tx) / W, v = (y + ty) / H, k = o + x, f = L.fgw[k];
+    const xe = l2, c0 = xe ? colC[o + xe - 1] : 0, tx = clamp((b - c0) / Math.max(1e-9, colC[o + xe] - c0), 0, 1), u = (xe - MX + tx) / W, v = (ye - MY + ty) / H;
+    const x = xe - MX, y = ye - MY;
+    if (x < 0 || x >= W || y < 0 || y >= H) {   // overscan margin: mirrored clean plate, fading out
+      const k = mir(y, H) * W + mir(x, W), z = L.plate[4 * k + 3], s = (DREF - z) / DREF;
+      const fade = (1 - smooth(x < 0 ? -x / MX : x >= W ? (x - W + 1) / MX : 0)) * (1 - smooth(y < 0 ? -y / MY : y >= H ? (y - H + 1) / MY : 0));
+      T.pos.set([(u * 2 - 1) * .75 * s, (1 - 2 * v) * s, z, .25], 4 * i);
+      T.col[4 * i] = L.plate[4 * k] * fade; T.col[4 * i + 1] = L.plate[4 * k + 1] * fade; T.col[4 * i + 2] = L.plate[4 * k + 2] * fade; T.col[4 * i + 3] = sz(MB);
+      continue;
+    }
+    const k = y * W + x, f = L.fgw[k];
     // on the subject, a share BGD/(BGD+f) of the particles paints the clean plate behind it (hidden by occlusion until the camera reveals it); the fringe ring takes plate colour
     const plate = f > .5 && rnd(i * .7071 + 11.3) * (BGD + f) < BGD, usePlate = plate || L.ring[k], c = usePlate ? L.plate : L.col, ci = usePlate ? 4 * k : 3 * k;
     const z = plate ? L.plate[4 * k + 3] : L.z[k], s = (DREF - z) / DREF;   // ray-correct: slide each particle along its camera ray, so layers line up from the front
@@ -189,6 +232,64 @@ function portrait(img, D, fx, fy) {
     if (f > .5 && !plate && i % 7 === 0) { ls += .2126 * (c[ci] / 255) ** 2.2 + .7152 * (c[ci + 1] / 255) ** 2.2 + .0722 * (c[ci + 2] / 255) ** 2.2; ln++; }
   }
   T.gain = clamp(.2 / Math.max(.02, ls / Math.max(1, ln)), .55, 2.4); T.mask = L.mask; T.maskW = L.MW; T.maskH = L.MH; T.zs = L.zs; return T;
+}
+/* ========== baked two-layer photos (tools/bake_layers.py) ==========
+   The artist is cut out by an AI matte (BiRefNet), not guessed from depth thresholds: <id>_fg.jpg (edge colour decontaminated) +
+   <id>_fgL.png (artist depth R,G; matte B), over <id>_plate.jpg (background with the artist removed, LaMa) + <id>_bgL.png (its depth). */
+// OFF (2026-11-29): the matte-only subject made scenes worse - on p2 the AI cut-out picked the light beams as "the artist", and on p1 the
+// decks fell into the dim background (the depth split brings forward everything near, which gives the scenes their punch).
+// Kept switchable while the bake is reworked to combine the matte with the depth split.
+const USE_BAKED = false;
+async function loadBaked(m) {   // null when the photo has not been baked
+  const base = m.src.replace(/\.[^./]+$/, ''), bmp = async u => { const r = await fetch(u); if (!r.ok) throw new Error(u); return createImageBitmap(await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }); };
+  try { const [fgL, bgL, fg, plate] = await Promise.all([bmp(base + '_fgL.png'), bmp(base + '_bgL.png'), loadImg(base + '_fg.jpg'), loadImg(base + '_plate.jpg')]); return { fgL, bgL, fg, plate }; }
+  catch (e) { return null; }
+}
+function bakedLayers(F, dF, A, P, dB, W, H) {
+  const n = W * H, hF = new Float64Array(256), hB = new Float64Array(256);
+  for (let k = 0; k < n; k++) { if (A[k] > .5) hF[Math.round(clamp(dF[k], 0, 1) * 255)]++; else hB[Math.round(clamp(dB[k], 0, 1) * 255)]++; }
+  // the same depth -> z curve as depthLayers, hinged at the artist's far side (10th percentile of the artist's depth)
+  const th = pctl(hF, .1), capF = Math.max(.02, pctl(hF, .985) - th), capB = Math.max(.02, th - pctl(hB, .015)), kF = clamp(.3 / Math.max(.06, capF), .25, .85), kB = clamp(.5 / Math.max(.06, capB), .3, 1.1), POP = .3;
+  const zF = new Float32Array(n), zB = new Float32Array(n), near = new Float32Array(n);
+  for (let k = 0; k < n; k++) {
+    zF[k] = kF * clamp(dF[k] - th, -.5 * capF, 1.1 * capF);
+    const e = dB[k] - th; near[k] = smooth((e + .06) / .06);   // background things as near as the artist (crowd hands in front) are not pushed back
+    zB[k] = (e >= 0 ? kF * Math.min(e, 1.1 * capF) : kB * Math.max(e, -1.1 * capB)) - POP * (1 - near[k]);
+  }
+  capThin(zF, k => A[k] > .5, W, H); capThin(zB, () => true, W, H);   // thin protrusions (railing bars, raised hands) within each layer
+  const MW = Math.ceil(W / 3), MH = Math.ceil(H / 3), mk = new Float32Array(MW * MH);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) mk[Math.floor(y / 3) * MW + Math.floor(x / 3)] += A[y * W + x] / 9;
+  const mb = blur121(mk, MW, MH, 1), mask = new Uint8Array(MW * MH); for (let k = 0; k < mb.length; k++) mask[k] = Math.round(clamp(mb[k], 0, 1) * 255);
+  const zc = []; for (let y = 3; y < H - 3; y += 2) for (let x = 3; x < W - 3; x += 2) { const k = y * W + x; if (A[k] > .5 && (A[k - 3] < .5 || A[k + 3] < .5 || A[k - 3 * W] < .5 || A[k + 3 * W] < .5)) zc.push(zF[k]); }
+  zc.sort((a, b) => a - b); const zq = p => zc.length ? zc[Math.floor(p * (zc.length - 1))] : 0;
+  const rgb = px => { const c = new Float32Array(n * 3); for (let k = 0; k < n; k++) { c[3 * k] = px[4 * k]; c[3 * k + 1] = px[4 * k + 1]; c[3 * k + 2] = px[4 * k + 2]; } return blur121(c, W, H, 3); };
+  return { th, A, zF, zB, near, F: rgb(F), P: rgb(P), mask, MW, MH, zs: [zq(.35), zq(.65)], area: hF.reduce((s, v) => s + v, 0) / n };
+}
+function portraitBaked(B, fx, fy) {   // null if the matte found no artist (the depth-only path is used then)
+  const W = 900, H = 1200, n = W * H, [dF, A] = coverPacked(B.fgL, W, H, fx, fy), [dB] = coverPacked(B.bgL, W, H, fx, fy);
+  const L = bakedLayers(coverData(B.fg, W, H, fx, fy), dF, A, coverData(B.plate, W, H, fx, fy), dB, W, H);
+  if (L.area < .01) return null;
+  // importance sampling as in portrait(): background layer (the plate, everywhere) at density BGD, artist layer at density = matte on top.
+  // Artist particles keep full size, so their light per area equals the matte (soft hair edges come out translucent, no fringe);
+  // background particles are larger in proportion to their lower density, so the plate keeps its brightness.
+  const T = newT(), BGD = .25, dens = new Float32Array(n), rowC = new Float64Array(H + 1), colC = new Float32Array(n); let tot = 0;
+  for (let k = 0; k < n; k++) { dens[k] = BGD + A[k]; tot += dens[k]; }
+  for (let y = 0; y < H; y++) { const o = y * W; let s = 0; for (let x = 0; x < W; x++) { s += dens[o + x]; colC[o + x] = s; } for (let x = 0; x < W; x++) colC[o + x] /= s; rowC[y + 1] = rowC[y] + s; }
+  for (let y = 1; y <= H; y++) rowC[y] /= rowC[H];
+  const mean = tot / n, szF = Math.min(200, Math.round(64 * Math.sqrt(mean))), szB = Math.min(200, Math.round(64 * Math.sqrt(mean / BGD)));
+  let ls = 0, ln = 0;
+  for (let i = 0; i < NMAX; i++) {
+    const a = r2v(i), b = r2u(i); let lo = 0, hi = H - 1; while (lo < hi) { const md = (lo + hi) >> 1; if (rowC[md + 1] < a) lo = md + 1; else hi = md; }
+    const y = lo, o = y * W, ty = clamp((a - rowC[y]) / Math.max(1e-12, rowC[y + 1] - rowC[y]), 0, 1); let l2 = 0, h2 = W - 1;
+    while (l2 < h2) { const md = (l2 + h2) >> 1; if (colC[o + md] < b) l2 = md + 1; else h2 = md; }
+    const x = l2, c0 = x ? colC[o + x - 1] : 0, tx = clamp((b - c0) / Math.max(1e-9, colC[o + x] - c0), 0, 1), u = (x + tx) / W, v = (y + ty) / H, k = o + x;
+    const front = A[k] > .02 && rnd(i * .7071 + 11.3) * (BGD + A[k]) >= BGD;   // a share A/(BGD+A) of the particles here are the artist
+    const z = front ? L.zF[k] : L.zB[k], s = (DREF - z) / DREF, c = front ? L.F : L.P;
+    T.pos.set([(u * 2 - 1) * .75 * s, (1 - 2 * v) * s, z, front ? 1 : .25 + .75 * L.near[k]], 4 * i);
+    T.col[4 * i] = c[3 * k]; T.col[4 * i + 1] = c[3 * k + 1]; T.col[4 * i + 2] = c[3 * k + 2]; T.col[4 * i + 3] = front ? szF : szB;
+    if (front && i % 7 === 0) { ls += .2126 * (c[3 * k] / 255) ** 2.2 + .7152 * (c[3 * k + 1] / 255) ** 2.2 + .0722 * (c[3 * k + 2] / 255) ** 2.2; ln++; }
+  }
+  T.gain = clamp(.2 / Math.max(.02, ls / Math.max(1, ln)), .55, 2.4); T.mask = L.mask; T.maskW = L.MW; T.maskH = L.MH; T.zs = L.zs; T.baked = true; return T;
 }
 function videoPlane(asp, rgbd) {   // positions are computed in the shader from (u, v); colours (and, for RGB-D clips, depth) come from the live frame
   // w = 2 + aspect: plain clip, relief from brightness. w = 10 + aspect: RGB-D clip (<id>_rgbd.mp4: colour on top, AI depth underneath).
@@ -230,7 +331,7 @@ function maskTarget(drawFn, extra, span = 2.8, inner = null, zj = .18) {
   return T;
 }
 /* shrink a shape target to fit the 9:16 frame: positions and particle sizes scale together (same light per area); dust stays put */
-const LOGO_FIT = .42;   // the double diamond is ~2.4 units wide; a vertical frame shows ~1.3 at the usual camera distance
+const LOGO_FIT = .5;   // the double diamond is ~2.4 units wide; a vertical frame shows ~1.3 at the usual camera distance
 function fitT(T, k) {
   const P = T.pos, C = T.col;
   for (let i = 0; i < NMAX; i++) { const o = 4 * i; if (C[o + 3] >= 120) continue; P[o] *= k; P[o + 1] *= k; P[o + 2] *= k; C[o + 3] = Math.max(8, Math.round(C[o + 3] * k)); }
@@ -273,7 +374,10 @@ async function buildTarget(id) {
   }
   const m = MEDIA.find(x => x.id === id);
   if (!m) throw new Error('unknown subject ' + id);
-  if (m.type === 'photo') { const img = await loadImg(m.src), D = await loadDepth(m); return portrait(img, D, m.fx, m.fy); }
+  if (m.type === 'photo') {   // baked two layers (AI matte + inpainted plate) when enabled and available, else the depth-only path
+    const B = USE_BAKED && await loadBaked(m), TB = B && portraitBaked(B, m.fx, m.fy);
+    return TB || portrait(await loadImg(m.src), await loadDepth(m), m.fx, m.fy);
+  }
   const v = await getVideo(m); const T = videoPlane(v.el.videoWidth / (v.el.videoHeight / (v.rgbd ? 2 : 1)), v.rgbd); T.video = v; return T;
 }
 function getVideo(m) {   // prefers the RGB-D version (<id>_rgbd.mp4 + its .json, made by tools/make_depth.py --video), else the plain clip

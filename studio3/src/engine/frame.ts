@@ -113,6 +113,9 @@ export interface FrameOptions {
   fps?: number;
   /** draft: one evaluation, no motion blur */
   still?: boolean;
+  /** supersampling: each pass renders its own slice of the shutter with its own particle jitter, all accumulated
+      (passes × sub motion-blur segments, and the particle grain averages out). 1 = off. */
+  passes?: number;
 }
 /** one evaluation instant: its buffer slot, camera, state and which systems evaluated */
 interface Sample {
@@ -129,7 +132,7 @@ export function drawFrame(
   C: Compiled,
   TG: Record<string, GpuTarget>,
   t: number,
-  { sub = 1, count = NMAX / 4, fps = 60, still = false }: FrameOptions = {},
+  { sub = 1, count = NMAX / 4, fps = 60, still = false, passes = 1 }: FrameOptions = {},
 ) {
   const [W, H] = E.size,
     sc = C.P.scene,
@@ -144,49 +147,62 @@ export function drawFrame(
   );
   const srcFor = (e: CompiledEmitter, S: FrameState) =>
     e.type === 'layer' ? TG[S.mix > 0.5 ? S.b : S.a] || null : e.type === 'logo' ? TG.logo || null : null;
-  let prev: Sample | null = null,
-    slot = 0;
-  for (let j = 0; j <= sub; j++) {
-    const tt = t - j * dt,
-      S = j === 0 ? S0 : C.stateAt(tt),
-      A = TG[S.a],
-      B = TG[S.b],
-      cm = camMats(C, tt, W, H),
-      formOK = !!(A && B);
-    cm.focus += S.fshift; // rack focus (defocus dissolve)
-    if (formOK) E.evalForm(slot, C, S, A, B, count, tt, eyeLocal(cm));
-    const emOK = ems.map(e => {
-      const src = srcFor(e, S);
-      if ((e.type === 'layer' || e.type === 'logo') && !src) return false;
-      return E.evalEmitter(e, slot, C, tt, src);
-    });
-    const drawPair = (
-      cur: number,
-      prv: number,
-      c1: CamMats,
-      c0: CamMats,
-      ok1: Sample,
-      ok0: Sample,
-      segDt: number,
-      wt: number,
-    ) => {
-      E.beginDraw();
-      const aper = S.aper * C.val('dof', tt) * (1 + S.defocus);
-      E.drawStars(C, c1, c0, wt, aper);
-      if (ok1.formOK && ok0.formOK) E.drawSet('form', cur, prv, C, c1, c0, count, wt, segDt, aper);
-      ems.forEach((e, k) => {
-        if (ok1.emOK[k] && ok0.emOK[k]) E.drawSet('emitter', cur, prv, C, c1, c0, e.pool, wt, segDt, aper, e);
+  const np = Math.max(1, Math.round(passes)),
+    pdt = dt / np; // each pass covers 1/np of the exposure window, in sub segments
+  for (let pass = 0; pass < np; pass++) {
+    // ±1.25 particle spacings: wide enough to close the holes the hidden background-plate particles leave in a
+    // subject (the "sandpaper" grain); narrower jitter barely helped, ±1.5 started to soften detail
+    E.setJitter(np > 1 ? 2.5 * Math.sqrt(3 / count) : 0, pass + 1);
+    drawPass(t - pass * sub * pdt, pdt, 1 / np);
+  }
+  E.setJitter(0, 0);
+  function drawPass(t1: number, sdt: number, pw: number) {
+    let prev: Sample | null = null,
+      slot = 0;
+    for (let j = 0; j <= sub; j++) {
+      const tt = t1 - j * sdt,
+        S = tt === t ? S0 : C.stateAt(tt),
+        A = TG[S.a],
+        B = TG[S.b],
+        cm = camMats(C, tt, W, H),
+        formOK = !!(A && B);
+      cm.focus += S.fshift; // rack focus (defocus dissolve)
+      if (formOK) E.evalForm(slot, C, S, A, B, count, tt, eyeLocal(cm));
+      const emOK = ems.map(e => {
+        const src = srcFor(e, S);
+        if ((e.type === 'layer' || e.type === 'logo') && !src) return false;
+        return E.evalEmitter(e, slot, C, tt, src);
       });
-      E.endDraw();
-    };
-    const me: Sample = { slot, cm, S, formOK, emOK };
-    if (dt <= 0) {
-      drawPair(slot, slot, cm, cm, me, me, 0, 1);
-      break;
+      const drawPair = (
+        cur: number,
+        prv: number,
+        c1: CamMats,
+        c0: CamMats,
+        ok1: Sample,
+        ok0: Sample,
+        segDt: number,
+        wt: number,
+      ) => {
+        // depth compositing: the image's front surface at the newer instant hides what is behind it
+        E.frontDepth(cur, C, c1, count, tt, ok1.formOK && ok0.formOK);
+        E.beginDraw();
+        const aper = S.aper * C.val('dof', tt) * (1 + S.defocus);
+        E.drawStars(C, c1, c0, wt, aper);
+        if (ok1.formOK && ok0.formOK) E.drawSet('form', cur, prv, C, c1, c0, count, wt, segDt, aper);
+        ems.forEach((e, k) => {
+          if (ok1.emOK[k] && ok0.emOK[k]) E.drawSet('emitter', cur, prv, C, c1, c0, e.pool, wt, segDt, aper, e);
+        });
+        E.endDraw();
+      };
+      const me: Sample = { slot, cm, S, formOK, emOK };
+      if (sdt <= 0) {
+        drawPair(slot, slot, cm, cm, me, me, 0, pw);
+        break;
+      }
+      if (prev) drawPair(prev.slot, slot, prev.cm, cm, prev, me, sdt, pw / sub);
+      prev = me;
+      slot ^= 1;
     }
-    if (prev) drawPair(prev.slot, slot, prev.cm, cm, prev, me, dt, 1 / sub);
-    prev = me;
-    slot ^= 1;
   }
   const c = camMats(C, t, W, H),
     M = c.M,

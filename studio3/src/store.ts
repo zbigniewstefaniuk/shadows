@@ -46,6 +46,8 @@ export interface View {
   showInspector: boolean;
   /** timeline height, px */
   tlh?: number;
+  /** timeline cut tool: clicking a clip splits it there */
+  blade?: boolean;
 }
 export interface FoundKey {
   path: string;

@@ -23,6 +23,8 @@ export interface RenderState {
   status: string;
   stop: boolean;
   file?: string;
+  /** the H.264 file made from a master */
+  delivery?: string;
 }
 export interface RenderProgress {
   done: number;
@@ -39,6 +41,10 @@ export interface RenderOptions {
   w: number;
   h: number;
   count: number;
+  /** full shutter sweeps averaged per frame (smoother skin and edges; cost scales with it) */
+  passes?: number;
+  /** h264: 8-bit JPEG frames → MP4. prores: 16-bit frames streamed into a ProRes 422 HQ master + an H.264 copy */
+  output?: 'h264' | 'prores';
   name?: string;
 }
 export interface RenderPreset extends RenderOptions {
@@ -65,6 +71,8 @@ interface Runtime {
   still(t: number, n: number, opts?: FrameOptions & { w?: number; h?: number }): Promise<number>;
   store: typeof useStudio;
   play: typeof usePlay;
+  /** render entry points for automated checks (set at the end of this module) */
+  renderApi?: { renderRange: typeof renderRange; measureRender: typeof measureRender; presets: typeof RENDER_PRESETS };
 }
 
 export const RT: Runtime = {
@@ -308,12 +316,62 @@ async function seekVideos(t: number) {
   }
 }
 
-/* ---------- render to MP4 (frames → studio server → ffmpeg) ---------- */
+/* ---------- render (frames → studio server → ffmpeg) ---------- */
 export const RENDER_PRESETS = {
-  draft: { label: 'Draft · 540×960 · 30 fps', fps: 30, sub: 1, w: 540, h: 960, count: NMAX / 2 },
-  final: { label: 'Final · 1080×1920 · 60 fps · 3 blur samples', fps: 60, sub: 3, w: 1080, h: 1920, count: NMAX },
+  draft: { label: 'Draft · 540×960 · 30 fps · MP4', fps: 30, sub: 1, w: 540, h: 960, count: NMAX / 2, passes: 1 },
+  final: {
+    label: 'Final · 1080×1920 · 60 fps · MP4 · 4 passes',
+    fps: 60,
+    sub: 3,
+    w: 1080,
+    h: 1920,
+    count: NMAX,
+    passes: 4,
+  },
+  master: {
+    label: 'Master · 1080×1920 · 60 fps · ProRes 10-bit + MP4 · 8 passes',
+    fps: 60,
+    sub: 3,
+    w: 1080,
+    h: 1920,
+    count: NMAX,
+    passes: 8,
+    output: 'prores',
+  },
 } satisfies Record<string, RenderPreset>;
 export type RenderPresetName = keyof typeof RENDER_PRESETS;
+/** what a master costs on disk: ProRes 422 HQ ≈ 0.95 MB per 1080×1920 frame */
+export const masterBytes = (frames: number, w: number, h: number) => frames * 0.95e6 * ((w * h) / (1080 * 1920));
+/** JSON from the studio server, or an error carrying its message */
+const serverJson = async <T>(res: Response): Promise<T> => {
+  const j = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok || j.error) throw new Error(j.error || `the studio server answered ${res.status}`);
+  return j;
+};
+/** seconds one frame of these settings takes on this machine (renders two frames at t; the first warms up) */
+export async function measureRender(opts: RenderOptions, t: number): Promise<number | null> {
+  const { E, T, C, canvas } = RT;
+  if (RT.rendering || !E || !T || !C || !canvas) return null;
+  setPlaying(false);
+  RT.rendering = true;
+  const was = E.size;
+  E.setSize(opts.w, opts.h);
+  try {
+    await seekVideos(t);
+    const frame = () => {
+      drawFrame(E, C, T.TG, t, { sub: opts.sub, count: opts.count, fps: opts.fps, passes: opts.passes });
+      E.sync();
+    };
+    frame();
+    const a = performance.now();
+    frame();
+    return (performance.now() - a) / 1000;
+  } finally {
+    E.setSize(was[0], was[1]);
+    RT.rendering = false;
+    RT.needDraw = true;
+  }
+}
 
 export async function renderRange(
   t0: number,
@@ -325,47 +383,71 @@ export async function renderRange(
   if (RT.rendering || !E || !T || !canvas || !C0) return null;
   setPlaying(false);
   RT.rendering = true;
-  const { fps, sub, w, h, count, name } = opts,
+  const { fps, sub, w, h, count, name, passes = 1, output = 'h264' } = opts,
+    master = output === 'prores',
     total = Math.round((t1 - t0) * fps),
     was = E.size,
     started = performance.now(),
     render: RenderState = { done: 0, total, status: 'running', stop: false };
   RT.render = render;
   E.setSize(w, h);
+  if (master) E.setOutput16(true);
+  let streaming = false;
   try {
     await T.ensureAll([...new Set(['nebula', ...C0.P.clips.map(c => c.subject)])]);
-    const clr = await fetch('/clear', { method: 'POST' });
-    if (!clr.ok) throw new Error('the studio server is not answering');
+    if (master) {
+      await serverJson(
+        await fetch('/master/start', { method: 'POST', body: JSON.stringify({ w, h, fps, t0, t1, name }) }),
+      );
+      streaming = true;
+    } else await serverJson(await fetch('/clear', { method: 'POST' }));
     for (let f = 0; f < total; f++) {
       if (render.stop) throw new Error('stopped');
       const t = t0 + f / fps,
         C = RT.C ?? C0; // edits made while rendering apply from the next frame
       await seekVideos(t);
-      drawFrame(E, C, T.TG, t, { sub, count, fps });
-      const blob = await (await fetch(canvas.toDataURL('image/jpeg', 0.94))).blob();
-      let res: Response | null = null;
-      for (let n = 0; n < 5 && !(res && res.status === 201); n++) {
-        try {
-          res = await fetch(`/frames/${String(f).padStart(5, '0')}.jpg`, { method: 'PUT', body: blob });
-        } catch {
-          await new Promise(r => setTimeout(r, 300 * (n + 1)));
+      drawFrame(E, C, T.TG, t, { sub, count, fps, passes });
+      if (master) {
+        // 16-bit frame straight into the master's ffmpeg. As a Blob: Chromium uploads a 12 MB typed-array body
+        // 10-30x slower (0.4-1.2 s vs ~40 ms), and the Blob's copy frees the engine's reused array at once.
+        await serverJson(await fetch('/master/frame', { method: 'PUT', body: new Blob([E.readFrame16()]) }));
+      } else {
+        const blob = await (await fetch(canvas.toDataURL('image/jpeg', 0.94))).blob();
+        let res: Response | null = null;
+        for (let n = 0; n < 5 && !(res && res.status === 201); n++) {
+          try {
+            res = await fetch(`/frames/${String(f).padStart(5, '0')}.jpg`, { method: 'PUT', body: blob });
+          } catch {
+            await new Promise(r => setTimeout(r, 300 * (n + 1)));
+          }
         }
+        if (!res || res.status !== 201) throw new Error('frame upload failed — is Start studio.cmd still running?');
       }
-      if (!res || res.status !== 201) throw new Error('frame upload failed — is Start studio.cmd still running?');
       render.done = f + 1;
       const el = (performance.now() - started) / 1000;
       onProgress?.({ done: f + 1, total, elapsed: el, left: (el / (f + 1)) * (total - f - 1) });
     }
     onProgress?.({ done: total, total, encoding: true });
-    const r = (await fetch('/encode', { method: 'POST', body: JSON.stringify({ t0, t1, fps, name }) }).then(res =>
-      res.json(),
-    )) as { path?: string; error?: string };
-    if (r.error) throw new Error(r.error);
+    if (master) {
+      streaming = false;
+      const r = await serverJson<{ path?: string; delivery?: string; delivery_error?: string }>(
+        await fetch('/master/finish', { method: 'POST', body: JSON.stringify({ delivery: true }) }),
+      );
+      render.file = r.path;
+      render.delivery = r.delivery;
+      if (r.delivery_error) throw new Error('the master is done, but the MP4 copy failed: ' + r.delivery_error);
+    } else {
+      const r = await serverJson<{ path?: string }>(
+        await fetch('/encode', { method: 'POST', body: JSON.stringify({ t0, t1, fps, name }) }),
+      );
+      render.file = r.path;
+    }
     render.status = 'done';
-    render.file = r.path;
   } catch (e) {
     render.status = 'error: ' + errMsg(e);
+    if (streaming) await fetch('/master/abort', { method: 'POST' }).catch(() => {});
   }
+  if (master) E.setOutput16(false);
   E.setSize(was[0], was[1]);
   RT.rendering = false;
   RT.needDraw = true;
@@ -377,5 +459,6 @@ declare global {
     __studio3?: Runtime;
   }
 }
+RT.renderApi = { renderRange, measureRender, presets: RENDER_PRESETS };
 // oxlint-disable-next-line no-underscore-dangle -- debug handle used by automated checks
 window.__studio3 = RT;

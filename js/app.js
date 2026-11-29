@@ -105,8 +105,9 @@ const FX_UI = [
     ['drag', 'Air drag', .3, 6, .1, ''], ['life', 'Particle life', .3, 3, .05, 's'], ['reach', 'Travel', .2, 3, .05, '×'], ['reform', 'Re-form time', .1, 2, .05, 's']]],
   ['Fractal flow', 'Curl noise built from fractal (fBm) simplex noise: swirling, divergence-free, so particles flow instead of clumping.', [
     ['turb', 'Turbulence', 0, 3, .05, ''], ['nscale', 'Noise scale', .2, 4, .05, ''], ['oct', 'Complexity', 1, 4, 1, 'oct'], ['evo', 'Evolution', 0, 2, .05, '']]],
-  ['Motion blur · depth', 'Every particle is drawn as a streak from where it was to where it is (camera move included). Depth of field widens out-of-focus particles.', [
-    ['shutter', 'Shutter angle', 0, 720, 5, '°'], ['dof', 'Depth of field', 0, 3, .05, ''], ['focus', 'Focus offset', -1.5, 1.5, .05, ''], ['fog', 'Depth fade', 0, 1, .05, ''], ['size', 'Particle size', .4, 2.5, .05, '×']]],
+  ['Motion blur · depth', 'Every particle is drawn as a streak from where it was to where it is (camera move included). Depth of field widens out-of-focus particles. Solid subjects: particles behind the image\'s front surface fade out, so the subject hides what is behind it (no ghosting); 0% = the old fully additive look.', [
+    ['shutter', 'Shutter angle', 0, 720, 5, '°'], ['dof', 'Depth of field', 0, 3, .05, ''], ['focus', 'Focus offset', -1.5, 1.5, .05, ''], ['fog', 'Depth fade', 0, 1, .05, ''], ['size', 'Particle size', .4, 2.5, .05, '×'],
+    ['solid', 'Solid subjects', 0, 100, 5, '%']]],
   ['Colour by speed', 'Slow particles keep the photo colour; fast ones take the speed colour, the fastest burn white-hot.', [
     ['spdcol', 'Speed colour', 'color'], ['spdamt', 'Amount', 0, 100, 1, '%'], ['spdlo', 'Starts at', 0, 4, .05, 'u/s'], ['spdhi', 'Full at', .2, 10, .05, 'u/s']]],
   ['Color Vibrance', 'Colourise by luminance with highlights burning to white, plus vibrance (boosts muted colours most). The “Color Vibrance” look pushes Blend up for that phrase.', [

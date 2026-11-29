@@ -71,6 +71,10 @@ uniform float uMix,uStagger,uBurst,uTurb,uSwirl,uLift,uCollapse,uW,uT,uGlow,uRin
 uniform float uDepth,uThick,uOpacity,uSizeVar,uGrip,uGripVar,uInherit,uLife,uLifeVar,uReform,uTurbT,uNST;
 uniform vec3 uC,uTint,uAcc; uniform vec2 uZsA,uZsB; uniform vec3 uEye; uniform float uDref;
 uniform int uMode; uniform float uLocal,uIgn,uFo,uSeed,uLo,uHand,uCrest,uWave,uCurl,uFz; uniform vec4 uSw,uFl; uniform vec2 uSwC;   // transition style (see main)
+uniform vec2 uJit;   // supersampling: x = particle spacing at size byte 64 (0 = off), y = pass seed
+uniform float uMaskOcc;   // 1 = 2.5D mask occlusion (only when depth compositing is off)
+// oP.w = alpha + 4 * (solid + 2 * test): solid = rests on the image surface (writes the front depth),
+// test = can be hidden behind it (0 never, 1 as subject volume, 2 as background plate)
 layout(location=0) out vec4 oP; layout(location=1) out vec4 oC;
 ${NOISE}
 ${PHYS}
@@ -106,7 +110,7 @@ void main(){
   vec4 A=texelFetch(uPA,tc,0),B=texelFetch(uPB,tc,0),CA=texelFetch(uCA,tc,0),CB=texelFetch(uCB,tc,0);
   vec3 ca=CA.rgb,cb=CB.rgb; unpack(A,ca,uVA); unpack(B,cb,uVB);
   float fa=clamp((A.w-0.25)/0.75,0.0,1.0),fb=clamp((B.w-0.25)/0.75,0.0,1.0);
-  float va=fa<0.98?mix(occl(A.xyz,uMaskA,uZsA),1.0,fa):1.0, vb=fb<0.98?mix(occl(B.xyz,uMaskB,uZsB),1.0,fb):1.0;
+  float va=fa<0.98&&uMaskOcc>0.5?mix(occl(A.xyz,uMaskA,uZsA),1.0,fa):1.0, vb=fb<0.98&&uMaskOcc>0.5?mix(occl(B.xyz,uMaskB,uZsB),1.0,fb):1.0;
   float fi=float(i),r1=hh(fi*0.1031+1.7),r2=hh(fi*0.1173+3.1),r3=hh(fi*0.1379+5.3),r4=hh(fi*0.1559+7.9),r5=hh(fi*0.1733+9.1),r6=hh(fi*0.1913+11.3),r7=hh(fi*0.2087+13.1),r8=hh(fi*0.2269+15.7),r9=hh(fi*0.2441+17.9);
   /* ---- transitions ----
      uMode 0 = morph: every particle travels from its place in A to its place in B on an arc (shapes rearranging).
@@ -115,6 +119,9 @@ void main(){
      uLocal 1 = the transition forces (turbulence, swirl, lift, glow) act only on particles that are in flight. */
   float smA=CA.a*4.0, smB=CB.a*4.0;
   vec3 qa=relief(A.xyz,smA,A.w,r9), qb=relief(B.xyz,smB,B.w,r9);
+  if(uJit.x>0.0){   // each render pass samples the surface at other points: the dot pattern (grain) averages out
+    vec2 jt=(vec2(hh(fi*0.0713+uJit.y*1.37),hh(fi*0.0917+uJit.y*2.11))-0.5)*uJit.x;
+    if(smA<1.6) qa.xy+=jt*smA; if(smB<1.6) qb.xy+=jt*smB; }
   float nA=clamp(0.5+0.9*snoiseGrad(A.xyz*1.1+vec3(3.1,1.7,uSeed)).w,0.0,1.0);   // uSeed: every cut burns in its own pattern
   float oA=clamp(mix(0.9*nA+0.1*r1,sweepK(A.xyz),uSw.w),0.0,1.0);
   float deb=step(r8,uDebris), m, fl, ign, side=1.0, gsel, vis, flag, smul, cr=0.0;   // cr: on the wavefront crest
@@ -127,14 +134,18 @@ void main(){
   } else {
     float nBo=clamp(0.5+0.9*snoiseGrad(B.xyz*1.1+vec3(3.1,1.7,uSeed)).w,0.0,1.0);
     float oB=clamp(mix(0.9*nBo+0.1*r1,sweepK(B.xyz),uSw.w),0.0,1.0);
-    // uLo = how long one particle's flight lasts (share of the transition), uHand = how tightly B follows A
-    float sO=0.5+0.2*(uStagger-0.55), Lo=uLo;
-    float aO=oA*sO, mo=clamp((uMix-aO)/Lo,0.0,1.0);
-    float aI=max(uHand-Lo-(1.0-oB)*sO,aO+0.6*Lo), Li=max(min(Lo,1.0-aI),0.05), mi=clamp((uMix-aI)/Li,0.0,1.0);
+    /* uLo = one particle's flight (share of the transition), uHand = lag of B behind the front. The front crosses the
+       whole transition. A particle is needed in A until the front passes its A spot and in B once it passes its B spot;
+       when those overlap, half of the particles serve B on time (fading out of A just before), half finish in A first,
+       so neither image goes black around the front. */
+    float Lo=uLo, sO=max(1.0-Lo-uHand-0.02,0.05), aO=oA*sO, mo=clamp((uMix-aO)/Lo,0.0,1.0);
+    float aIn=oB*sO+uHand, aG=aO+0.6*Lo; bool onTime=hh(fi*0.2617+19.3)<0.5;
+    float aI=onTime?aIn:max(aIn,aG), Li=max(min(Lo,1.0-aI),0.05), mi=clamp((uMix-aI)/Li,0.0,1.0);
     if(mi<=0.0){   // leaving A: ignites, accelerates away on the flow, burns out
       rest=qa; p=qa; if(mo>0.0&&uFl.w>0.0005) p+=flowD(qa,r4,deb)*(mo*mo);
       col=ca; vis=va; flag=A.w; smul=smA; gsel=0.0;
       side=1.0-smoothstep(0.12,0.7,mo); fl=smoothstep(0.0,0.2,mo);
+      if(aI<aG) side*=1.0-smoothstep(aI-0.06,aI,uMix);   // released early to B: fade out of A just before
       ign=smoothstep(0.0,0.08,mo)*(1.0-smoothstep(0.2,0.6,mo)); cr=smoothstep(0.05,0.55,mo)*side;
     } else {       // condensing into B: decelerates into place
       float e=1.0-mi; rest=qb; p=qb; if(e>0.0&&uFl.w>0.0005) p+=flowD(qb,r4,deb)*(e*e);
@@ -157,11 +168,14 @@ void main(){
   float sw=uSwirl*amp*(0.35+1.1*nB+0.1*r3)/(1.0+0.35*dot(p.xz-uC.xz,p.xz-uC.xz)); p=rotY(p-uC,sw)+uC;
   p.y+=uLift*amp*(0.25+1.2*nA+0.2*r1); p.xz+=(vec2(nB,r3)-0.5)*uLift*amp*0.9;
   p=mix(p,uC+(vec3(r2,r3,r4)-0.5)*0.03,uCollapse*(0.82+0.18*r2));
-  float ring=0.0;
+  float mov=length(p-rest);   // how far transitions, flow and bursts have carried it off its place in the image
+  bool settled=fl<0.3||distance(qa,qb)<0.05;
+  float ring=0.0,torn=0.0;
   if(r2<0.07&&uRing>0.002){ float a=r1*6.2832,rr=uRingR*(0.9+0.2*r3); vec3 rp=uC+vec3(cos(a)*rr,(r4-0.5)*0.02*rr+sin(a)*rr*0.55,sin(a)*rr*0.83); p=mix(p,rp,clamp(uRing*1.5,0.0,1.0)); ring=uRing; }
   // ---- physics: once per life cycle, does the air speed this particle feels beat its grip? ----
   vec3 pw; float L=uLife*(1.0+uLifeVar*(2.0*r6-1.0)), ph=r5*L, k=floor((uT-ph)/L), tb=ph+k*L, grip=uGrip*(1.0+uGripVar*(2.0*r7-1.0));
   if(airspeedAt(tb,rest)>grip){
+    torn=1.0;
     float wb=motRow(3,tb).w, e=max(uW-wb,0.0), age=uT-tb;
     vec3 p0=motApply(tb,p), v0=(p0-motApply(tb-1.0/30.0,p))*30.0*uInherit;   // it keeps the momentum it had
     pw=p0+flight(p0,v0,e,wb); alpha*=1.0-smoothstep(0.55*L,L,age);
@@ -184,7 +198,10 @@ void main(){
   lin=mix(lin,mix(vec3(1.0,0.95,0.9)*1.1,uAcc*1.2,step(0.6,r3)),ring);
   oC=vec4(lin*mix(uBg,1.0,photoW)*vis*uGain*(1.0+1.3*glow*(1.0-0.8*ring))*(1.0+1.8*ig)*(1.0+1.1*crl),
           smul*(1.0+0.7*glow*(1.0-ring))*(1.0-0.3*clamp(ig,0.0,1.0))*(1.0+uSizeVar*(2.0*r3-1.0)));
-  oP=vec4(pw,alpha);
+  // depth compositing: resting image particles form the front surface; burst sparks and the shockwave ring always glow
+  // hidden-behind test: 1 = subject (tolerance covers its whole volume), 2 = background plate (spread thinner: tighter tolerance)
+  float solid=(settled&&mov<0.05&&torn<0.5&&dustW<0.5&&ring<0.002&&alpha>0.5)?1.0:0.0, test=(bd<0.05&&ring<0.002)?(photoW<0.5?2.0:1.0):0.0;
+  oP=vec4(pw,clamp(alpha,0.0,3.9)+4.0*(solid+2.0*test));
 }`;
 
 export const FS_EMIT = `#version 300 es
@@ -238,12 +255,15 @@ void main(){
 const EMIT = `
 uniform mat4 uVP1,uVP0; uniform vec2 uRes; uniform float uPx,uFocus,uAper,uMaxLen,uFog,uBokeh,uSpark;
 out vec2 vL; out float vHL; out float vR; out vec3 vCol; out vec3 vK;   // vK: taper, bokeh, hot head
-void hide(){ gl_Position=vec4(2.0,2.0,2.0,1.0); vCol=vec3(0.0); vL=vec2(0.0); vHL=0.0; vR=1.0; vK=vec3(0.0); }
+out float vD; flat out float vOcc;   // view depth, and how it fades behind the front surface (0 never, 1 subject, 2 plate)
+float gOcc=1.0;   // set before emit()
+void hide(){ gl_Position=vec4(2.0,2.0,2.0,1.0); vCol=vec3(0.0); vL=vec2(0.0); vHL=0.0; vR=1.0; vK=vec3(0.0); vD=0.0; vOcc=0.0; }
 /* tk = how much the particle reads as a spark (its own speed, not the camera's): a streak many times longer
    than it is wide thins into a filament with a white-hot head and a fading tail. Light is conserved. */
 void emit(vec3 p1,vec3 p0,float rad,vec3 col,float tk){
   vec4 c1=uVP1*vec4(p1,1.0),c0=uVP0*vec4(p0,1.0);
   if(c1.w<0.06||c0.w<0.06){ hide(); return; }
+  vD=c1.w; vOcc=gOcc;
   vec2 s1=(c1.xy/c1.w*0.5+0.5)*uRes,s0=(c0.xy/c0.w*0.5+0.5)*uRes,dv=s1-s0; float L=length(dv);
   vec2 u=L>0.001?dv/L:vec2(1.0,0.0),n=vec2(-u.y,u.x);
   if(L>uMaxLen){ L=uMaxLen; s0=s1-u*L; }
@@ -263,11 +283,14 @@ void emit(vec3 p1,vec3 p0,float rad,vec3 col,float tk){
 export const VS_DRAW = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
 uniform sampler2D uP1,uP0,uC1; uniform float uSize,uInvDt,uSpdLo,uSpdHi,uSpdAmt,uWt; uniform vec3 uSpdCol;
+uniform float uOccMode;   // 0 = per-particle flags (image particles), 1 = all fade behind the subject, 2 = none (bursts)
 ${EMIT}
 void main(){
   int i=gl_InstanceID; ivec2 tc=ivec2(i&1023,i>>10);
   vec4 P1=texelFetch(uP1,tc,0),P0=texelFetch(uP0,tc,0),C=texelFetch(uC1,tc,0);
-  float a=P1.w*step(0.002,P0.w); if(a<0.002){ hide(); return; }
+  float f1=floor(P1.w*0.25),f0=floor(P0.w*0.25);   // w = alpha + 4 * flags
+  float a=(P1.w-4.0*f1)*step(0.002,P0.w-4.0*f0); if(a<0.002){ hide(); return; }
+  gOcc=uOccMode>1.5?0.0:uOccMode>0.5?1.0:floor(f1*0.5);
   float spd=length(P1.xyz-P0.xyz)*uInvDt;
   vec3 col=C.rgb; float l=dot(col,vec3(0.2126,0.7152,0.0722)), k=smoothstep(uSpdLo,uSpdHi,spd)*uSpdAmt;
   col=mix(col,uSpdCol*(l*1.7+0.05),k);
@@ -289,15 +312,42 @@ void main(){
   emit(p1,p0,uSR*b,col,0.0);
 }`;
 export const FS_STREAK = `#version 300 es
-precision highp float; in vec2 vL; in float vHL; in float vR; in vec3 vCol; in vec3 vK; out vec4 o;
+precision highp float; precision highp sampler2D; in vec2 vL; in float vHL; in float vR; in vec3 vCol; in vec3 vK; in float vD; flat in float vOcc; out vec4 o;
+uniform sampler2D uFront; uniform vec2 uRes; uniform vec4 uOccP; uniform float uOccPlate;   // depth compositing: on, depth range, tolerance (subject), softness; tolerance (plate)
 void main(){ float ax=max(abs(vL.x)-vHL,0.0); float d2=(ax*ax+vL.y*vL.y)/(vR*vR); if(d2>1.0) discard;
-  float g=exp(-d2*3.2);
+  float occ=1.0;
+  if(uOccP.x>0.5&&vOcc>0.5){   // behind the subject's front surface: fade out
+    float zf=texture(uFront,gl_FragCoord.xy/uRes).r*uOccP.y, eps=vOcc>1.5?uOccPlate:uOccP.z;
+    occ=exp(-max(vD-zf-eps,0.0)/uOccP.w); if(occ<0.003) discard; }
+  float g=exp(-d2*3.2)*occ;
   if(vK.y>0.001){ float rr=sqrt(d2); g=mix(g,0.26*(1.0-smoothstep(0.84,1.0,rr))*(1.0+0.65*smoothstep(0.5,0.93,rr)),vK.y); }   // lens bokeh: flat body, bright rim, same light
   vec3 c=vCol*g;
   if(vK.x>0.001){ float u=clamp((vL.x+vHL+vR)/(2.0*(vHL+vR)),0.0,1.0);   // 0 = tail (where it was), 1 = head (where it is)
     c*=mix(1.0,0.3+1.4*u,vK.x);
     c=mix(c,vec3(max(c.r,max(c.g,c.b)))*vec3(1.0,0.96,0.92),vK.z*smoothstep(0.55,1.0,u)*0.7); }
   o=vec4(c,1.0); }`;
+/* depth compositing, pass 1: resting image particles splat round dots into a half-resolution depth buffer = the front surface */
+export const VS_DEPTH = `#version 300 es
+precision highp float; precision highp int; precision highp sampler2D;
+uniform sampler2D uP1,uC1; uniform mat4 uVP1; uniform vec2 uRes; uniform float uPx,uSize,uFar;
+out vec2 vQ;
+void main(){
+  int i=gl_InstanceID; ivec2 tc=ivec2(i&1023,i>>10);
+  vec4 P=texelFetch(uP1,tc,0),c=uVP1*vec4(P.xyz,1.0);
+  if(mod(floor(P.w*0.25),2.0)<0.5||c.w<0.06){ gl_Position=vec4(2.0,2.0,2.0,1.0); vQ=vec2(0.0); return; }
+  float r=max(0.5*uSize*texelFetch(uC1,tc,0).a*uPx/c.w*1.25,0.75);   // a touch larger than the particle: a closed surface
+  vQ=vec2((gl_VertexID&1)==0?-1.0:1.0,(gl_VertexID&2)==0?-1.0:1.0);
+  vec2 s=(c.xy/c.w*0.5+0.5)*uRes+vQ*r;
+  gl_Position=vec4(s/uRes*2.0-1.0,clamp(c.w/uFar,0.0,1.0)*2.0-1.0,1.0);   // linear view depth
+}`;
+export const FS_DEPTH = `#version 300 es
+precision highp float; in vec2 vQ; void main(){ if(dot(vQ,vQ)>1.0) discard; }`;
+/* pass 2: closing (3x3 min, then 3x3 max) fills pinholes between particles without growing the silhouette */
+export const FS_CLOSE = `#version 300 es
+precision highp float; precision highp sampler2D; uniform sampler2D uSrc; uniform float uMax;
+void main(){ ivec2 p=ivec2(gl_FragCoord.xy),e=textureSize(uSrc,0)-1; float m=texelFetch(uSrc,p,0).r;
+  for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ float v=texelFetch(uSrc,clamp(p+ivec2(x,y),ivec2(0),e),0).r; m=uMax>0.5?max(m,v):min(m,v); }
+  gl_FragDepth=m; }`;
 /* bloom: the first down-sample is Karis-weighted (a lone hot particle can't flicker the glow frame to frame)
    and soft-knee thresholded; the up-sample weights each coarser level by uK (glow spread: tight core ↔ wide haze) */
 export const FS_DOWN = `#version 300 es

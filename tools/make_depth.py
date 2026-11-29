@@ -97,6 +97,32 @@ class Depth:
         return np.clip((fused - a) / max(b - a, 1e-9), 0, 1)
 
 
+class SmallDepth:
+    """Depth Anything V2 Small (Apache-2.0): one pass at the model's 518 px size - the look the studio's photos were tuned on.
+    The user compared it with the Large model's sharper maps and preferred this: sharper depth means harder steps (arm in front of
+    the body, hair against a wall), which open more gaps on orbits; the softer Small depth bends instead of tearing."""
+    M = "depth-anything/Depth-Anything-V2-Small-hf"
+
+    def __init__(self):
+        self.dev = "cuda" if torch.cuda.is_available() else "cpu"
+        self.proc = AutoImageProcessor.from_pretrained(self.M)
+        self.model = AutoModelForDepthEstimation.from_pretrained(self.M).to(self.dev).eval()
+
+    def __call__(self, img):
+        W, H = img.size
+        x = self.proc(images=img, return_tensors="pt")["pixel_values"].to(self.dev)
+        with torch.no_grad():
+            d = self.model(pixel_values=x).predicted_depth
+            d = F.interpolate(d[:, None].float(), size=(H, W), mode="bicubic", align_corners=False)[0, 0].cpu().numpy().astype(np.float64)
+        return np.clip((d - d.min()) / max(d.max() - d.min(), 1e-9), 0, 1)
+
+
+def write_small(d, out_dir, pid):
+    p = os.path.join(out_dir, pid + "_depth.png")
+    Image.fromarray(np.round(d * 255).astype(np.uint8), "L").save(p, optimize=True)
+    return p
+
+
 def _blur(x, sigma):
     r = int(3 * sigma + 0.5)
     k = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2)
@@ -191,6 +217,25 @@ def video(net, src, out_dir, pid):
     return out, meta
 
 
+def _layers():
+    """The two-layer bake (tools/bake_layers.py: BiRefNet matte + LaMa plate). None if its models / packages are missing."""
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import bake_layers
+        return bake_layers, bake_layers.Layers()
+    except Exception as e:  # noqa: BLE001 - layers are optional: depth alone still works
+        print(json.dumps({"layers_unavailable": "%s: %s" % (type(e).__name__, e)}), file=sys.stderr)
+        return None, None
+
+
+def _check_dir(out_dir):
+    """<film>/checks when writing into <film>/assets/media, else <out_dir>/checks."""
+    p = os.path.abspath(out_dir)
+    if os.path.basename(p).lower() == "media" and os.path.basename(os.path.dirname(p)).lower() == "assets":
+        return os.path.join(os.path.dirname(os.path.dirname(p)), "checks")
+    return os.path.join(p, "checks")
+
+
 def main(argv):
     t0 = time.time()
     if argv and argv[0] == "--video":
@@ -213,16 +258,30 @@ def main(argv):
         write8 = "--write8" in rest
         ids = [a for a in rest if not a.startswith("--")]
         os.makedirs(preview, exist_ok=True)
+        if "--small" in rest:   # Small-model <id>_depth.png only (the studio's photo depth)
+            net = SmallDepth()
+            for pid in ids:
+                t = time.time()
+                write_small(net(Image.open(os.path.join(media, pid + ".jpg")).convert("RGB")), media, pid)
+                print(pid, "small", "%.1fs" % (time.time() - t), flush=True)
+            return 0
         net = Depth()
-        print("model on", net.dev, flush=True)
+        bl, layers = _layers() if "--layers" in rest else (None, None)
+        print("model on", net.dev, "| layers", "on" if layers else "off", flush=True)
         for pid in ids:
             t = time.time()
             img = Image.open(os.path.join(media, pid + ".jpg")).convert("RGB")
-            write(net(img), media, pid, write8, preview)
-            print(pid, "%dx%d" % img.size, "hi=%s" % net.hi_used, "%.1fs" % (time.time() - t), flush=True)
+            d = net(img)
+            write(d, media, pid, write8, preview)
+            info = bl.bake(img, d, net, media, pid, layers, _check_dir(media)) if layers else {}
+            print(pid, "%dx%d" % img.size, "hi=%s" % net.hi_used, info, "%.1fs" % (time.time() - t), flush=True)
         return 0
+    # single photo: the Small model's <id>_depth.png (what the studio uses). --large also writes the Large model's 16-bit
+    # <id>_depthL.png (kept for experiments), --layers additionally runs the two-layer bake (needs --large; its studio path is off).
+    want_large, want_layers = "--large" in argv, "--layers" in argv
+    argv = [a for a in argv if a not in ("--large", "--layers")]
     if len(argv) != 3:
-        print(json.dumps({"ok": False, "error": "usage: make_depth.py <in.jpg> <out_dir> <id>"}))
+        print(json.dumps({"ok": False, "error": "usage: make_depth.py <in.jpg> <out_dir> <id> [--large] [--layers]"}))
         return 1
     src, out_dir, pid = argv
     try:
@@ -230,9 +289,17 @@ def main(argv):
             raise ValueError("id may only contain letters, digits, _ and -")
         os.makedirs(out_dir, exist_ok=True)
         img = Image.open(src).convert("RGB")
-        _net = Depth()
-        pL, p8 = write(_net(img), out_dir, pid)
-        print(json.dumps({"ok": True, "depthL": pL, "depth": p8, "w": img.size[0], "h": img.size[1], "hi": getattr(_net, "hi_used", None), "seconds": round(time.time() - t0, 1)}))
+        p8 = write_small(SmallDepth()(img), out_dir, pid)
+        pL, info, hi = None, None, None
+        if want_large:
+            _net = Depth()
+            d = _net(img)
+            pL, _ = write(d, out_dir, pid, write8=False)
+            hi = getattr(_net, "hi_used", None)
+            bl, layers = _layers() if want_layers else (None, None)
+            info = bl.bake(img, d, _net, out_dir, pid, layers, _check_dir(out_dir)) if layers else None
+        print(json.dumps({"ok": True, "depth": p8, "depthL": pL, "model": "small" + ("+large" if want_large else ""), "w": img.size[0], "h": img.size[1],
+                          "hi": hi, "layers": info, "seconds": round(time.time() - t0, 1)}))
         return 0
     except Exception as e:  # noqa: BLE001 - report any failure to the server as JSON
         print(json.dumps({"ok": False, "error": "%s: %s" % (type(e).__name__, e)}))

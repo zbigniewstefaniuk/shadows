@@ -1,4 +1,4 @@
-import { BEAT, DUR, barT, tBar, clamp, smooth, easeIO, easeOut, worldTime, SECTIONS } from './song.ts';
+import { BEAT, DUR, barT, tBar, clamp, worldTime, SECTIONS } from './song.ts';
 import { evalKeys, trackFrom, type Lerpable } from './ease.ts';
 import { CAMP, LOOKS, VARIANTS, MPH, type VariantInfo } from './project.ts';
 import type { Clip, Emitter, Project, TransKind } from './types.ts';
@@ -59,7 +59,7 @@ export interface FrameState {
   swc: number[];
   /** one particle's flight, share of the transition */
   lo: number;
-  /** how tightly B follows A */
+  /** lag of B behind the wavefront, share of the transition */
   hand: number;
   /** light / relief swell riding the wavefront */
   crest: number;
@@ -311,7 +311,7 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
         seed: 0,
         swc: [0, 0],
         lo: 0.28,
-        hand: 0.92,
+        hand: 0.14,
         crest: 0,
         wave: 0,
         curl: 1,

@@ -3,6 +3,10 @@
   PUT    /frames/NNNNN.jpg             store a rendered frame
   POST   /clear                        delete all stored frames
   POST   /encode  {t0,t1,fps,name}     frames + matching audio -> renders/<name>.mp4
+  POST   /master/start {w,h,fps,t0,t1,name}  starts a ProRes 422 HQ master (renders/<name>.mov, 10-bit, BT.709)
+  PUT    /master/frame                 one raw rgb48le frame (w*h*6 bytes), streamed straight into ffmpeg
+  POST   /master/finish {delivery}     closes the master, then makes an H.264 delivery file from it (renders/<name>.mp4)
+  POST   /master/abort                 stops a master render
   GET    /api/media                    the media library (assets/media.json)
   POST   /api/media/upload?name=<file> import a photo/video into assets/media (AI depth is made in the background)
   PATCH  /api/media/<id>  {label,fx,fy} rename / reframe
@@ -20,6 +24,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import urllib.parse
 import zlib
@@ -78,6 +83,111 @@ def depth_job(mid, src, out_dir, pid, video=False, timeout=600):
     except Exception as e:  # keep what works: the flat placeholder (photos) or the plain clip (videos)
         JOBS[mid] = "error"
         print("depth job failed", mid, e, flush=True)
+    finally:
+        with LOCK:   # removed from the library while its depth was being made: the new files follow it to _removed
+            if not any(x.get("id") == mid for x in read_media()):
+                trash_files(mid)
+                JOBS.pop(mid, None)
+
+
+# the media file and everything made from it: depth maps, RGB-D clip, baked photo layers
+MADE_FROM = r"(_depth\.png|_depthL\.png|_rgbd\.mp4|_rgbd\.json|_fgL\.png|_bgL\.png|_fg\.jpg|_plate\.jpg|\.[A-Za-z0-9]+)$"
+
+
+def trash_files(mid):
+    """moves a media item's files to assets/media/_removed (nothing is deleted)"""
+    trash = os.path.join(MEDIA_DIR, "_removed")
+    os.makedirs(trash, exist_ok=True)
+    for f in os.listdir(MEDIA_DIR):
+        if re.match(re.escape(mid) + MADE_FROM, f):
+            shutil.move(os.path.join(MEDIA_DIR, f), os.path.join(trash, f))
+
+
+# ---------------- ProRes master: 16-bit frames streamed into one ffmpeg process per render ----------------
+MASTER = {}          # proc, w, h, frames, out, delivery args, log
+MASTER_LOCK = threading.Lock()
+# RGB → BT.709 video, with all three colour tags set on the frames (encoder options alone leave primaries/transfer unset)
+TAG709 = "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv"
+TO709 = "scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int," + TAG709
+
+
+def master_kill(partial=True):
+    """stops the master's ffmpeg; a stopped or failed render's half-written .mov is deleted"""
+    p = MASTER.get("proc")
+    if p and p.poll() is None:
+        try:
+            p.stdin.close()
+        except Exception:
+            pass
+        p.kill()
+        p.wait()
+    log = MASTER.get("log")
+    if log:
+        log.close()
+    out = MASTER.get("out")
+    if partial and out and os.path.isfile(out):
+        try:
+            os.remove(out)
+        except OSError:
+            pass
+    MASTER.clear()
+
+
+def master_start(body):
+    w, h, fps = int(body["w"]), int(body["h"]), int(body["fps"])
+    t0, t1 = float(body["t0"]), float(body["t1"])
+    name = re.sub(r"[^A-Za-z0-9 _.\-]", "", str(body.get("name", "master")))[:80] or "master"
+    frames_n = max(1, round((t1 - t0) * fps))
+    # ProRes 422 HQ is about 0.95 MB per 1080x1920 frame; keep 2 GB spare for the delivery file
+    need = frames_n * 0.95e6 * (w * h) / (1080 * 1920) + 2e9
+    free = shutil.disk_usage(os.path.join(root, "renders")).free
+    if free < need:
+        raise RuntimeError(f"not enough disk space: the master needs about {need / 1e9:.1f} GB, {free / 1e9:.1f} GB is free")
+    out = os.path.join(root, "renders", name + ".mov")
+    log = tempfile.TemporaryFile()
+    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+           "-f", "rawvideo", "-pix_fmt", "rgb48le", "-s", f"{w}x{h}", "-r", str(fps), "-i", "-",
+           "-ss", f"{t0:.3f}", "-t", f"{t1 - t0:.3f}", "-i", audio, "-map", "0:v", "-map", "1:a",
+           "-vf", TO709,
+           "-c:v", "prores_ks", "-profile:v", "3", "-pix_fmt", "yuv422p10le", "-vendor", "apl0",
+           "-c:a", "pcm_s16le", "-shortest", out]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=log)
+    MASTER.update(proc=proc, w=w, h=h, frames=0, total=frames_n, out=out, name=name, log=log)
+    return {"ok": True, "out": out, "frames": frames_n, "estimate_gb": round(need / 1e9, 1)}
+
+
+def master_error():
+    log = MASTER.get("log")
+    if not log:
+        return "ffmpeg stopped"
+    log.seek(0)
+    return log.read().decode(errors="replace")[-800:] or "ffmpeg stopped"
+
+
+def master_finish(body):
+    p = MASTER.get("proc")
+    if not p:
+        raise RuntimeError("no master render is running")
+    p.stdin.close()
+    if p.wait() != 0:
+        err = master_error()
+        master_kill()
+        raise RuntimeError(err)
+    out, name = MASTER["out"], MASTER["name"]
+    master_kill(partial=False)   # finished: keep it
+    res = {"path": out, "bytes": os.path.getsize(out)}
+    if body.get("delivery", True):   # an H.264 file for posting, made from the master
+        mp4 = os.path.join(root, "renders", name + ".mp4")
+        cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", out,
+               "-vf", "scale=out_color_matrix=bt709:out_range=tv:in_color_matrix=bt709:in_range=tv," + TAG709,
+               "-c:v", "libx264", "-preset", "slow", "-crf", "14", "-pix_fmt", "yuv420p",
+               "-c:a", "aac", "-b:a", "320k", "-movflags", "+faststart", mp4]
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        if r.returncode != 0:
+            res["delivery_error"] = r.stderr[-500:]
+        else:
+            res["delivery"] = mp4
+    return res
 
 
 def rgbd_base(e):
@@ -94,7 +204,7 @@ def queue_depth(e):
         out_dir, pid = os.path.dirname(base), os.path.basename(base)
         timeout = max(600, int(120 + 30 * float(e.get("duration") or 8)))
     else:
-        out_dir, pid, timeout = MEDIA_DIR, mid, 600
+        out_dir, pid, timeout = MEDIA_DIR, mid, 1200   # depth + baked layers; slower while other GPU work runs
     JOBS[mid] = "queued"
     DEPTH_Q.put((mid, src, out_dir, pid, video, timeout))
 
@@ -160,6 +270,8 @@ class H(http.server.SimpleHTTPRequestHandler):
         self.send_response(code); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
 
     def do_PUT(self):
+        if self.path == "/master/frame":
+            return self._master_frame()
         m = FRAME.match(self.path)
         n = int(self.headers.get("Content-Length", 0))
         if not m or n <= 0 or n > 30_000_000:
@@ -167,6 +279,29 @@ class H(http.server.SimpleHTTPRequestHandler):
         with open(os.path.join(frames, m.group(1) + ".jpg"), "wb") as fh:
             fh.write(self.rfile.read(n))
         self._json(201, {"ok": True})
+
+    def _master_frame(self):
+        n = int(self.headers.get("Content-Length", 0) or 0)
+        with MASTER_LOCK:
+            p = MASTER.get("proc")
+            if not p:
+                return self._json(409, {"error": "no master render is running"})
+            if n != MASTER["w"] * MASTER["h"] * 6:
+                return self._json(400, {"error": f"a frame must be {MASTER['w']}x{MASTER['h']} rgb48 ({MASTER['w'] * MASTER['h'] * 6} bytes)"})
+            try:
+                left = n
+                while left > 0:
+                    buf = self.rfile.read(min(1 << 20, left))
+                    if not buf:
+                        raise RuntimeError("the frame upload was cut short")
+                    p.stdin.write(buf)
+                    left -= len(buf)
+            except Exception as e:
+                err = master_error() if p.poll() is not None else str(e)
+                master_kill()
+                return self._json(500, {"error": err})
+            MASTER["frames"] += 1
+            return self._json(201, {"frames": MASTER["frames"]})
 
     # ---------------- media library API ----------------
     def do_GET(self):
@@ -207,14 +342,11 @@ class H(http.server.SimpleHTTPRequestHandler):
             e = next((x for x in media if x.get("id") == mid), None)
             if not e:
                 return self._json(404, {"error": "no such media"})
-            trash = os.path.join(MEDIA_DIR, "_removed"); os.makedirs(trash, exist_ok=True)
-            # the media file and everything made from it: depth maps, RGB-D clip, baked photo layers
-            made = r"(_depth\.png|_depthL\.png|_rgbd\.mp4|_rgbd\.json|_fgL\.png|_bgL\.png|_fg\.jpg|_plate\.jpg|\.[A-Za-z0-9]+)$"
-            for f in os.listdir(MEDIA_DIR):
-                if re.match(re.escape(mid) + made, f):
-                    shutil.move(os.path.join(MEDIA_DIR, f), os.path.join(trash, f))
+            trash_files(mid)
             media = [x for x in media if x.get("id") != mid]
             write_media(media)
+            if JOBS.get(mid) in ("ready", "error"):
+                JOBS.pop(mid, None)   # a queued/running job cleans up after itself when it ends
             return self._json(200, {"media": public(media)})
 
     def _upload(self):
@@ -276,6 +408,19 @@ class H(http.server.SimpleHTTPRequestHandler):
             return self._redepth(m.group(1))
         n = int(self.headers.get("Content-Length", 0) or 0)
         body = json.loads(self.rfile.read(n) or b"{}") if n else {}
+        if self.path in ("/master/start", "/master/finish", "/master/abort"):
+            with MASTER_LOCK:
+                try:
+                    if self.path == "/master/start":
+                        master_kill()
+                        return self._json(200, master_start(body))
+                    if self.path == "/master/finish":
+                        return self._json(200, master_finish(body))
+                    master_kill()
+                    return self._json(200, {"ok": True})
+                except Exception as e:
+                    master_kill()
+                    return self._json(500, {"error": str(e)})
         if self.path == "/clear":
             k = 0
             for f in os.listdir(frames):
@@ -288,6 +433,7 @@ class H(http.server.SimpleHTTPRequestHandler):
             out = os.path.join(root, "renders", name + ".mp4")
             cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-framerate", str(fps), "-i", os.path.join(frames, "%05d.jpg"),
                    "-ss", f"{t0:.3f}", "-t", f"{t1 - t0:.3f}", "-i", audio, "-map", "0:v", "-map", "1:a",
+                   "-vf", TO709,
                    "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "256k",
                    "-shortest", "-movflags", "+faststart", out]
             r = subprocess.run(cmd, capture_output=True, text=True)

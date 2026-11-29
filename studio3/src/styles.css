@@ -160,6 +160,31 @@ select {
 .tb.prominent:hover {
   filter: brightness(1.1);
 }
+.tb.prominent.danger {
+  background: var(--red);
+}
+/* the ⋯ menu on library tiles: always findable, brighter on hover */
+.tile .tile-more {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 2;
+  width: 24px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+  font: 700 13px/20px var(--font);
+  cursor: pointer;
+  opacity: 0.6;
+  transition: opacity 0.12s;
+}
+.tile:hover .tile-more,
+.tile .tile-more:focus-visible {
+  opacity: 1;
+}
 .icon {
   width: 16px;
   height: 16px;
@@ -724,21 +749,57 @@ optgroup {
   position: absolute;
   top: 18px;
   bottom: 4px;
-  width: 9px;
-  margin-left: -4.5px;
+  width: 14px;
+  margin-left: -7px;
   cursor: ew-resize;
   z-index: 2;
+}
+/* a small grip on every cut, so the trim handles can be found */
+.edge::before {
+  content: '';
+  position: absolute;
+  left: 6px;
+  top: 32%;
+  bottom: 32%;
+  width: 2px;
+  background: rgba(255, 255, 255, 0.45);
+  border-radius: 1px;
 }
 .edge:hover::after,
 .edge.drag::after {
   content: '';
   position: absolute;
-  left: 3.5px;
+  left: 6px;
   top: 0;
   bottom: 0;
   width: 2px;
   background: var(--yellow);
   border-radius: 1px;
+}
+.lane.clips.blade .clip {
+  cursor: crosshair;
+}
+/* where the cut tool will split */
+.blade-line {
+  position: absolute;
+  top: 14px;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--red);
+  box-shadow: 0 0 6px rgba(255, 69, 58, 0.7);
+  pointer-events: none;
+  z-index: 3;
+}
+.lane.audio {
+  background: rgba(10, 132, 255, 0.035);
+  cursor: text;
+}
+.lane.audio canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
 }
 .ebar {
   position: absolute;

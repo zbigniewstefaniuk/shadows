@@ -1,6 +1,7 @@
 import { useState, useRef } from 'react';
-import { useStudio, playState, useProject } from '../store.ts';
-import { Segmented, Icon, I } from './controls.tsx';
+import { Dialog } from '@base-ui/react/dialog';
+import { useStudio, playState, useProject, studio, currentProject } from '../store.ts';
+import { Segmented, Icon, I, ContextMenu, type MenuEntry } from './controls.tsx';
 import { ELEMENTS, EMITTER_PRESET_LABELS, type EmitterPreset } from '../model/project.ts';
 import { tBar } from '../model/song.ts';
 import { invalidateMedia } from '../runtime.ts';
@@ -102,27 +103,51 @@ function Media() {
     [busy, setBusy] = useState(''),
     file = useRef<HTMLInputElement>(null);
   const upload = (files: File[]) => importFiles(files, { setBusy, setMedia, setStatus });
-  const rename = async (m: MediaItem) => {
-    const label = prompt('Name', m.label);
-    if (!label || label === m.label) return;
-    const r = (await fetch('/api/media/' + m.id, { method: 'PATCH', body: JSON.stringify({ label }) }).then(res =>
-      res.json(),
-    )) as MediaReply;
-    if (r.media) setMedia(r.media);
+  /* tile actions live in a menu (⋯ or right-click) and the studio's own dialogs: embedded browsers
+     (like the app's browser pane) silently block window.prompt / window.confirm */
+  const [menu, setMenu] = useState<{ x: number; y: number; m: MediaItem } | null>(null),
+    [ask, setAsk] = useState<MediaAsk | null>(null);
+  const rename = async (m: MediaItem, label: string) => {
+    const r = await fetch('/api/media/' + m.id, { method: 'PATCH', body: JSON.stringify({ label }) }),
+      j = (await r.json()) as MediaReply;
+    if (r.ok && j.media) setMedia(j.media);
+    else setStatus(`Could not rename ${m.label}: ${j.error || r.statusText}`);
   };
   const remove = async (m: MediaItem) => {
-    if (!confirm(`Remove “${m.label}” from the library? (The file moves to assets/media/_removed.)`)) return;
-    const r = (await fetch('/api/media/' + m.id, { method: 'DELETE' }).then(res => res.json())) as MediaReply;
-    if (r.media) {
-      setMedia(r.media);
-      invalidateMedia([m.id]);
+    const r = await fetch('/api/media/' + m.id, { method: 'DELETE' }),
+      j = (await r.json()) as MediaReply;
+    if (!r.ok || !j.media) {
+      setStatus(`Could not remove ${m.label}: ${j.error || r.statusText}`);
+      return;
     }
+    setMedia(j.media);
+    // clips that showed it fall back to the particle nebula instead of pointing at a missing file
+    const used = currentProject().clips.some(c => c.subject === m.id);
+    if (used)
+      studio().edit(p => {
+        for (const c of p.clips) if (c.subject === m.id) c.subject = 'nebula';
+      });
+    invalidateMedia([m.id]);
+    setStatus(
+      `Removed ${m.label}${used ? ' — the clips that showed it now show the particle nebula' : ''}. Its files are in assets/media/_removed.`,
+    );
   };
   const redepth = async (m: MediaItem) => {
     const r = await fetch(`/api/media/${m.id}/depth`, { method: 'POST' }),
       j = (await r.json()) as MediaReply;
     setStatus(r.ok ? `Making the AI depth for ${m.label} again…` : `Could not restart: ${j.error || r.statusText}`);
   };
+  const tileMenu = (m: MediaItem): MenuEntry[] => [
+    { label: 'Put on screen in the selected clip', onClick: () => assign(m.id) },
+    { label: 'Rename…', shortcut: 'Double-click', onClick: () => setAsk({ kind: 'rename', m }) },
+    {
+      label: m.type === 'video' ? 'Make AI depth (RGB-D) again' : 'Make AI depth again',
+      disabled: jobs[m.id] === 'queued' || jobs[m.id] === 'running',
+      onClick: () => void redepth(m),
+    },
+    '-',
+    { label: 'Remove from library…', danger: true, onClick: () => setAsk({ kind: 'remove', m }) },
+  ];
   return (
     <div
       onDragOver={e => {
@@ -170,13 +195,25 @@ function Media() {
               draggable
               onDragStart={e => e.dataTransfer.setData('text/x-subject', m.id)}
               onClick={() => assign(m.id)}
-              onDoubleClick={() => rename(m)}
+              onDoubleClick={() => setAsk({ kind: 'rename', m })}
               onContextMenu={e => {
                 e.preventDefault();
-                remove(m);
+                setMenu({ x: e.clientX, y: e.clientY, m });
               }}
-              title={`${m.label}\nClick: put on screen in the selected clip · drag onto a clip · double-click: rename · right-click: remove`}
+              title={`${m.label}\nClick: put on screen in the selected clip · drag onto a clip · ⋯ or right-click: rename, remove`}
             >
+              <button
+                className="tile-more"
+                title="Rename, make the AI depth again, remove…"
+                onClick={e => {
+                  e.stopPropagation();
+                  const r = e.currentTarget.getBoundingClientRect();
+                  setMenu({ x: r.left, y: r.bottom + 2, m });
+                }}
+                onDoubleClick={e => e.stopPropagation()}
+              >
+                ⋯
+              </button>
               {m.type === 'photo' ? (
                 <img src={'/' + m.src} alt="" loading="lazy" />
               ) : (
@@ -209,7 +246,84 @@ function Media() {
           );
         })}
       </div>
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={tileMenu(menu.m)} onClose={() => setMenu(null)} />}
+      {ask && <MediaDialog ask={ask} onClose={() => setAsk(null)} onRename={rename} onRemove={remove} />}
     </div>
+  );
+}
+interface MediaAsk {
+  kind: 'rename' | 'remove';
+  m: MediaItem;
+}
+/* rename / remove, asked in the studio's own dialog */
+function MediaDialog({
+  ask,
+  onClose,
+  onRename,
+  onRemove,
+}: {
+  ask: MediaAsk;
+  onClose: () => void;
+  onRename: (m: MediaItem, label: string) => Promise<void>;
+  onRemove: (m: MediaItem) => Promise<void>;
+}) {
+  const { kind, m } = ask;
+  const [label, setLabel] = useState(m.label),
+    [busy, setBusy] = useState(false);
+  const used = useProject(p => p.clips.filter(c => c.subject === m.id).length);
+  const ok = async () => {
+    setBusy(true);
+    if (kind === 'rename') {
+      const l = label.trim();
+      if (l && l !== m.label) await onRename(m, l);
+    } else await onRemove(m);
+    onClose();
+  };
+  return (
+    <Dialog.Root
+      open
+      onOpenChange={o => {
+        if (!o && !busy) onClose();
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Backdrop className="scrim" />
+        <Dialog.Popup className="sheet">
+          <Dialog.Title className="sheet-title">{kind === 'rename' ? 'Rename' : `Remove “${m.label}”?`}</Dialog.Title>
+          <Dialog.Description className="sheet-desc">
+            {kind === 'rename'
+              ? 'The name shown in the library and on the timeline.'
+              : `Its files move to assets/media/_removed, so nothing is lost.${
+                  used ? ` ${used} clip${used > 1 ? 's' : ''} using it will show the particle nebula instead.` : ''
+                }`}
+          </Dialog.Description>
+          {kind === 'rename' && (
+            <input
+              className="num"
+              autoFocus
+              value={label}
+              onChange={e => setLabel(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === 'Enter') void ok();
+              }}
+              style={{ width: '100%', textAlign: 'left', fontFamily: 'var(--font)' }}
+            />
+          )}
+          <div className="actions">
+            <button className="tb" disabled={busy} onClick={onClose}>
+              Cancel
+            </button>
+            <button
+              className={'tb prominent' + (kind === 'remove' ? ' danger' : '')}
+              disabled={busy}
+              onClick={() => void ok()}
+            >
+              {kind === 'rename' ? 'Rename' : busy ? 'Removing…' : 'Remove'}
+            </button>
+          </div>
+        </Dialog.Popup>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
 function Elements() {

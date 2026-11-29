@@ -110,6 +110,7 @@ export default function App() {
         const t = S.keyNav(S.focusParam, P.t, e.key === '[' ? -1 : 1);
         if (t != null) seek(t);
       };
+    if (e.code === 'Escape' && S.view.blade) return () => S.setView({ blade: false });
     if (e.code === 'Escape' && keyIds.length) return () => S.selectKeys([], null);
     if (e.code === 'Space') return () => setPlaying(!P.playing);
     if (e.code === 'ArrowLeft') return () => seek(P.t - (e.shiftKey ? BAR : BEAT));
@@ -127,6 +128,7 @@ export default function App() {
     if (e.code === 'Home') return () => seek(0);
     if (e.code === 'End') return () => seek(DUR - 0.05);
     if (k === 'b') return () => S.splitAt(P.t);
+    if (k === 'c') return () => S.setView({ blade: !S.view.blade }); // cut tool: click a clip to split it there
     if (e.code === 'Delete' || e.code === 'Backspace') {
       const sel = S.selection;
       if (sel.kind === 'emitter') return () => S.deleteEmitter(sel.id);

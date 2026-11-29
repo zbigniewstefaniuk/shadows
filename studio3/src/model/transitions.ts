@@ -69,7 +69,7 @@ interface BurnStyle {
   ign: number;
   /** one particle's flight, as a share of the transition */
   lo?: number;
-  /** how tightly B follows A (1 = right behind the front) */
+  /** lag of B behind the front, share of the transition */
   hand?: number;
   /** light swell riding the wavefront */
   crest?: number;
@@ -100,7 +100,7 @@ function burn(S: FrameState, c: TransitionContext, st: BurnStyle) {
   S.fo = st.fo;
   S.ign = st.ign;
   S.lo = st.lo ?? 0.32;
-  S.hand = st.hand ?? 0.92;
+  S.hand = st.hand ?? 0.14;
   S.crest = st.crest ?? 0.25;
   S.wave = st.wave ?? 0;
   S.curl = st.curl ?? 1;
@@ -212,7 +212,7 @@ export function applyTransition(S: FrameState, r: TransitionSpan, c: TransitionC
       // rack focus: A melts into lens bokeh, the images cross inside the blur, B pulls sharp
       const d = Math.pow(bell, 1.3);
       S.stagger = 0.35;
-      S.defocus = 6 * d;
+      S.defocus = 8 * d;
       S.fshift = (m > 0 ? 1.3 : -0.7) * d; // focus racks past the subject (far, or near, per cut)
       burn(S, c, {
         sw: [0, 0, 0, 0.15],
@@ -220,7 +220,7 @@ export function applyTransition(S: FrameState, r: TransitionSpan, c: TransitionC
         fo: 0.02,
         ign: 0,
         lo: 0.5,
-        hand: 0.96,
+        hand: 0.04,
         crest: 0,
         curl: 0.5,
       });
@@ -237,7 +237,7 @@ export function applyTransition(S: FrameState, r: TransitionSpan, c: TransitionC
         fo: 0,
         ign: 0,
         lo: 0.14,
-        hand: 0.97,
+        hand: 0.03,
         crest: 1.3,
         wave: 0.06,
         curl: 0.15,
@@ -255,7 +255,7 @@ export function applyTransition(S: FrameState, r: TransitionSpan, c: TransitionC
         fo: 0.12,
         ign: 0,
         lo: 0.18,
-        hand: 0.97,
+        hand: 0.03,
         crest: 0.55,
         wave: 0.32,
         curl: 0.2,
@@ -273,7 +273,7 @@ export function applyTransition(S: FrameState, r: TransitionSpan, c: TransitionC
         fo: 0,
         ign: 0.12,
         lo: 0.3,
-        hand: 0.94,
+        hand: 0.06,
         crest: 0.2,
         curl: 0.15,
         fz: 1.2,

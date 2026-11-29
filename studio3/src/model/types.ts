@@ -76,6 +76,8 @@ export interface Scene {
   depth: number;
   thick: number;
   opacity: number;
+  /** depth compositing strength, %: the subject hides what is behind it */
+  solid: number;
   faceCam: boolean;
   grip: number;
   gripVar: number;

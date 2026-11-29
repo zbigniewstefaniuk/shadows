@@ -89,7 +89,7 @@ const VARIANT = { wyhi: { title: 'Where your heart is', accent: [1, .07, .14], h
 const FX_DEF = {
   thr: 72, grip: 30, wind: 'left', drag: 2.2, life: 1.3, reach: 1, reform: .6,
   turb: .8, nscale: .7, oct: 2, evo: .35,
-  shutter: 180, dof: 1, focus: 0, fog: .35, size: 1.3,
+  shutter: 180, dof: 1, focus: 0, fog: .35, size: 1.3, solid: 100,
   spdcol: '#ff2a3d', spdamt: 80, spdlo: .4, spdhi: 3,
   vib: 30, cvcol: '#ff2a3d', cvblend: 0, hot: .6, bloom: 1,
   ease: 4, infl: 66,

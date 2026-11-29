@@ -45,7 +45,8 @@ uniform vec3 uC,uTint,uAcc;
 uniform float uThr,uGrip,uLife,uDrag,uWind,uReform,uNS,uNT,uEvo,uHMax,uDetL;
 uniform int uOct,uMode,uDetN;
 uniform sampler2D uMaskA,uMaskB; uniform vec2 uZsA,uZsB; uniform vec3 uEye; uniform float uDref;
-layout(location=0) out vec4 oP;
+uniform float uMaskOcc;   // 1 = 2.5D mask occlusion (only when depth compositing is off)
+layout(location=0) out vec4 oP;   // xyz + (alpha + 4 * flags): flag 1 = rests on the image surface (writes front depth), 2 = can be hidden behind it
 layout(location=1) out vec4 oC;
 float hh(float n){ return fract(sin(n)*43758.5453123); }
 vec3 rotY(vec3 p,float a){ float c=cos(a),s=sin(a); return vec3(c*p.x+s*p.z,p.y,-s*p.x+c*p.z); }
@@ -96,7 +97,7 @@ void main(){
   vec4 A=texelFetch(uPA,tc,0),B=texelFetch(uPB,tc,0),CA=texelFetch(uCA,tc,0),CB=texelFetch(uCB,tc,0);
   vec3 ca=CA.rgb,cb=CB.rgb; unpack(A,ca,uVA); unpack(B,cb,uVB);
   float fa=clamp((A.w-0.25)/0.75,0.0,1.0), fb=clamp((B.w-0.25)/0.75,0.0,1.0);
-  float va=fa<0.98?mix(occl(A.xyz,uMaskA,uZsA),1.0,fa):1.0, vb=fb<0.98?mix(occl(B.xyz,uMaskB,uZsB),1.0,fb):1.0;
+  float va=fa<0.98&&uMaskOcc>0.5?mix(occl(A.xyz,uMaskA,uZsA),1.0,fa):1.0, vb=fb<0.98&&uMaskOcc>0.5?mix(occl(B.xyz,uMaskB,uZsB),1.0,fb):1.0;
   float fi=float(i),r1=hh(fi*0.1031+1.7),r2=hh(fi*0.1173+3.1),r3=hh(fi*0.1379+5.3),r4=hh(fi*0.1559+7.9),r5=hh(fi*0.1733+9.1),r6=hh(fi*0.1913+11.3);
   // fractal noise maps make every transition sweep through the image in organic waves instead of random speckle
   float nA=clamp(0.5+0.9*snoiseGrad(A.xyz*1.1+vec3(3.1,1.7,0.0)).w,0.0,1.0);
@@ -113,12 +114,14 @@ void main(){
   float sw=uSwirl*(0.35+1.1*nB+0.1*r3)/(1.0+0.35*dot(p.xz-uC.xz,p.xz-uC.xz)); p=rotY(p-uC,sw)+uC;
   p.y+=uLift*(0.25+1.2*nA+0.2*r1); p.xz+=(vec2(nB,r3)-0.5)*uLift*0.9;
   p=mix(p,uC+(vec3(r2,r3,r4)-0.5)*0.03,uCollapse*(0.82+0.18*r2));
+  float mov=length(p-base);   // how far transitions, flow and bursts have carried it off its place in the image
+  bool settled=4.0*m*(1.0-m)<0.3||distance(A.xyz,B.xyz)<0.05;
   float ring=0.0;
   if(r2<0.07&&uRing>0.002){ float a=r1*6.2832,rr=uRingR*(0.9+0.2*r3);
     vec3 rp=uC+vec3(cos(a)*rr,(r4-0.5)*0.02*rr+sin(a)*rr*0.55,sin(a)*rr*0.83);
     p=mix(p,rp,clamp(uRing*1.5,0.0,1.0)); ring=uRing; }
   // ---- speed: once the car goes faster than this particle's grip, it falls off ----
-  float alpha=1.0;
+  float alpha=1.0,torn=0.0;
   float expo=1.0+0.3*(smoothstep(0.25,1.2,length(base.xy))-0.5)+0.15*dot(normalize(base-uC+vec3(0.0,0.0,0.0001)),-windDir(base));
   float h=uThr*(1.0+uGrip*(2.0*r5-1.0))/max(expo,0.4);
   if(h<uHMax){
@@ -127,6 +130,7 @@ void main(){
     vec2 d0=texelFetch(uDet,ivec2(n,l0),0).xy,d1=texelFetch(uDet,ivec2(n,l1),0).xy;
     vec2 ud=(d0.x>=0.0&&d1.x>=0.0&&abs(d0.x-d1.x)<0.75)?mix(d0,d1,fl):(fl<0.5?d0:d1);
     if(ud.x>=0.0&&uW>=ud.x){
+      torn=1.0;
       float e=uW-ud.x,life=uLife*(0.6+0.8*r6),cyc=floor(e/life),lastC=floor(max(ud.y-ud.x,0.0)/life);
       if(cyc>lastC){ float k=clamp((e-(lastC+1.0)*life)/uReform,0.0,1.0); k=k*k*(3.0-2.0*k); alpha*=k; p+=(1.0-k)*(1.0-k)*rd*0.25; }   // re-materialise
       else { float ec=e-cyc*life; p+=flight(p,ec,uW-ec); if(cyc>0.5) alpha*=smoothstep(0.0,0.15,ec); alpha*=1.0-smoothstep(0.55*life,life,ec); }
@@ -142,17 +146,21 @@ void main(){
   if(r1>0.95) lin=mix(lin,uAcc*1.4,clamp(glow*0.9,0.0,1.0));
   lin=mix(lin,mix(vec3(1.0,0.95,0.9)*1.1,uAcc*1.2,step(0.6,r3)),ring);
   oC=vec4(lin*mix(uBg,1.0,clamp((flag-0.25)/0.75,0.0,1.0))*vis*uGain*(1.0+1.3*glow*(1.0-0.8*ring)),smul*(1.0+0.7*glow*(1.0-ring))*(0.8+0.4*r3));
-  oP=vec4(p,alpha);
+  // depth compositing: resting image particles form the front surface; burst sparks and the shockwave ring always glow
+  float solid=(settled&&mov<0.05&&torn<0.5&&dustW<0.5&&ring<0.002&&alpha>0.5)?1.0:0.0, tested=(bd<0.05&&ring<0.002)?1.0:0.0;
+  oP=vec4(p,clamp(alpha,0.0,3.9)+4.0*(solid+2.0*tested));
 }`;
 /* shared: project a particle at two instants and emit a capsule between them */
 const GLSL_EMIT = `
 uniform mat4 uVP1,uVP0; uniform vec2 uRes; uniform float uPx,uFocus,uAper,uMaxLen,uFog;
-out vec2 vL; out float vHL; out float vR; out vec3 vCol;
+out vec2 vL; out float vHL; out float vR; out vec3 vCol; out float vD; flat out float vOcc;
+float gOcc=1.0;   // 1 = this particle fades when it is behind the front surface (set before emit)
 float hh(float n){ return fract(sin(n)*43758.5453123); }
-void hide(){ gl_Position=vec4(2.0,2.0,2.0,1.0); vCol=vec3(0.0); vL=vec2(0.0); vHL=0.0; vR=1.0; }
+void hide(){ gl_Position=vec4(2.0,2.0,2.0,1.0); vCol=vec3(0.0); vL=vec2(0.0); vHL=0.0; vR=1.0; vD=0.0; vOcc=0.0; }
 void emit(vec3 p1,vec3 p0,float rad,vec3 col){
   vec4 c1=uVP1*vec4(p1,1.0),c0=uVP0*vec4(p0,1.0);
   if(c1.w<0.06||c0.w<0.06){ hide(); return; }
+  vD=c1.w; vOcc=gOcc;
   vec2 s1=(c1.xy/c1.w*0.5+0.5)*uRes,s0=(c0.xy/c0.w*0.5+0.5)*uRes, dv=s1-s0; float L=length(dv);
   vec2 u=L>0.001?dv/L:vec2(1.0,0.0),n=vec2(-u.y,u.x);
   if(L>uMaxLen){ L=uMaxLen; s0=s1-u*L; }
@@ -172,7 +180,9 @@ ${GLSL_EMIT}
 void main(){
   int i=gl_InstanceID; ivec2 tc=ivec2(i&1023,i>>10);
   vec4 P1=texelFetch(uP1,tc,0),P0=texelFetch(uP0,tc,0),C=texelFetch(uC1,tc,0);
-  float a=P1.w*step(0.002,P0.w); if(a<0.002){ hide(); return; }
+  float f1=floor(P1.w*0.25),f0=floor(P0.w*0.25);   // w = alpha + 4 * flags
+  float a=(P1.w-4.0*f1)*step(0.002,P0.w-4.0*f0); if(a<0.002){ hide(); return; }
+  gOcc=f1>=2.0?1.0:0.0;
   float spd=length(P1.xyz-P0.xyz)*uInvDt;
   vec3 col=C.rgb; float l=dot(col,vec3(0.2126,0.7152,0.0722));
   float k=smoothstep(uSpdLo,uSpdHi,spd)*uSpdAmt;
@@ -195,8 +205,34 @@ void main(){
   emit(p1,p0,uSR*b,col);
 }`;
 const FS_STREAK = `#version 300 es
-precision highp float; in vec2 vL; in float vHL; in float vR; in vec3 vCol; out vec4 o;
-void main(){ float ax=max(abs(vL.x)-vHL,0.0); float d2=(ax*ax+vL.y*vL.y)/(vR*vR); if(d2>1.0) discard; o=vec4(vCol*exp(-d2*3.2),1.0); }`;
+precision highp float; precision highp sampler2D; in vec2 vL; in float vHL; in float vR; in vec3 vCol; in float vD; flat in float vOcc; out vec4 o;
+uniform sampler2D uFront; uniform vec2 uRes; uniform vec4 uOccP;   // depth compositing: on, depth range, eps, softness
+void main(){ float ax=max(abs(vL.x)-vHL,0.0); float d2=(ax*ax+vL.y*vL.y)/(vR*vR); if(d2>1.0) discard;
+  float k=1.0;
+  if(uOccP.x>0.5&&vOcc>0.5){ float zf=texture(uFront,gl_FragCoord.xy/uRes).r*uOccP.y; k=exp(-max(vD-zf-uOccP.z,0.0)/uOccP.w); if(k<0.003) discard; }   // behind the subject's front surface: fade out
+  o=vec4(vCol*exp(-d2*3.2)*k,1.0); }`;
+/* depth compositing, pass 1: resting image particles splat round dots into a half-resolution depth buffer = the front surface */
+const VS_DEPTH = `#version 300 es
+precision highp float; precision highp int; precision highp sampler2D;
+uniform sampler2D uP1,uC1; uniform mat4 uVP1; uniform vec2 uRes; uniform float uPx,uSize,uFar;
+out vec2 vQ;
+void main(){
+  int i=gl_InstanceID; ivec2 tc=ivec2(i&1023,i>>10);
+  vec4 P=texelFetch(uP1,tc,0),c=uVP1*vec4(P.xyz,1.0);
+  if(mod(floor(P.w*0.25),2.0)<0.5||c.w<0.06){ gl_Position=vec4(2.0,2.0,2.0,1.0); vQ=vec2(0.0); return; }
+  float r=max(0.5*uSize*texelFetch(uC1,tc,0).a*uPx/c.w*1.25,0.75);   // a touch larger than the particle: a closed surface
+  vQ=vec2((gl_VertexID&1)==0?-1.0:1.0,(gl_VertexID&2)==0?-1.0:1.0);
+  vec2 s=(c.xy/c.w*0.5+0.5)*uRes+vQ*r;
+  gl_Position=vec4(s/uRes*2.0-1.0,clamp(c.w/uFar,0.0,1.0)*2.0-1.0,1.0);   // linear view depth
+}`;
+const FS_DEPTH = `#version 300 es
+precision highp float; in vec2 vQ; void main(){ if(dot(vQ,vQ)>1.0) discard; }`;
+/* pass 2: closing (3x3 min, then 3x3 max) fills pinholes between particles without growing the silhouette */
+const FS_CLOSE = `#version 300 es
+precision highp float; precision highp sampler2D; uniform sampler2D uSrc; uniform float uMax;
+void main(){ ivec2 p=ivec2(gl_FragCoord.xy),e=textureSize(uSrc,0)-1; float m=texelFetch(uSrc,p,0).r;
+  for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ float v=texelFetch(uSrc,clamp(p+ivec2(x,y),ivec2(0),e),0).r; m=uMax>0.5?max(m,v):min(m,v); }
+  gl_FragDepth=m; }`;
 const FS_DOWN = `#version 300 es
 precision highp float; uniform sampler2D uT; uniform vec2 uTx; uniform float uThr; in vec2 vUv; out vec4 o;
 void main(){ vec3 c=texture(uT,vUv).rgb*4.0+texture(uT,vUv+uTx*vec2(-1,-1)).rgb+texture(uT,vUv+uTx*vec2(1,-1)).rgb+texture(uT,vUv+uTx*vec2(-1,1)).rgb+texture(uT,vUv+uTx*vec2(1,1)).rgb; c/=8.0;
@@ -229,7 +265,8 @@ function Engine(canvas) {
     const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(name + ': ' + gl.getProgramInfoLog(p));
     const u = {}; return { p, u: n => (n in u ? u[n] : (u[n] = gl.getUniformLocation(p, n))) };
   };
-  const P = { ev: prog(VS_TRI, FS_EVAL, 'eval'), dr: prog(VS_DRAW, FS_STREAK, 'draw'), st: prog(VS_STAR, FS_STREAK, 'stars'), down: prog(VS_TRI, FS_DOWN, 'down'), up: prog(VS_TRI, FS_UP, 'up'), comp: prog(VS_TRI, FS_COMP, 'comp') };
+  const P = { ev: prog(VS_TRI, FS_EVAL, 'eval'), dr: prog(VS_DRAW, FS_STREAK, 'draw'), st: prog(VS_STAR, FS_STREAK, 'stars'), down: prog(VS_TRI, FS_DOWN, 'down'), up: prog(VS_TRI, FS_UP, 'up'), comp: prog(VS_TRI, FS_COMP, 'comp'),
+    zp: prog(VS_DEPTH, FS_DEPTH, 'front depth'), zc: prog(VS_TRI, FS_CLOSE, 'front depth closing') };
   const mkTex = (w, h, ifmt, fmt, type, data, filt) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, ifmt, w, h, 0, fmt, type, data);
     [[gl.TEXTURE_MIN_FILTER, filt], [gl.TEXTURE_MAG_FILTER, filt], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]].forEach(([k, v]) => gl.texParameteri(gl.TEXTURE_2D, k, v)); return t; };
   const rt = (w, h) => { const t = mkTex(w, h, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, null, gl.LINEAR), f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null); return { t, f, w, h }; };
@@ -245,6 +282,28 @@ function Engine(canvas) {
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   const zeroMask = mkTex(1, 1, gl.R8, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array([0]), gl.LINEAR);
   let W = 0, H = 0, hdr, chain = [], det = null, detStamp = null, detInfo = { N: 1, L: 1, HMAX: 1 };
+  /* depth compositing: the front surface of the image particles, at half resolution (ping-pong for the closing filter) */
+  const ZFAR = 64, OCC_EPS = .03;
+  const depthRT = (w, h) => { const t = mkTex(w, h, gl.DEPTH_COMPONENT24, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null, gl.NEAREST), f = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, t, 0); gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('depth buffers are not supported on this GPU');
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); return { t, f, w, h }; };
+  let zA = null, zB = null;
+  const solidAmt = () => { const s = EDIT.fx.solid; return typeof s === 'number' ? s / 100 : 1; };
+  /* front surface for one instant: eval set `cur` seen by camera c1 → zA */
+  const frontDepth = (cur, c1, count) => {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, zA.f); gl.viewport(0, 0, zA.w, zA.h); gl.disable(gl.BLEND);
+    gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.depthFunc(gl.LESS); gl.clearDepth(1); gl.clear(gl.DEPTH_BUFFER_BIT);
+    let pr = use(P.zp);
+    bindT(pr, 'uP1', ES[cur].p, 0); bindT(pr, 'uC1', ES[cur].c, 1);
+    gl.uniformMatrix4fv(pr.u('uVP1'), false, c1.VP); gl.uniform2f(pr.u('uRes'), zA.w, zA.h);
+    f1(pr, [['uPx', c1.pxs * zA.h / H], ['uSize', 1.6 * Math.sqrt(3 / count) * EDIT.fx.size], ['uFar', ZFAR]]);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
+    gl.depthFunc(gl.ALWAYS); pr = use(P.zc);   // closing: fill pinholes (min), then restore the silhouette (max)
+    for (const [src, dst, mx] of [[zA, zB, 0], [zB, zA, 1]]) { gl.bindFramebuffer(gl.FRAMEBUFFER, dst.f); bindT(pr, 'uSrc', src.t, 0); gl.uniform1f(pr.u('uMax'), mx); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+    gl.depthFunc(gl.LESS); gl.disable(gl.DEPTH_TEST);
+  };
+  const occUniforms = (pr, on) => { bindT(pr, 'uFront', zA.t, 3); gl.uniform4f(pr.u('uOccP'), on ? 1 : 0, ZFAR, OCC_EPS, .05 / Math.max(solidAmt(), .05)); };
   const use = pr => { gl.useProgram(pr.p); return pr; }, bindT = (pr, n, t, u) => { gl.activeTexture(gl.TEXTURE0 + u); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(pr.u(n), u); };
   const f1 = (pr, list) => list.forEach(([k, v]) => gl.uniform1f(pr.u(k), v));
   const camUniforms = (pr, c1, c0) => {
@@ -253,7 +312,9 @@ function Engine(canvas) {
   };
   const E = {
     gl, get size() { return [W, H]; },
-    setSize(w, h) { if (w === W && h === H) return; W = w; H = h; canvas.width = w; canvas.height = h; hdr = rt(w, h); chain = []; let cw = w, ch = h; for (let k = 0; k < 6; k++) { cw = Math.max(1, cw >> 1); ch = Math.max(1, ch >> 1); chain.push(rt(cw, ch)); } },
+    setSize(w, h) { if (w === W && h === H) return; W = w; H = h; canvas.width = w; canvas.height = h; hdr = rt(w, h); chain = []; let cw = w, ch = h; for (let k = 0; k < 6; k++) { cw = Math.max(1, cw >> 1); ch = Math.max(1, ch >> 1); chain.push(rt(cw, ch)); }
+      for (const z of [zA, zB]) if (z) { gl.deleteTexture(z.t); gl.deleteFramebuffer(z.f); }
+      zA = depthRT(Math.max(1, w >> 1), Math.max(1, h >> 1)); zB = depthRT(zA.w, zA.h); },
     upload(T) {
       const g = { g: T.gain, video: T.video, p: mkTex(TW, TH, gl.RGBA32F, gl.RGBA, gl.FLOAT, T.pos, gl.NEAREST), c: mkTex(TW, TH, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, T.col, gl.NEAREST),
         mask: T.mask ? mkTex(T.maskW, T.maskH, gl.R8, gl.RED, gl.UNSIGNED_BYTE, T.mask, gl.LINEAR) : zeroMask, zs: T.zs || [0, 0] };
@@ -275,6 +336,7 @@ function Engine(canvas) {
       bindT(pr, 'uMaskA', A.mask || zeroMask, 7); bindT(pr, 'uMaskB', B.mask || zeroMask, 8);
       const za = A.zs || [0, 0], zb = B.zs || [0, 0], [, el, dist, ty, , , rel] = camAt(t), ce = Math.cos(el);
       gl.uniform2f(pr.u('uZsA'), za[0], za[1]); gl.uniform2f(pr.u('uZsB'), zb[0], zb[1]); gl.uniform1f(pr.u('uDref'), typeof DREF === 'number' ? DREF : 3.2);
+      gl.uniform1f(pr.u('uMaskOcc'), solidAmt() > 0 ? 0 : 1);   // depth compositing replaces the 2.5D mask occlusion
       gl.uniform3f(pr.u('uEye'), dist * Math.sin(rel) * ce, ty + dist * Math.sin(el), dist * Math.cos(rel) * ce);
       f1(pr, [['uMix', S.mix], ['uStagger', S.stagger], ['uBurst', S.burst], ['uTurb', S.turb * fx.turb], ['uSwirl', S.swirl], ['uLift', S.lift], ['uCollapse', S.collapse], ['uW', S.w], ['uT', t],
         ['uGlow', S.glow], ['uRing', S.ring], ['uRingR', S.ringR], ['uGA', A.g], ['uGB', B.g], ['uBg', S.bg], ['uMono', S.mono], ['uGain', 1.5],
@@ -286,14 +348,16 @@ function Engine(canvas) {
     },
     /* draw one motion-blur segment: particles from eval set `prev` (older) to `cur` (newer) */
     drawSeg(cur, prev, c1, c0, S, count, wt, dt) {
-      const fx = EDIT.fx; gl.bindFramebuffer(gl.FRAMEBUFFER, hdr.f); gl.viewport(0, 0, W, H); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
-      let pr = use(P.st); camUniforms(pr, c1, c0);
+      const fx = EDIT.fx, solid = solidAmt() > 0;
+      if (solid) frontDepth(cur, c1, count);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, hdr.f); gl.viewport(0, 0, W, H); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+      let pr = use(P.st); camUniforms(pr, c1, c0); occUniforms(pr, solid);
       gl.uniform3fv(pr.u('uR1'), c1.rig); gl.uniform3fv(pr.u('uR0'), c0.rig); gl.uniform3f(pr.u('uAcc'), ...VARIANT[EDIT.variant].accent);
       // particle size is a pure coverage/smoothness control: total light per particle stays constant (÷ size²)
       const lightNorm = 1 / (fx.size * fx.size);
       f1(pr, [['uY1', c1.yaw], ['uY0', c0.yaw], ['uBox', 26], ['uI', .85 * wt * lightNorm], ['uSR', .003 * fx.size], ['uAper', S.aper * fx.dof]]);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 16000);
-      pr = use(P.dr); camUniforms(pr, c1, c0);
+      pr = use(P.dr); camUniforms(pr, c1, c0); occUniforms(pr, solid);
       bindT(pr, 'uP1', ES[cur].p, 0); bindT(pr, 'uP0', ES[prev].p, 1); bindT(pr, 'uC1', ES[cur].c, 2);
       const sc = hexLin(fx.spdcol);
       gl.uniform3f(pr.u('uSpdCol'), sc[0], sc[1], sc[2]);

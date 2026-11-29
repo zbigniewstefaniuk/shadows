@@ -43,7 +43,7 @@ interface Box {
 }
 
 const PAD = 12;
-const LANE = { ruler: 28, clips: 70, ovRow: 17, graph: 132, air: 108, em: 26 };
+const LANE = { ruler: 28, clips: 70, audio: 52, ovRow: 17, graph: 132, air: 108, em: 26 };
 const ORDER = [...MOTION_PARAMS, ...SCENE_GROUPS.flatMap(g => g[1]), ...LOOK_GROUPS.flatMap(g => g[1])].map(p => p.key);
 const orderOf = (k: string) => (ORDER.includes(k) ? ORDER.indexOf(k) : 1000);
 /* only number parameters have a step and a unit */
@@ -189,7 +189,7 @@ export default function Timeline() {
     setFocus = useStudio(s => s.setFocusParam);
   const body = useRef<HTMLDivElement>(null),
     [w, setW] = useState(1000),
-    [menu, setMenu] = useState<{ x: number; y: number; ids: string[]; target: string } | null>(null);
+    [menu, setMenu] = useState<{ x: number; y: number; items: MenuEntry[] } | null>(null);
   useLayoutEffect(() => {
     if (!body.current) return;
     const ro = new ResizeObserver(([e]) => setW(e.contentRect.width));
@@ -258,7 +258,8 @@ export default function Timeline() {
   const focusPath = paramSpec(focus) ? focus : animated[0] || 'motion.rotY';
   const tlh = view.tlh || 340;
   const selIds = sel.kind === 'key' ? sel.ids : NO_KEYS;
-  const openMenu: OpenMenu = (x, y, ids, target) => setMenu({ x, y, ids, target });
+  const openMenu: OpenMenu = (x, y, ids, target) => setMenu({ x, y, items: keyMenu(ids, target) });
+  const openItems = (x: number, y: number, items: MenuEntry[]) => setMenu({ x, y, items });
   const drag = useStudio(s => s.drag);
   const resizeDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -281,8 +282,19 @@ export default function Timeline() {
           options={{ beat: 'Snap beat', bar: 'Snap bar', off: 'Free' }}
           onChange={v => setView({ snap: v })}
         />
-        <button className="tb" title="Split clip at playhead (B)" onClick={() => studio().splitAt(playState().t)}>
+        <button
+          className="tb"
+          title="Split the clip at the playhead (B)"
+          onClick={() => studio().splitAt(playState().t)}
+        >
           Split
+        </button>
+        <button
+          className={'tb' + (view.blade ? ' on' : '')}
+          title="Cut tool (C): click a clip to split it there · Esc leaves the tool · Alt-click cuts without it"
+          onClick={() => setView({ blade: !view.blade })}
+        >
+          ✂ Cut
         </button>
         <AddEmitter />
         {selIds.length > 0 && (
@@ -354,7 +366,18 @@ export default function Timeline() {
       <div className="tl-body" ref={body}>
         <div className="tl-inner" style={{ width: total }}>
           <Ruler X={X} total={total} ppb={ppb} onDown={rulerDown} onMove={rulerMove} onUp={rulerUp} />
-          <ClipsLane clips={P.clips} media={media} X={X} snap={snap} sel={sel} select={select} />
+          <ClipsLane
+            clips={P.clips}
+            media={media}
+            X={X}
+            B={B}
+            snap={snap}
+            sel={sel}
+            select={select}
+            blade={!!view.blade}
+            openItems={openItems}
+          />
+          <AudioLane X={X} B={B} total={total} onDown={rulerDown} onMove={rulerMove} onUp={rulerUp} />
           <OverviewLane
             anim={P.anim}
             emitters={P.emitters}
@@ -408,9 +431,7 @@ export default function Timeline() {
           {drag.text}
         </div>
       )}
-      {menu && (
-        <ContextMenu x={menu.x} y={menu.y} items={keyMenu(menu.ids, menu.target)} onClose={() => setMenu(null)} />
-      )}
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
     </div>
   );
 }
@@ -515,26 +536,65 @@ function ClipsLane({
   clips,
   media,
   X,
+  B,
   snap,
   sel,
   select,
+  blade,
+  openItems,
 }: {
   clips: Clip[];
   media: MediaItem[];
   X: NumFn;
+  B: NumFn;
   snap: NumFn;
   sel: Selection;
   select: StudioState['select'];
+  /** cut tool on: clicking a clip splits it at the pointer */
+  blade: boolean;
+  openItems: (x: number, y: number, items: MenuEntry[]) => void;
 }) {
   const moveBoundary = useStudio(s => s.moveBoundary),
     assign = useStudio(s => s.assignSubject),
     setView = useStudio(s => s.setView);
-  const [over, setOver] = useState<string | null>(null);
+  const [over, setOver] = useState<string | null>(null),
+    [bladeX, setBladeX] = useState<number | null>(null),
+    lane = useRef<HTMLDivElement>(null);
+  /** the bar under the pointer */
+  const barAt = (e: ClientPoint) => {
+    const r = lane.current?.getBoundingClientRect();
+    return r ? B(e.clientX - r.left) : 0;
+  };
+  const cutAt = (bar: number) => studio().splitAt(barT(bar)); // splitAt snaps to the grid
+  const clipMenu = (e: ClientPoint, c: Clip): MenuEntry[] => {
+    const bar = barAt(e);
+    return [
+      { label: `Split here (bar ${fmtBar(snap(bar))})`, shortcut: 'Alt-click', onClick: () => cutAt(bar) },
+      { label: 'Split at playhead', shortcut: 'B', onClick: () => studio().splitAt(playState().t) },
+      '-',
+      { label: 'Go to clip start', onClick: () => seek(barT(Math.max(c.start, -0.2)) + 0.01) },
+      '-',
+      {
+        label: 'Delete clip (the one before takes its place)',
+        shortcut: 'Del',
+        danger: true,
+        disabled: clips.length < 2,
+        onClick: () => studio().deleteClip(c.id),
+      },
+    ];
+  };
   return (
-    <div className="lane" style={{ height: LANE.clips }}>
+    <div
+      ref={lane}
+      className={'lane clips' + (blade ? ' blade' : '')}
+      style={{ height: LANE.clips }}
+      onPointerMove={e => setBladeX(blade || e.altKey ? X(snap(barAt(e))) : null)}
+      onPointerLeave={() => setBladeX(null)}
+    >
       <div className="lane-name">
         <span>Image</span>
       </div>
+      {bladeX !== null && <div className="blade-line" style={{ left: bladeX }} />}
       {clips.map((c, k) => {
         const m = media.find(x => x.id === c.subject),
           kind = m ? m.type : 'element',
@@ -551,11 +611,23 @@ function ClipsLane({
               width: Math.max(2, width - 1),
               outline: over === c.id ? '2px solid var(--blue)' : undefined,
             }}
-            onPointerDown={() => {
+            onPointerDown={e => {
+              if (e.button !== 0) return;
+              if (blade || e.altKey) {
+                cutAt(barAt(e));
+                return;
+              }
               select('clip', c.id);
               setView({ inspector: 'selection' });
             }}
-            onDoubleClick={() => seek(barT(Math.max(c.start, -0.2)) + 0.01)}
+            onDoubleClick={() => {
+              if (!blade) seek(barT(Math.max(c.start, -0.2)) + 0.01);
+            }}
+            onContextMenu={e => {
+              e.preventDefault();
+              select('clip', c.id);
+              openItems(e.clientX, e.clientY, clipMenu(e, c));
+            }}
             onDragOver={e => {
               e.preventDefault();
               setOver(c.id);
@@ -587,13 +659,129 @@ function ClipsLane({
           key={'e' + c.id}
           className="edge"
           style={{ left: X(c.start) }}
-          title="Drag to move the cut"
+          title="Drag to move the cut (Alt: no snapping)"
           onPointerDown={dragH(
             () => c.start,
-            (dx, start) => moveBoundary(i + 1, snap(start + dx / (X(1) - X(0))), 'edge' + (i + 1)),
+            (dx, start, ev) => {
+              const raw = start + dx / (X(1) - X(0));
+              moveBoundary(i + 1, ev.altKey ? raw : snap(raw), 'edge' + (i + 1));
+              const now = currentProject().clips[i + 1]?.start ?? raw,
+                d = (now - start) * 4;
+              studio().setDrag({
+                x: ev.clientX,
+                y: ev.clientY,
+                title: 'Cut',
+                text: `bar ${fmtBar(now)} · ${fmt(barT(now))}`,
+                delta: `Δ ${d >= 0 ? '+' : ''}${d.toFixed(2)} beats`,
+              });
+            },
+            () => studio().setDrag(null),
           )}
         />
       ))}
+    </div>
+  );
+}
+/* ---------- the song's waveform: decoded once into min/max peaks ---------- */
+const PEAK_HZ = 200;
+let peaksP: Promise<Float32Array> | null = null;
+/** min/max pairs, PEAK_HZ per second of the song (the same file the player uses) */
+function loadPeaks(): Promise<Float32Array> {
+  peaksP ??= (async () => {
+    const res = await fetch('/assets/track.m4a');
+    if (!res.ok) throw new Error('the song file is missing');
+    const song = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(await res.arrayBuffer());
+    const n = Math.ceil(song.duration * PEAK_HZ),
+      out = new Float32Array(n * 2),
+      step = song.sampleRate / PEAK_HZ,
+      chans = Array.from({ length: song.numberOfChannels }, (_, c) => song.getChannelData(c));
+    for (let i = 0; i < n; i++) {
+      const a = Math.floor(i * step),
+        b = Math.min(song.length, Math.floor((i + 1) * step));
+      let lo = 0,
+        hi = 0;
+      for (const d of chans)
+        for (let s = a; s < b; s++) {
+          const v = d[s];
+          if (v < lo) lo = v;
+          if (v > hi) hi = v;
+        }
+      out[2 * i] = lo;
+      out[2 * i + 1] = hi;
+    }
+    return out;
+  })();
+  return peaksP;
+}
+/* the audio track: the song's waveform on the same time axis as the clips; drag on it to scrub */
+function AudioLane({
+  X,
+  B,
+  total,
+  onDown,
+  onMove,
+  onUp,
+}: {
+  X: NumFn;
+  B: NumFn;
+  total: number;
+  onDown: (e: ReactPointerEvent<HTMLDivElement>) => void;
+  onMove: (e: ReactPointerEvent<HTMLDivElement>) => void;
+  onUp: () => void;
+}) {
+  const cv = useRef<HTMLCanvasElement>(null),
+    [peaks, setPeaks] = useState<Float32Array | null>(null),
+    [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    loadPeaks().then(
+      p => {
+        if (live) setPeaks(p);
+      },
+      () => {
+        if (live) setFailed(true);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!cv.current) return;
+    const H = LANE.audio,
+      x = prepCanvas(cv.current, total, H),
+      mid = H / 2 + 5,
+      amp = H / 2 - 9;
+    x.fillStyle = 'rgba(255,255,255,.07)';
+    x.fillRect(X(BAR_START), mid, X(BAR_END) - X(BAR_START), 1);
+    if (!peaks) return;
+    const n = peaks.length / 2;
+    x.fillStyle = 'rgba(100,180,255,.65)';
+    for (let px = Math.floor(X(BAR_START)); px < X(BAR_END); px++) {
+      const ia = clamp(Math.floor(barT(B(px)) * PEAK_HZ), 0, n - 1),
+        ib = clamp(Math.ceil(barT(B(px + 1)) * PEAK_HZ), ia + 1, n);
+      let lo = 0,
+        hi = 0;
+      for (let i = ia; i < ib; i++) {
+        if (peaks[2 * i] < lo) lo = peaks[2 * i];
+        if (peaks[2 * i + 1] > hi) hi = peaks[2 * i + 1];
+      }
+      x.fillRect(px, mid - hi * amp, 1, Math.max(1, (hi - lo) * amp));
+    }
+  }, [X, B, total, peaks]);
+  return (
+    <div
+      className="lane audio"
+      style={{ height: LANE.audio }}
+      title="The song · drag to scrub"
+      onPointerDown={onDown}
+      onPointerMove={onMove}
+      onPointerUp={onUp}
+    >
+      <div className="lane-name">
+        <span>{failed ? 'Audio · could not load the song' : peaks ? 'Audio' : 'Audio · loading…'}</span>
+      </div>
+      <canvas ref={cv} />
     </div>
   );
 }
