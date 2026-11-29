@@ -401,12 +401,3 @@ function forgetVideo(id) {
   delete VIDEOS[id];
   p.then(v => { v.el.pause(); v.el.removeAttribute('src'); v.el.load(); }).catch(() => {});
 }
-/* video timing: every video plays at its real speed (1x, as shot - never slow motion), starting a bar before its phrase so the
-   transition in is already moving; a clip shorter than its time on screen loops from its start */
-function videoTime(id, t) {
-  const R = EDIT.rows, dur = VIDEOS_DUR(id); let k = phIdx(t), s = k;
-  if (R[k][0] !== id) { const r = TR.find(r => r.b === id && t >= r.t0 - BAR && t < r.t1 + .1); if (r) s = k = phIdx(r.tb); else { const j = R.findIndex(r => r[0] === id); s = k = j < 0 ? 0 : j; } }
-  while (s > 0 && R[s - 1][0] === id) s--;
-  return Math.max(0, t - (phStart(s) - BAR)) % dur;
-}
-const VIDEOS_DUR = id => { const m = MEDIA.find(x => x.id === id); return Math.max(.5, (m && m.duration) || 8) - .05; };

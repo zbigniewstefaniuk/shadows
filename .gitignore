@@ -12,8 +12,6 @@ frames/
 assets/media/
 assets/track.*
 assets/brand.js
-assets/depth.js
-assets/photos.js
 
 # OS / editor
 .DS_Store
