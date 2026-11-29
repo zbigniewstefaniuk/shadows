@@ -1,6 +1,7 @@
 /* the timeline's toolbar: snapping, split / cut tool, add emitter, selected keys, drag readout, graph parameter and zoom */
 import { useStudio, useProject, studio, playState } from '../../store.ts';
-import { Segmented, Popup } from '../controls.tsx';
+import { Segmented } from '../controls/Segmented.tsx';
+import { Popup } from '../controls/Popup.tsx';
 import { AddEmitter } from './AddEmitter.tsx';
 import { KeyBar } from './KeyBar.tsx';
 import { paramLabel } from './labels.ts';

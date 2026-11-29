@@ -1,6 +1,8 @@
 /* Selection tab for a clip: what's on screen, its transition in, and its motion keyframes. */
 import { useStudio, useProject, type MotionPreset } from '../../store.ts';
-import { Section, ParamRow, Popup } from '../controls.tsx';
+import { Section } from '../controls/Section.tsx';
+import { ParamRow } from '../controls/ParamRow.tsx';
+import { Popup } from '../controls/Popup.tsx';
 import { ELEMENTS, TRANS, CAMP, LOOKS, MOTION_PARAMS } from '../../model/project.ts';
 import { fmtBar, barT, BEAT } from '../../model/song.ts';
 import { setPlaying, seek } from '../../runtime.ts';

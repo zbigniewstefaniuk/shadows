@@ -1,6 +1,6 @@
 /* Library tab of emitter presets; a click adds one at the playhead. */
 import { useStudio, playState } from '../../store.ts';
-import { Icon, I } from '../controls.tsx';
+import { Icon, I } from '../controls/icons.tsx';
 import { EMITTER_PRESET_LABELS, type EmitterPreset } from '../../model/project.ts';
 
 const EMITTER_DESCRIPTIONS: Record<EmitterPreset, string> = {

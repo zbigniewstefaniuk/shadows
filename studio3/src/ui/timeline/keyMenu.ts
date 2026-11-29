@@ -1,7 +1,7 @@
 /* the keyframe context menu (shared by the graph, air and overview lanes) */
 import { studio, playState, currentProject, findKey } from '../../store.ts';
 import { paramSpec } from '../../model/project.ts';
-import type { MenuEntry } from '../controls.tsx';
+import type { MenuEntry } from '../controls/ContextMenu.tsx';
 import { formatValue } from './labels.ts';
 
 /** menu items for the keys `ids`; `target` is the key that was right-clicked */

@@ -1,5 +1,7 @@
 import { useStudio } from '../store.ts';
-import { Section, Segmented, ParamRow } from './controls.tsx';
+import { Section } from './controls/Section.tsx';
+import { Segmented } from './controls/Segmented.tsx';
+import { ParamRow } from './controls/ParamRow.tsx';
 import { SCENE_GROUPS, LOOK_GROUPS } from '../model/project.ts';
 import { ClipPanel } from './inspector/ClipPanel.tsx';
 import { EmitterPanel } from './inspector/EmitterPanel.tsx';

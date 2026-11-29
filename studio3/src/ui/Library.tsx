@@ -1,5 +1,5 @@
 import { useStudio } from '../store.ts';
-import { Segmented } from './controls.tsx';
+import { Segmented } from './controls/Segmented.tsx';
 import { MediaTab } from './library/MediaTab.tsx';
 import { ElementsTab } from './library/ElementsTab.tsx';
 import { EmittersTab } from './library/EmittersTab.tsx';

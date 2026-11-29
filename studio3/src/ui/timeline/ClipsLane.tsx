@@ -5,7 +5,7 @@ import { seek } from '../../runtime.ts';
 import { BAR_END, barT, fmtBar, fmt } from '../../model/song.ts';
 import { ELEMENTS } from '../../model/project.ts';
 import type { Clip, MediaItem, Selection } from '../../model/types.ts';
-import type { MenuEntry } from '../controls.tsx';
+import type { MenuEntry } from '../controls/ContextMenu.tsx';
 import { captureDrag } from './pointer.ts';
 import { LANE, type ClientPoint, type NumFn, type OpenMenu } from './layout.ts';
 

@@ -1,7 +1,8 @@
 /* Library tab of imported photos/videos: drop zone, tile grid, tile menu and rename/remove dialog. */
 import { useState, useRef } from 'react';
 import { useStudio, studio, currentProject } from '../../store.ts';
-import { Icon, I, ContextMenu, type MenuEntry } from '../controls.tsx';
+import { Icon, I } from '../controls/icons.tsx';
+import { ContextMenu, type MenuEntry } from '../controls/ContextMenu.tsx';
 import { invalidateMedia } from '../../runtime.ts';
 import type { MediaItem } from '../../model/types.ts';
 import { importFiles, type MediaReply } from './mediaImport.ts';

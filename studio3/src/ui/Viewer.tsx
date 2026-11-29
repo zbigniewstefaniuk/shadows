@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { useStudio, usePlay, playState, useProject } from '../store.ts';
 import { RT, startRuntime, setPlaying, seek } from '../runtime.ts';
-import { Icon, I, Popup } from './controls.tsx';
+import { Icon, I } from './controls/icons.tsx';
+import { Popup } from './controls/Popup.tsx';
 import { fmt, fmtBar, tBar, barT, BEAT, DUR, sectionAt, clamp } from '../model/song.ts';
 import { tearShare } from '../model/derive.ts';
 import { errMsg } from '../util.ts';

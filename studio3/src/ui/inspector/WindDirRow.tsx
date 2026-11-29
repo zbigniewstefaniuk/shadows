@@ -1,6 +1,7 @@
 /* Physics tab row for the wind direction: a compass dial plus a degree field. */
 import { useStudio, useProject } from '../../store.ts';
-import { NumField, Compass } from '../controls.tsx';
+import { NumField } from '../controls/NumField.tsx';
+import { Compass } from '../controls/Compass.tsx';
 import type { Project } from '../../model/types.ts';
 
 function describeDirection(degrees: number, mode: Project['scene']['windMode']) {

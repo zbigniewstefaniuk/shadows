@@ -1,6 +1,7 @@
 /* Selection tab for keyframes: one key's time, value and ease, or bulk actions for several. */
 import { useStudio, useProject, findKey } from '../../store.ts';
-import { Section, Popup } from '../controls.tsx';
+import { Section } from '../controls/Section.tsx';
+import { Popup } from '../controls/Popup.tsx';
 import { paramSpec } from '../../model/project.ts';
 import { EASES, type EasePreset } from '../../model/ease.ts';
 import { fmtBar, barT, BAR_END, fmt } from '../../model/song.ts';

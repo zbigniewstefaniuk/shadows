@@ -1,6 +1,7 @@
 /* Selection tab for an emitter: name, on/off, timing, and its parameter groups. */
 import { useStudio, useProject } from '../../store.ts';
-import { Section, ParamRow } from '../controls.tsx';
+import { Section } from '../controls/Section.tsx';
+import { ParamRow } from '../controls/ParamRow.tsx';
 import { EMITTER_GROUPS } from '../../model/project.ts';
 import { BAR_END } from '../../model/song.ts';
 import type { Emitter } from '../../model/types.ts';

@@ -5,7 +5,7 @@ import Library from './ui/Library.tsx';
 import Viewer from './ui/Viewer.tsx';
 import Inspector from './ui/Inspector.tsx';
 import Timeline from './ui/Timeline.tsx';
-import { useKeyboard } from './ui/controls.tsx';
+import { useKeyboard } from './ui/controls/useKeyboard.ts';
 import { useBootProject } from './app/useBootProject.ts';
 import { useDepthJobs } from './app/useDepthJobs.ts';
 import { shortcutFor } from './app/shortcuts.ts';

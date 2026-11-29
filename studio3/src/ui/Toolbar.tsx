@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { useStudio, useProject } from '../store.ts';
-import { Segmented, Icon, I } from './controls.tsx';
+import { Segmented } from './controls/Segmented.tsx';
+import { Icon, I } from './controls/icons.tsx';
 import { VARIANTS, sanitize } from '../model/project.ts';
 import { RenderSheet } from './RenderSheet.tsx';
 import type { Project } from '../model/types.ts';

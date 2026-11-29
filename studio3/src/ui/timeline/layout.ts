@@ -1,6 +1,6 @@
 /* timeline geometry: lane heights, the bar ↔ px axis and the small types every lane shares */
 import { BAR_START, BAR_END } from '../../model/song.ts';
-import type { MenuEntry } from '../controls.tsx';
+import type { MenuEntry } from '../controls/ContextMenu.tsx';
 
 /** a number → number mapping: toX (bar → px), toBar (px → bar), snap (bar → snapped bar), value → y */
 export type NumFn = (v: number) => number;

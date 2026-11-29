@@ -1,5 +1,5 @@
 /* Library tab of built-in particle subjects (nebula, shapes, logo combo). */
-import { Icon, I } from '../controls.tsx';
+import { Icon, I } from '../controls/icons.tsx';
 import { ELEMENTS } from '../../model/project.ts';
 import { useAssign } from './useAssign.ts';
 

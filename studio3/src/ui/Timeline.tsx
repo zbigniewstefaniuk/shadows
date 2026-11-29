@@ -1,7 +1,7 @@
 /* the timeline: toolbar on top, then the lanes on one shared, zoomable time axis (parts live in ./timeline/) */
 import { useRef, useState } from 'react';
 import { useStudio, useProject } from '../store.ts';
-import { ContextMenu, type MenuEntry } from './controls.tsx';
+import { ContextMenu, type MenuEntry } from './controls/ContextMenu.tsx';
 import { BAR_START, BAR_END, snapBar } from '../model/song.ts';
 import { paramSpec } from '../model/project.ts';
 import { PAD, LANE, NO_KEYS, timeAxis, type OpenKeyMenu, type OpenMenu } from './timeline/layout.ts';

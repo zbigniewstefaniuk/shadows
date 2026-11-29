@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useStudio, useProject } from '../store.ts';
 import { Dialog } from '@base-ui/react/dialog';
-import { Popup } from './controls.tsx';
+import { Popup } from './controls/Popup.tsx';
 import {
   RT,
   renderRange,
