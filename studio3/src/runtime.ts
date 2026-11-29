@@ -12,11 +12,12 @@ import {
   videoRate,
   type Targets,
 } from './engine/bridge.ts';
-import { useStudio, usePlay, type Quality } from './store.ts';
+import { useStudio, usePlay, type PlayState, type Quality } from './store.ts';
 import { DUR, clamp } from './model/song.ts';
 import type { Project, Variant } from './model/types.ts';
 import { errMsg } from './util.ts';
 
+/* ---------- types ---------- */
 export interface RenderState {
   done: number;
   total: number;
@@ -51,11 +52,15 @@ export interface RenderPreset extends RenderOptions {
   label: string;
 }
 interface Runtime {
+  /** the particle engine */
   E: Engine | null;
+  /** particle targets per subject */
   T: Targets | null;
+  /** the compiled project */
   C: Compiled | null;
   canvas: HTMLCanvasElement | null;
   audio: HTMLAudioElement | null;
+  /** a still, a measurement or a render has the engine: the preview loop stays off it */
   rendering: boolean;
   needDraw: boolean;
   lastProject: Project | null;
@@ -75,6 +80,7 @@ interface Runtime {
   renderApi?: { renderRange: typeof renderRange; measureRender: typeof measureRender; presets: typeof RENDER_PRESETS };
 }
 
+/* ---------- the runtime handle ---------- */
 export const RT: Runtime = {
   E: null,
   T: null,
@@ -97,17 +103,13 @@ export const RT: Runtime = {
     const E = RT.E,
       canvas = RT.canvas;
     if (!E || !canvas) return 0;
-    const was = E.size;
-    RT.rendering = true;
-    E.setSize(w, h);
+    const giveBack = borrowEngine(E, w, h);
     await seekVideos(t);
     RT.drawAt(t, opts);
     E.sync();
-    const blob = await (await fetch(canvas.toDataURL('image/jpeg', 0.92))).blob();
-    const r = await fetch(`/frames/${String(n).padStart(5, '0')}.jpg`, { method: 'PUT', body: blob });
-    E.setSize(was[0], was[1]);
-    RT.rendering = false;
-    RT.needDraw = true;
+    const blob = await jpegOf(canvas, 0.92);
+    const r = await fetch(framePath(n), { method: 'PUT', body: blob });
+    giveBack();
     return r.status;
   },
   store: useStudio,
@@ -115,6 +117,19 @@ export const RT: Runtime = {
 };
 export const QUALITY: Record<Quality, number> = { 1: NMAX / 4, 2: NMAX / 2, 4: NMAX };
 
+/** take the engine off the preview at w×h (stills, measurements, renders); call the result to give it back */
+function borrowEngine(E: Engine, w: number, h: number): () => void {
+  const was = E.size;
+  RT.rendering = true;
+  E.setSize(w, h);
+  return () => {
+    E.setSize(was[0], was[1]);
+    RT.rendering = false;
+    RT.needDraw = true;
+  };
+}
+
+/* ---------- start-up and project sync ---------- */
 export async function startRuntime(canvas: HTMLCanvasElement, audio: HTMLAudioElement) {
   RT.canvas = canvas;
   RT.audio = audio;
@@ -124,27 +139,7 @@ export async function startRuntime(canvas: HTMLCanvasElement, audio: HTMLAudioEl
   await bootTargets();
   RT.T = createTargets(E, s => useStudio.getState().setStatus(s));
   syncProject(true);
-  /* edits arrive many times per frame while dragging: compile at most once per frame */
-  /* During a burst of edits (a drag), recompile at most every 90 ms so rebuilding motion tables never
-     steals frames from the timeline; the first and the last edit of a drag always compile. */
-  let queued = false,
-    lastCompile = 0;
-  const COMPILE_EVERY = 90;
-  useStudio.subscribe(s => {
-    if (s.project === RT.lastProject) return;
-    const inBurst = performance.now() < RT.interactUntil;
-    markInteraction();
-    if (queued) return;
-    queued = true;
-    const run = () => {
-      queued = false;
-      lastCompile = performance.now();
-      syncProject();
-    };
-    const wait = inBurst ? COMPILE_EVERY - (performance.now() - lastCompile) : 0;
-    if (wait > 0) setTimeout(() => requestAnimationFrame(run), wait);
-    else requestAnimationFrame(run);
-  });
+  recompileOnEdits();
   useStudio.subscribe((s, prev) => {
     if (s.media !== prev.media) {
       setMedia(s.media);
@@ -152,6 +147,31 @@ export async function startRuntime(canvas: HTMLCanvasElement, audio: HTMLAudioEl
   });
   requestAnimationFrame(loop);
 }
+
+/* edits arrive many times per frame while dragging: compile at most once per frame */
+/* During a burst of edits (a drag), recompile at most every 90 ms so rebuilding motion tables never
+   steals frames from the timeline; the first and the last edit of a drag always compile. */
+const COMPILE_EVERY_MS = 90;
+function recompileOnEdits() {
+  let compileQueued = false,
+    lastCompileAt = 0;
+  useStudio.subscribe(s => {
+    if (s.project === RT.lastProject) return;
+    const inBurst = performance.now() < RT.interactUntil;
+    markInteraction();
+    if (compileQueued) return;
+    compileQueued = true;
+    const compileNow = () => {
+      compileQueued = false;
+      lastCompileAt = performance.now();
+      syncProject();
+    };
+    const wait = inBurst ? COMPILE_EVERY_MS - (performance.now() - lastCompileAt) : 0;
+    if (wait > 0) setTimeout(() => requestAnimationFrame(compileNow), wait);
+    else requestAnimationFrame(compileNow);
+  });
+}
+
 export function syncProject(force = false) {
   const s = useStudio.getState(),
     p = s.project,
@@ -166,13 +186,16 @@ export function syncProject(force = false) {
   RT.lastProject = p;
   RT.C = compile(p, force ? null : RT.C); // reuses unchanged motion/emitter tables
   RT.needDraw = true;
-  const ids = new Set(['nebula', ...p.clips.map(c => c.subject)]);
+  const ids = new Set(clipSubjects(p));
   if (p.emitters.some(e => e.type === 'logo' && e.enabled !== false)) ids.add('logo');
   if ([...ids].some(id => !T.TG[id]))
     void T.ensureAll([...ids]).then(() => {
       RT.needDraw = true;
     });
 }
+/** the particle subjects the clips need (the nebula always) */
+const clipSubjects = (p: Project) => ['nebula', ...p.clips.map(c => c.subject)];
+
 /** rebuild these subjects from their files (new depth map or RGB-D clip, removed media) */
 export const invalidateMedia = (ids: string[]) => {
   forgetVideos(ids);
@@ -181,8 +204,6 @@ export const invalidateMedia = (ids: string[]) => {
 };
 
 /* ---------- preview loop ---------- */
-let fpsN = 0,
-  fpsT = performance.now();
 /* While you drag, scrub or edit, the preview draws a fast draft (65k particles, no motion blur: one evaluation
    instead of two) and refines to full quality once you have been still for 150 ms. */
 const DRAFT_COUNT = NMAX / 8,
@@ -193,44 +214,57 @@ export const markInteraction = () => {
 };
 function loop() {
   const play = usePlay.getState();
-  if (play.playing && RT.audio) {
-    const t = RT.audio.currentTime;
-    play.setT(t);
-    if (RT.audio.ended || t >= DUR - 0.02) setPlaying(false);
-  }
-  const now0 = performance.now(),
-    interacting = !play.playing && now0 < RT.interactUntil;
+  if (play.playing && RT.audio) followAudio(play, RT.audio);
+  // `play` is the snapshot from the start of this frame, even if followAudio just stopped playback
+  const interacting = !play.playing && performance.now() < RT.interactUntil;
   if (!interacting && RT.draftShown) RT.needDraw = true; // refine the last draft
-  const { E, T, C } = RT;
-  if (E && T && C && !RT.rendering && (play.playing || RT.needDraw)) {
-    RT.needDraw = false;
-    const t = usePlay.getState().t,
-      full = QUALITY[useStudio.getState().view.quality] || NMAX / 4;
-    previewVideos(t, E, T, C);
-    try {
-      drawFrame(
-        E,
-        C,
-        T.TG,
-        t,
-        interacting
-          ? { count: Math.min(full, DRAFT_COUNT), sub: 1, fps: 60, still: true }
-          : { count: full, sub: 1, fps: 60 },
-      );
-      RT.draftShown = interacting;
-    } catch (e) {
-      useStudio.getState().setError(errMsg(e));
-    }
-    fpsN++;
-    const now = performance.now();
-    if (now - fpsT > 1000) {
-      RT.fps = Math.round((fpsN * 1000) / (now - fpsT));
-      fpsN = 0;
-      fpsT = now;
-    }
-  }
+  if (play.playing || RT.needDraw) drawPreview(interacting);
   requestAnimationFrame(loop);
 }
+/** while playing, the audio clock drives the playhead; stop at the end of the song */
+function followAudio(play: PlayState, audio: HTMLAudioElement) {
+  const t = audio.currentTime;
+  play.setT(t);
+  if (audio.ended || t >= DUR - 0.02) setPlaying(false);
+}
+function drawPreview(interacting: boolean) {
+  const { E, T, C } = RT;
+  if (!E || !T || !C || RT.rendering) return;
+  RT.needDraw = false;
+  const t = usePlay.getState().t,
+    full = QUALITY[useStudio.getState().view.quality] || NMAX / 4;
+  previewVideos(t, E, T, C);
+  try {
+    drawFrame(
+      E,
+      C,
+      T.TG,
+      t,
+      interacting
+        ? { count: Math.min(full, DRAFT_COUNT), sub: 1, fps: 60, still: true }
+        : { count: full, sub: 1, fps: 60 },
+    );
+    RT.draftShown = interacting;
+  } catch (e) {
+    useStudio.getState().setError(errMsg(e));
+  }
+  countPreviewFrame();
+}
+
+/* preview fps meter (RT.fps): frames drawn since `meterSince`, published about once a second */
+let meterFrames = 0,
+  meterSince = performance.now();
+function countPreviewFrame() {
+  meterFrames++;
+  const now = performance.now();
+  if (now - meterSince > 1000) {
+    RT.fps = Math.round((meterFrames * 1000) / (now - meterSince));
+    meterFrames = 0;
+    meterSince = now;
+  }
+}
+
+/* ---------- playback ---------- */
 usePlay.subscribe((s, prev) => {
   if (s.t === prev.t) return;
   if (s.playing) RT.needDraw = true;
@@ -250,10 +284,7 @@ export function setPlaying(on: boolean) {
   } else {
     audio.pause();
     play.setPlaying(false);
-    if (RT.T)
-      for (const g of Object.values(RT.T.TG)) {
-        if (g.video) g.video.el.pause();
-      }
+    if (RT.T) pauseAllVideos(RT.T);
     RT.needDraw = true;
   }
 }
@@ -264,9 +295,20 @@ export function seek(t: number) {
   RT.needDraw = true;
 }
 
+/* ---------- video sync ---------- */
+/** the subjects on screen at t (the outgoing and incoming clip) */
+function shownSubjects(C: Compiled, t: number) {
+  const S = C.stateAt(t);
+  return new Set([S.a, S.b]);
+}
+function pauseAllVideos(T: Targets) {
+  for (const g of Object.values(T.TG)) {
+    if (g.video) g.video.el.pause();
+  }
+}
+/** preview: shown videos follow the playhead (at the clip's speed while playing), hidden ones pause */
 function previewVideos(t: number, E: Engine, T: Targets, C: Compiled) {
-  const S = C.stateAt(t),
-    on = new Set([S.a, S.b]),
+  const on = shownSubjects(C, t),
     media = useStudio.getState().media,
     playing = usePlay.getState().playing;
   for (const id in T.TG) {
@@ -278,43 +320,49 @@ function previewVideos(t: number, E: Engine, T: Targets, C: Compiled) {
       continue;
     }
     const vt = videoTime(C, media, id, t);
-    if (playing) {
-      const r = videoRate(C, media, id, t);
-      if (r > 0.05) {
-        el.playbackRate = clamp(r, 0.25, 4);
-        if (el.paused) el.play().catch(() => {});
-        if (Math.abs(el.currentTime - vt) > 0.3 && !el.seeking) el.currentTime = vt;
-      } else {
-        if (!el.paused) el.pause();
-        if (!el.seeking) el.currentTime = vt;
-      }
-    } else {
-      if (!el.paused) el.pause();
-      if (Math.abs(el.currentTime - vt) > 0.02 && !el.seeking) el.currentTime = vt;
-    }
+    if (playing) playVideoAlong(el, vt, videoRate(C, media, id, t));
+    else holdVideoAt(el, vt);
     E.updateVideo(g);
   }
 }
+/** playing: run the video at `rate`, re-syncing only when it drifts; near-zero speed holds the frame */
+function playVideoAlong(el: HTMLVideoElement, vt: number, rate: number) {
+  if (rate > 0.05) {
+    el.playbackRate = clamp(rate, 0.25, 4);
+    if (el.paused) el.play().catch(() => {});
+    if (Math.abs(el.currentTime - vt) > 0.3 && !el.seeking) el.currentTime = vt;
+  } else {
+    if (!el.paused) el.pause();
+    if (!el.seeking) el.currentTime = vt;
+  }
+}
+/** paused or scrubbing: show the exact frame */
+function holdVideoAt(el: HTMLVideoElement, vt: number) {
+  if (!el.paused) el.pause();
+  if (Math.abs(el.currentTime - vt) > 0.02 && !el.seeking) el.currentTime = vt;
+}
+/** renders and stills: wait until every shown video sits on its frame for t */
 async function seekVideos(t: number) {
   const { E, T, C } = RT;
   if (!E || !T || !C) return;
-  const S = C.stateAt(t),
-    media = useStudio.getState().media;
-  for (const id of new Set([S.a, S.b])) {
+  const media = useStudio.getState().media;
+  for (const id of shownSubjects(C, t)) {
     const g = T.TG[id];
     if (!g || !g.video) continue;
     const el = g.video.el,
       vt = videoTime(C, media, id, t);
-    if (Math.abs(el.currentTime - vt) > 1 / 240 || el.readyState < 2)
-      await new Promise<void>(res => {
-        const done = () => res();
-        el.addEventListener('seeked', done, { once: true });
-        el.currentTime = vt;
-        setTimeout(done, 4000);
-      });
+    if (Math.abs(el.currentTime - vt) > 1 / 240 || el.readyState < 2) await seekVideoTo(el, vt);
     E.updateVideo(g);
   }
 }
+/** seek and wait for 'seeked' (at most 4 s) */
+const seekVideoTo = (el: HTMLVideoElement, vt: number) =>
+  new Promise<void>(res => {
+    const done = () => res();
+    el.addEventListener('seeked', done, { once: true });
+    el.currentTime = vt;
+    setTimeout(done, 4000);
+  });
 
 /* ---------- render (frames → studio server → ffmpeg) ---------- */
 export const RENDER_PRESETS = {
@@ -342,20 +390,38 @@ export const RENDER_PRESETS = {
 export type RenderPresetName = keyof typeof RENDER_PRESETS;
 /** what a master costs on disk: ProRes 422 HQ ≈ 0.95 MB per 1080×1920 frame */
 export const masterBytes = (frames: number, w: number, h: number) => frames * 0.95e6 * ((w * h) / (1080 * 1920));
+
+/* studio server I/O */
 /** JSON from the studio server, or an error carrying its message */
 const serverJson = async <T>(res: Response): Promise<T> => {
   const j = (await res.json().catch(() => ({}))) as T & { error?: string };
   if (!res.ok || j.error) throw new Error(j.error || `the studio server answered ${res.status}`);
   return j;
 };
+/** where frame n of a JPEG sequence goes on the studio server */
+const framePath = (n: number) => `/frames/${String(n).padStart(5, '0')}.jpg`;
+/** the canvas as a JPEG blob */
+const jpegOf = async (canvas: HTMLCanvasElement, quality: number) =>
+  (await fetch(canvas.toDataURL('image/jpeg', quality))).blob();
+/** PUT one JPEG frame, retrying a few times while the server is busy or restarting */
+async function uploadJpegFrame(f: number, blob: Blob) {
+  let res: Response | null = null;
+  for (let n = 0; n < 5 && !(res && res.status === 201); n++) {
+    try {
+      res = await fetch(framePath(f), { method: 'PUT', body: blob });
+    } catch {
+      await new Promise(r => setTimeout(r, 300 * (n + 1)));
+    }
+  }
+  if (!res || res.status !== 201) throw new Error('frame upload failed — is Start studio.cmd still running?');
+}
+
 /** seconds one frame of these settings takes on this machine (renders two frames at t; the first warms up) */
 export async function measureRender(opts: RenderOptions, t: number): Promise<number | null> {
   const { E, T, C, canvas } = RT;
   if (RT.rendering || !E || !T || !C || !canvas) return null;
   setPlaying(false);
-  RT.rendering = true;
-  const was = E.size;
-  E.setSize(opts.w, opts.h);
+  const giveBack = borrowEngine(E, opts.w, opts.h);
   try {
     await seekVideos(t);
     const frame = () => {
@@ -367,12 +433,13 @@ export async function measureRender(opts: RenderOptions, t: number): Promise<num
     frame();
     return (performance.now() - a) / 1000;
   } finally {
-    E.setSize(was[0], was[1]);
-    RT.rendering = false;
-    RT.needDraw = true;
+    giveBack();
   }
 }
 
+/* A render draws every frame of [t0, t1) off-screen and hands it to the studio server:
+   h264 uploads JPEGs (/clear, /frames/*, /encode); a master streams 16-bit frames into ffmpeg
+   (/master/start, /master/frame, /master/finish, or /master/abort on failure). */
 export async function renderRange(
   t0: number,
   t1: number,
@@ -382,19 +449,17 @@ export async function renderRange(
   const { E, T, canvas, C: C0 } = RT;
   if (RT.rendering || !E || !T || !canvas || !C0) return null;
   setPlaying(false);
-  RT.rendering = true;
   const { fps, sub, w, h, count, name, passes = 1, output = 'h264' } = opts,
     master = output === 'prores',
     total = Math.round((t1 - t0) * fps),
-    was = E.size,
     started = performance.now(),
     render: RenderState = { done: 0, total, status: 'running', stop: false };
   RT.render = render;
-  E.setSize(w, h);
+  const giveBack = borrowEngine(E, w, h);
   if (master) E.setOutput16(true);
   let streaming = false;
   try {
-    await T.ensureAll([...new Set(['nebula', ...C0.P.clips.map(c => c.subject)])]);
+    await T.ensureAll([...new Set(clipSubjects(C0.P))]);
     if (master) {
       await serverJson(
         await fetch('/master/start', { method: 'POST', body: JSON.stringify({ w, h, fps, t0, t1, name }) }),
@@ -411,21 +476,9 @@ export async function renderRange(
         // 16-bit frame straight into the master's ffmpeg. As a Blob: Chromium uploads a 12 MB typed-array body
         // 10-30x slower (0.4-1.2 s vs ~40 ms), and the Blob's copy frees the engine's reused array at once.
         await serverJson(await fetch('/master/frame', { method: 'PUT', body: new Blob([E.readFrame16()]) }));
-      } else {
-        const blob = await (await fetch(canvas.toDataURL('image/jpeg', 0.94))).blob();
-        let res: Response | null = null;
-        for (let n = 0; n < 5 && !(res && res.status === 201); n++) {
-          try {
-            res = await fetch(`/frames/${String(f).padStart(5, '0')}.jpg`, { method: 'PUT', body: blob });
-          } catch {
-            await new Promise(r => setTimeout(r, 300 * (n + 1)));
-          }
-        }
-        if (!res || res.status !== 201) throw new Error('frame upload failed — is Start studio.cmd still running?');
-      }
+      } else await uploadJpegFrame(f, await jpegOf(canvas, 0.94));
       render.done = f + 1;
-      const el = (performance.now() - started) / 1000;
-      onProgress?.({ done: f + 1, total, elapsed: el, left: (el / (f + 1)) * (total - f - 1) });
+      onProgress?.(progressAfter(f + 1, total, started));
     }
     onProgress?.({ done: total, total, encoding: true });
     if (master) {
@@ -448,12 +501,16 @@ export async function renderRange(
     if (streaming) await fetch('/master/abort', { method: 'POST' }).catch(() => {});
   }
   if (master) E.setOutput16(false);
-  E.setSize(was[0], was[1]);
-  RT.rendering = false;
-  RT.needDraw = true;
+  giveBack();
   return render;
 }
+/** progress after `done` frames, with the time left extrapolated from the average so far */
+function progressAfter(done: number, total: number, started: number): RenderProgress {
+  const elapsed = (performance.now() - started) / 1000;
+  return { done, total, elapsed, left: (elapsed / done) * (total - done) };
+}
 
+/* ---------- debug handle ---------- */
 declare global {
   interface Window {
     __studio3?: Runtime;
