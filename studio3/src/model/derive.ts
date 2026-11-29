@@ -1,0 +1,575 @@
+import { BEAT, DUR, barT, tBar, clamp, smooth, easeIO, easeOut, worldTime, SECTIONS } from './song.ts';
+import { evalKeys, trackFrom, type Lerpable } from './ease.ts';
+import { CAMP, LOOKS, VARIANTS, MPH, type VariantInfo } from './project.ts';
+import type { Clip, Emitter, Project, TransKind } from './types.ts';
+import { applyTransition, variationFor, type Variation } from './transitions.ts';
+
+/** a clip with its time range in seconds */
+export interface CompiledClip extends Clip {
+  t0: number;
+  t1: number;
+}
+/** a transition into a clip, in seconds */
+export interface TransitionSpan {
+  /** anticipation starts */
+  t0: number;
+  /** the cut */
+  tb: number;
+  t1: number;
+  a: string;
+  b: string;
+  kind: TransKind;
+  debris: number;
+  clip: string;
+  /** per-cut variation (seed, mirror, sweep angle, radial centre) */
+  v: Variation;
+}
+/** what the image is doing at one instant: subjects a → b, the morph between them and the frame's look */
+export interface FrameState {
+  a: string;
+  b: string;
+  mix: number;
+  stagger: number;
+  burst: number;
+  turb: number;
+  swirl: number;
+  lift: number;
+  collapse: number;
+  glow: number;
+  /** shutter multiplier */
+  shut: number;
+  ring: number;
+  ringR: number;
+  flash: number;
+  bell: number;
+  /** exposure dip after a flash */
+  dip: number;
+  /** 0 = morph, 1 = burn off / condense (photos) */
+  mode: number;
+  local: number;
+  ign: number;
+  fo: number;
+  /** wavefront: sweep direction xyz + width */
+  sw: number[];
+  /** flow: xyz + strength */
+  fl: number[];
+  /** noise seed of this cut */
+  seed: number;
+  /** centre of a radial wavefront */
+  swc: number[];
+  /** one particle's flight, share of the transition */
+  lo: number;
+  /** how tightly B follows A */
+  hand: number;
+  /** light / relief swell riding the wavefront */
+  crest: number;
+  wave: number;
+  /** curl-noise share of the flow */
+  curl: number;
+  /** depth parallax of the flow */
+  fz: number;
+  /** aperture boost and focus shift (rack-focus transitions) */
+  defocus: number;
+  fshift: number;
+  debris: number;
+  /** world time (slow-motion clock) */
+  w: number;
+  mono: number;
+  tint: number[];
+  /** Color Vibrance boost */
+  cv: number;
+  aper: number;
+  bg: number;
+}
+export interface CompiledEmitter extends Emitter {
+  sig: string;
+  t0: number;
+  t1: number;
+  tBurst: number;
+  /** 60 Hz table: row 0 pos xyz + rate, row 1 velocity, opacity, brightness */
+  table: Float32Array;
+  rateMax: number;
+  pool: number;
+  maxLife: number;
+  stamp: number;
+}
+/** a project compiled into everything the engine needs per frame (times in seconds) */
+export interface Compiled {
+  P: Project;
+  clips: CompiledClip[];
+  clipAt(t: number): CompiledClip;
+  stateAt(t: number): FrameState;
+  /** [azimuth, elevation, distance, target y, roll, fov, subject turn] */
+  camAt(t: number): number[];
+  /** the subject transform: 3 rows of [m0, m1, m2, translation] */
+  motionAt(t: number): number[][];
+  driftAt(t: number): number[];
+  /** fastest air speed any part of the image feels, mph */
+  speedAt(t: number): number;
+  /** a scene parameter (keyframed or static) at a time */
+  val(path: string, t: number): number;
+  TR: TransitionSpan[];
+  /** GPU motion table: 4 rows × NT texels (matrix rows, wind xyz + world time) */
+  mot: Float32Array;
+  drift: Float32Array;
+  speed: Float32Array;
+  speedCurve: Float32Array;
+  /** table length */
+  NT: number;
+  emitters: CompiledEmitter[];
+  variant: VariantInfo;
+  motionSig: string;
+  motStamp: number;
+  /** changes whenever the motion table does */
+  stamp: number;
+  /** wind [x, y, z, speed] in scene units / s */
+  windAtVec(t: number): number[];
+  worldAt(t: number): number;
+}
+/** the emitter fields that hold numbers (the ones that can be keyframed) */
+type NumericEmitterKey = { [K in keyof Emitter]: Emitter[K] extends number ? K : never }[keyof Emitter];
+
+/* Compiles a project into everything the engine needs per frame. Rebuilt on every edit (cheap: ~10 ms). */
+export const TABLE_HZ = 60;
+/* share of image particles tearing off at a given air speed: grips are spread evenly over grip × (1 ± variance) */
+export const tearShare = (speed: number, grip: number, variancePct: number) => {
+  const v = variancePct / 100,
+    lo = grip * (1 - v),
+    hi = grip * (1 + v);
+  return hi - lo < 1e-6 ? (speed > grip ? 1 : 0) : clamp((speed - lo) / (hi - lo), 0, 1);
+};
+/** reuses unchanged motion / emitter tables from `prev` */
+export function compile(P: Project, prev: Compiled | null = null): Compiled {
+  const clips: CompiledClip[] = P.clips.map(c => ({
+    ...c,
+    t0: c.start <= tBar(0) + 1e-6 ? 0 : barT(c.start),
+    t1: barT(c.end),
+  }));
+  clips[clips.length - 1].t1 = DUR + 1;
+  clips[0].t0 = 0;
+  const clipAt = (t: number) => {
+    for (const c of clips) if (t < c.t1) return c;
+    return clips[clips.length - 1];
+  };
+  const sc = P.scene,
+    inf = sc.infl / 100,
+    easeLen = sc.ease * BEAT,
+    lead = 0.25 * easeLen,
+    tail = 0.75 * easeLen;
+
+  /* ---- any parameter: keyframes (bars) or the static value ---- */
+  const val = (path: string, t: number): number => {
+    const k = P.anim[path];
+    if (k && k.length) return evalKeys(k, tBar(t));
+    if (path.startsWith('em:')) return 0;
+    return Number(sc[path]);
+  };
+
+  /* ---- per-clip state on eased keys around each cut ---- */
+  const clipTrack = <V extends Lerpable>(f: (c: CompiledClip, k: number) => V) => {
+    const keys: [number, V][] = [];
+    clips.forEach((c, k) => {
+      const a = k === 0 ? 0 : c.t0 + tail,
+        b = k === clips.length - 1 ? DUR + 2 : c.t1 - lead;
+      keys.push([a, f(c, k)]);
+      if (b > a + 0.05) keys.push([b, f(c, k)]);
+    });
+    return trackFrom(keys, inf);
+  };
+  const look = clipTrack(c => LOOKS[c.look].v);
+  const aperT = trackFrom(
+    SECTIONS.flatMap(([a, b, n]): [number, number][] => {
+      const t0 = barT(Math.max(a, tBar(0))) + tail,
+        t1 = barT(b) - lead,
+        v0 = n === 'Gap' ? 0.006 : /Breakdown/.test(n) ? 0.012 : 0.006,
+        v1 = n === 'Gap' ? 0.024 : v0;
+      return t1 > t0
+        ? [
+            [t0, v0],
+            [t1, v1],
+          ]
+        : [[t0, v0]];
+    }),
+    inf,
+  );
+  const bgT = trackFrom(
+    SECTIONS.map(([a, , n]): [number, number] => [
+      barT(Math.max(a, tBar(0))) + tail,
+      /Drop|Build/.test(n) ? 0.28 : 0.2,
+    ]),
+    inf,
+  );
+
+  /* ---- camera: cubic Hermite through clip poses, never a jump ---- */
+  const pose = (c: CompiledClip) => CAMP[c.camera] || CAMP.float,
+    cam: number[][] = []; // [t, az, el, dist, ty, roll, fov, turn]
+  let az = -0.9,
+    tLast = 0;
+  const key = (t: number, v: number[], c: CompiledClip) => {
+    az += pose(c).az * (t - tLast);
+    tLast = t;
+    cam.push([t, az, v[0], v[1], 0.08, v[4], v[3], v[2]]);
+  };
+  key(0, pose(clips[0]).s, clips[0]);
+  clips.forEach((c, k) => {
+    const t1 = Math.min(c.t1, DUR + 1);
+    key((c.t0 + t1) / 2, pose(c).m, c);
+    if (k < clips.length - 1) {
+      const a = pose(c).e,
+        b = pose(clips[k + 1]).s;
+      key(
+        t1,
+        a.map((x, i) => (x + b[i]) / 2),
+        c,
+      );
+    } else key(t1, pose(c).e, c);
+  });
+  const camAt = (t: number): number[] => {
+    const K = cam,
+      n = K.length;
+    if (t <= K[0][0]) return K[0].slice(1);
+    let i = 0;
+    while (i < n - 2 && t >= K[i + 1][0]) i++;
+    const k0 = K[i],
+      k1 = K[i + 1],
+      km = K[Math.max(0, i - 1)],
+      kp = K[Math.min(n - 1, i + 2)],
+      h = k1[0] - k0[0],
+      s = clamp((t - k0[0]) / h, 0, 1),
+      s2 = s * s,
+      s3 = s2 * s,
+      out: number[] = [];
+    for (let q = 1; q < 8; q++) {
+      const m0 = i === 0 ? (k1[q] - k0[q]) / h : (k1[q] - km[q]) / (k1[0] - km[0]),
+        m1 = i + 1 === n - 1 ? (k1[q] - k0[q]) / h : (kp[q] - k0[q]) / (kp[0] - k0[0]);
+      out.push(
+        (2 * s3 - 3 * s2 + 1) * k0[q] + (s3 - 2 * s2 + s) * h * m0 + (-2 * s3 + 3 * s2) * k1[q] + (s3 - s2) * h * m1,
+      );
+    }
+    out[2] = Math.max(1.4, out[2]);
+    return out; // [az, el, dist, ty, roll, fov, rel]
+  };
+
+  /* ---- transitions into each clip (length/lead in beats, never overlapping) ---- */
+  const TR: TransitionSpan[] = [];
+  clips.forEach((c, k) => {
+    const kind = c.trans.kind,
+      from = k === 0 ? 'nebula' : clips[k - 1].subject;
+    if (k === 0 && (kind === 'none' || c.subject === 'nebula')) return;
+    if (k > 0 && from === c.subject && kind === 'none') return;
+    const tb = k === 0 ? 1.2 : c.t0,
+      len = Math.max(0.25, c.trans.beats) * BEAT,
+      pre = c.trans.lead * BEAT;
+    TR.push({
+      t0: tb - pre,
+      tb,
+      t1: tb + len,
+      a: from,
+      b: c.subject,
+      kind,
+      debris: c.trans.debris ?? sc.debris,
+      clip: c.id,
+      v: variationFor(c.id, TR.length),
+    });
+  });
+  for (let i = 0; i < TR.length - 1; i++) TR[i].t1 = Math.max(TR[i].tb + 0.1, Math.min(TR[i].t1, TR[i + 1].t0 - 0.02));
+  const ramp = (c: CompiledClip | null, t: number, f: (p: number) => number) => {
+    if (!c) return 0;
+    if (t < c.t0) return 0;
+    if (t <= c.t1) return f((t - c.t0) / (c.t1 - c.t0));
+    return f(1) * Math.exp(-(t - c.t1) / (1.2 * BEAT));
+  };
+  const flowK = (sc.flow ?? 100) / 100;
+  const buildClip = clips.find(c => Math.abs(c.start - 86) < 0.01) || null,
+    gapClip = clips.find(c => Math.abs(c.start - 20) < 0.01) || null;
+
+  function stateAt(t: number): FrameState {
+    const c = clipAt(t),
+      S: FrameState = {
+        a: c.subject,
+        b: c.subject,
+        mix: 0,
+        stagger: 0.45,
+        burst: 0,
+        turb: 0.02,
+        swirl: 0,
+        lift: 0,
+        collapse: 0,
+        glow: 0,
+        shut: 1,
+        ring: 0,
+        ringR: 0,
+        flash: 0,
+        bell: 0,
+        dip: 0,
+        mode: 0,
+        local: 0,
+        ign: 0,
+        fo: 0,
+        sw: [0, 0, 0, 0],
+        fl: [0, 0, 0, 0],
+        seed: 0,
+        swc: [0, 0],
+        lo: 0.28,
+        hand: 0.92,
+        crest: 0,
+        wave: 0,
+        curl: 1,
+        fz: 0,
+        defocus: 0,
+        fshift: 0,
+        debris: sc.debris,
+        w: worldTime(t),
+        // look: set below
+        mono: 0,
+        tint: [1, 1, 1],
+        cv: 0,
+        aper: 0,
+        bg: 0,
+      };
+    const r = TR.find(x => t >= x.t0 && t < x.t1) || null;
+    if (!r && TR.length && TR[0].a === 'nebula' && clips[0].subject !== 'nebula' && t < TR[0].t0) S.a = S.b = 'nebula';
+    if (r) {
+      S.a = r.a;
+      S.b = r.b;
+      S.debris = r.debris;
+      const s = clamp((t - r.tb) / (r.t1 - r.tb), 0, 1),
+        bell = Math.sin(Math.PI * s);
+      S.bell = t < r.tb ? 0 : bell;
+      applyTransition(S, r, { t, s, bell, flowK }); // choreography per kind: model/transitions.ts
+    }
+    S.swirl += ramp(buildClip, t, p => 0.6 * p * p * p);
+    S.turb += ramp(buildClip, t, p => 0.2 * p * p);
+    S.glow += ramp(buildClip, t, p => 0.3 * p * p * p);
+    S.turb += ramp(gapClip, t, g => 0.12 * g * g);
+    S.lift += ramp(gapClip, t, g => 0.06 * g * g);
+    const L = look(t);
+    S.mono = L[0];
+    S.tint = [L[1], L[2], L[3]];
+    S.cv = L[4];
+    S.aper = aperT(t);
+    S.bg = bgT(t);
+    return S;
+  }
+
+  /* ---- subject transform M(t) and wind, tabulated at 60 Hz for the GPU (row 0..2 = matrix rows, row 3 = wind xyz + world time).
+         Allocation-free, and reused from the previous compile unless something that moves the image (or the air) changed. ---- */
+  const d2r = Math.PI / 180;
+  const motionInto = (t: number, o: Float64Array) => {
+    const c = camAt(t),
+      ry = (sc.faceCam ? c[0] - c[6] : 0) + val('motion.rotY', t) * d2r,
+      rx = val('motion.rotX', t) * d2r,
+      rz = val('motion.rotZ', t) * d2r,
+      s = val('motion.scale', t) / 100;
+    const cy = Math.cos(ry),
+      sy = Math.sin(ry),
+      cx = Math.cos(rx),
+      sx = Math.sin(rx),
+      cz = Math.cos(rz),
+      sz = Math.sin(rz);
+    // R = Ry · Rx · Rz, multiplied out
+    o[0] = (cy * cz + sy * sx * sz) * s;
+    o[1] = (-cy * sz + sy * sx * cz) * s;
+    o[2] = sy * cx * s;
+    o[3] = val('motion.posX', t);
+    o[4] = cx * sz * s;
+    o[5] = cx * cz * s;
+    o[6] = -sx * s;
+    o[7] = val('motion.posY', t);
+    o[8] = (-sy * cz + cy * sx * sz) * s;
+    o[9] = (sy * sz + cy * sx * cz) * s;
+    o[10] = cy * cx * s;
+    o[11] = val('motion.posZ', t);
+    return o;
+  };
+  const motionAt = (t: number) => {
+    const o = motionInto(t, new Float64Array(12));
+    return [
+      [o[0], o[1], o[2], o[3]],
+      [o[4], o[5], o[6], o[7]],
+      [o[8], o[9], o[10], o[11]],
+    ];
+  };
+  const wA = sc.windDir * d2r,
+    wE = sc.windElev * d2r,
+    wdx = Math.sin(wA) * Math.cos(wE),
+    wdy = Math.sin(wE),
+    wdz = Math.cos(wA) * Math.cos(wE);
+  const windVec = (t: number) => {
+    const w = val('wind', t) / MPH;
+    return [w * wdx, w * wdy, w * wdz, w];
+  };
+  const NT = Math.ceil(DUR * TABLE_HZ) + 3;
+  const MOTION_INPUTS = [
+    'motion.rotY',
+    'motion.rotX',
+    'motion.rotZ',
+    'motion.posX',
+    'motion.posY',
+    'motion.posZ',
+    'motion.scale',
+    'wind',
+  ];
+  const motionSig = JSON.stringify([
+    P.clips.map(c => [c.start, c.end, c.camera]),
+    sc.faceCam,
+    sc.windDir,
+    sc.windElev,
+    MOTION_INPUTS.map(k => [P.anim[k] || null, sc[k]]),
+  ]);
+  let mot: Float32Array, drift: Float32Array, speed: Float32Array, motStamp: number;
+  if (prev && prev.motionSig === motionSig) ({ mot, drift, speed, motStamp } = prev);
+  else {
+    mot = new Float32Array(NT * 16);
+    drift = new Float32Array(NT * 3);
+    speed = new Float32Array(NT);
+    motStamp = Math.random();
+    const PR = [0.75, 1, 0, -0.75, 1, 0, 0.75, -1, 0, -0.75, -1, 0, 0, 1, 0.3, 1.3, 0, 0, -1.3, 0, 0];
+    let M = new Float64Array(12),
+      Mp = new Float64Array(12),
+      dx = 0,
+      dy = 0,
+      dz = 0;
+    for (let n = 0; n < NT; n++) {
+      const t = n / TABLE_HZ;
+      motionInto(t, M);
+      const w = val('wind', t) / MPH,
+        wx = w * wdx,
+        wy = w * wdy,
+        wz = w * wdz,
+        wt = worldTime(t);
+      for (let r = 0; r < 3; r++) {
+        const o = 4 * (r * NT + n);
+        mot[o] = M[4 * r];
+        mot[o + 1] = M[4 * r + 1];
+        mot[o + 2] = M[4 * r + 2];
+        mot[o + 3] = M[4 * r + 3];
+      }
+      const o3 = 4 * (3 * NT + n);
+      mot[o3] = wx;
+      mot[o3 + 1] = wy;
+      mot[o3 + 2] = wz;
+      mot[o3 + 3] = wt;
+      drift[3 * n] = dx;
+      drift[3 * n + 1] = dy;
+      drift[3 * n + 2] = dz;
+      const dw = worldTime(t + 1 / TABLE_HZ) - wt;
+      dx += wx * 0.5 * dw;
+      dy += wy * 0.5 * dw;
+      dz += wz * 0.5 * dw;
+      if (n > 0) {
+        let mx = 0;
+        for (let q = 0; q < PR.length; q += 3) {
+          const px = PR[q],
+            py = PR[q + 1],
+            pz = PR[q + 2];
+          const vx = ((M[0] - Mp[0]) * px + (M[1] - Mp[1]) * py + (M[2] - Mp[2]) * pz + M[3] - Mp[3]) * TABLE_HZ - wx;
+          const vy = ((M[4] - Mp[4]) * px + (M[5] - Mp[5]) * py + (M[6] - Mp[6]) * pz + M[7] - Mp[7]) * TABLE_HZ - wy;
+          const vz =
+            ((M[8] - Mp[8]) * px + (M[9] - Mp[9]) * py + (M[10] - Mp[10]) * pz + M[11] - Mp[11]) * TABLE_HZ - wz;
+          const sp = Math.sqrt(vx * vx + vy * vy + vz * vz);
+          if (sp > mx) mx = sp;
+        }
+        speed[n] = mx * MPH;
+      }
+      const swap = Mp;
+      Mp = M;
+      M = swap;
+    }
+    speed[0] = speed[1] || 0;
+  }
+  const driftAt = (t: number) => {
+    const f = clamp(t * TABLE_HZ, 0, NT - 1.001),
+      n = Math.floor(f),
+      u = f - n,
+      o = 3 * n;
+    return [
+      drift[o] * (1 - u) + drift[o + 3] * u,
+      drift[o + 1] * (1 - u) + drift[o + 4] * u,
+      drift[o + 2] * (1 - u) + drift[o + 5] * u,
+    ];
+  };
+  const speedAt = (t: number) => speed[Math.floor(clamp(t * TABLE_HZ, 0, NT - 1.001))];
+
+  /* ---- emitters: static params + a 60 Hz table each (row 0: pos xyz + rate, row 1: velocity, opacity, brightness); unchanged emitters are reused ---- */
+  const prevEm = new Map<string, CompiledEmitter>(prev ? prev.emitters.map(e => [e.id, e]) : []);
+  const emitters = P.emitters
+    .filter(e => e.enabled !== false)
+    .slice(0, 6)
+    .map((e): CompiledEmitter => {
+      const animSig = Object.keys(P.anim)
+        .filter(k => k.startsWith(`em:${e.id}.`))
+        .sort()
+        .map(k => [k, P.anim[k]]);
+      const sig = JSON.stringify([e, animSig]),
+        old = prevEm.get(e.id);
+      if (old && old.sig === sig) return old;
+      const v = (k: NumericEmitterKey) => {
+        const keys = P.anim[`em:${e.id}.${k}`];
+        return (t: number) => (keys && keys.length ? evalKeys(keys, tBar(t)) : e[k]);
+      };
+      const posX = v('posX'),
+        posY = v('posY'),
+        posZ = v('posZ'),
+        rate = v('rate'),
+        vel = v('vel'),
+        opacity = v('opacity'),
+        glow = v('glow');
+      const table = new Float32Array(NT * 2 * 4);
+      let rateMax = 1;
+      for (let n = 0; n < NT; n++) {
+        const t = n / TABLE_HZ,
+          r = Math.max(0, rate(t)),
+          a = 4 * n,
+          b = 4 * (NT + n);
+        if (r > rateMax) rateMax = r;
+        table[a] = posX(t);
+        table[a + 1] = posY(t);
+        table[a + 2] = posZ(t);
+        table[a + 3] = r;
+        table[b] = vel(t);
+        table[b + 1] = opacity(t) / 100;
+        table[b + 2] = glow(t);
+      }
+      const maxLife = e.life * (1 + e.lifeVar / 100);
+      let pool = e.mode === 'explode' ? e.burst : Math.ceil(rateMax * maxLife * 1.05);
+      pool = clamp(Math.ceil(pool / 1024) * 1024, 1024, 262144);
+      return {
+        ...e,
+        sig,
+        t0: barT(e.start),
+        t1: barT(e.end),
+        tBurst: barT(e.burstAt),
+        table,
+        rateMax: e.mode === 'explode' ? 1 : pool / maxLife,
+        pool,
+        maxLife,
+        stamp: Math.random(),
+      };
+    });
+
+  return {
+    P,
+    clips,
+    clipAt,
+    stateAt,
+    camAt,
+    motionAt,
+    driftAt,
+    speedAt,
+    val,
+    TR,
+    mot,
+    drift,
+    speed,
+    NT,
+    emitters,
+    speedCurve: speed,
+    variant: VARIANTS[P.variant],
+    motionSig,
+    motStamp,
+    stamp: motStamp,
+    windAtVec: windVec,
+    worldAt: worldTime,
+  };
+}

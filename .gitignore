@@ -1,0 +1,21 @@
+# Dependencies and build output
+node_modules/
+studio3/dist/
+__pycache__/
+*.pyc
+
+# Rendered output and frame dumps (large, regenerated)
+renders/
+frames/
+
+# Media: song audio, photos, videos and the base64 bundles built from them
+assets/media/
+assets/track.*
+assets/brand.js
+assets/depth.js
+assets/photos.js
+
+# OS / editor
+.DS_Store
+Thumbs.db
+desktop.ini

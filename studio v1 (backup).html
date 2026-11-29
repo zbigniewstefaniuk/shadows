@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Where Your Heart Is — studio</title>
+<style>
+:root{--bg:#060607;--ink:#ebe9e4;--mute:#8d8a84;--line:#25252b;--red:#ff2a3d;--mono:"Cascadia Mono",Consolas,monospace;--display:Bahnschrift,"Arial Narrow",sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.45 "Segoe UI",system-ui,sans-serif}
+.app{display:grid;grid-template-columns:420px 1fr;gap:26px;padding:20px 24px;max-width:1500px;margin:0 auto}
+#view{width:405px;height:720px;display:block;background:#000;border-radius:6px;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+.k{font:600 11px var(--mono);letter-spacing:.16em;color:var(--mute);text-transform:uppercase}
+h1{font:700 40px/1 var(--display);font-stretch:75%;text-transform:uppercase;margin:4px 0 2px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}
+button,select,input[type=text]{font:600 12px var(--mono);color:var(--ink);background:#141418;border:1px solid #34343b;border-radius:5px;padding:6px 9px}
+button{cursor:pointer} button.on{background:var(--red);border-color:var(--red)} button.primary{background:#ebe9e4;color:#000;border-color:#ebe9e4}
+#tc{font:600 15px var(--mono);min-width:80px}
+#sec{font:600 11px var(--mono);letter-spacing:.12em;text-transform:uppercase;padding:4px 8px;border-radius:4px;background:#1c1c21}
+#tl{width:405px;height:60px;display:block;cursor:pointer;border-radius:5px;background:#0d0d10;margin-top:8px}
+table{width:100%;border-collapse:collapse}
+th{font:600 10.5px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--mute);text-align:left;padding:4px 6px}
+td{border-top:1px solid var(--line);padding:4px 6px;vertical-align:middle}
+td.t{font:12px var(--mono);color:var(--mute);white-space:nowrap} td.n{font:600 12px var(--mono);white-space:nowrap}
+tr.cur td{background:#15151a} td select{width:100%}
+.panel{background:#0e0e11;border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin-top:12px}
+.media{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.media div{width:74px;font:10px var(--mono);color:var(--mute)} .media img,.media video{width:74px;height:74px;object-fit:cover;border-radius:4px;display:block;background:#111}
+#prog{height:6px;background:#1c1c21;border-radius:3px;overflow:hidden;margin-top:8px} #prog i{display:block;height:100%;width:0;background:var(--red)}
+#status{font:12px var(--mono);color:var(--mute);margin-top:6px;white-space:pre-wrap}
+#err{color:#ff8a8a;font:12px var(--mono);white-space:pre-wrap}
+</style>
+</head>
+<body>
+<div class="app">
+  <div>
+    <canvas id="view" width="405" height="720"></canvas>
+    <div class="row"><button id="play">▶ Play</button><span id="tc">0:00.00</span><span id="sec">—</span>
+      <select id="q"><option value="1">Preview 131k</option><option value="2">262k</option><option value="4">524k</option></select></div>
+    <canvas id="tl" width="810" height="120"></canvas>
+    <div id="err"></div>
+  </div>
+  <div>
+    <div class="k">Studio · particle film · John Summit, new ID</div>
+    <h1 id="title">Where your heart is</h1>
+    <div class="row">
+      <label class="k">Variant</label>
+      <select id="variant"><option value="wyhi">Where Your Heart Is</option><option value="experts">Experts Only</option></select>
+      <button id="reset">Load variant preset</button><button id="save">Save edit</button><button id="loadBtn">Load edit</button><input type="file" id="loadFile" accept=".json" hidden>
+    </div>
+    <table><thead><tr><th>Time</th><th>Phrase</th><th>On screen</th><th>Transition in</th><th>Camera</th><th>Look</th></tr></thead><tbody id="rows"></tbody></table>
+    <div class="panel">
+      <div class="k">Render</div>
+      <div class="row">from <select id="rFrom"></select> to <select id="rTo"></select>
+        <select id="rQ"><option value="draft">Draft · 540×960 · 30 fps</option><option value="final">Final · 1080×1920 · 60 fps · motion blur</option></select>
+        <input type="text" id="rName" value="WYHI draft" size="16"><button class="primary" id="render">Render MP4</button><button id="stop">Stop</button></div>
+      <div id="prog"><i></i></div><div id="status">Ready. Renders land in “renders” next to this page.</div>
+    </div>
+    <div class="panel"><div class="k">Media library</div><div class="media" id="media"></div></div>
+  </div>
+</div>
+<audio id="aud" src="assets/track.m4a" preload="auto"></audio>
+<script src="assets/brand.js"></script>
+<script>
+'use strict';
+/* ========================= music structure (fixed by the song) ========================= */
+const BPM = 133.92, BEAT = 60 / BPM, BAR = 4 * BEAT, T0 = 0.36, DUR = 178.4;
+const barT = n => T0 + n * BAR;
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), smooth = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+const easeIO = x => { x = clamp(x, 0, 1); return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; }, easeOut = x => 1 - Math.pow(1 - clamp(x, 0, 1), 3);
+const fmt = t => { const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s.toFixed(2).padStart(5, '0')}`; };
+const PH = [[-2, 6, 'Intro'], [6, 14, 'Tease A'], [14, 20, 'Tease B'], [20, 22, 'Gap'], [22, 30, 'Drop 1 · A'], [30, 38, 'Drop 1 · B'], [38, 46, 'Drop 1 · C'], [46, 54, 'Drop 1 · D'],
+  [54, 62, 'Breakdown A'], [62, 70, 'Breakdown B'], [70, 78, 'Breakdown C'], [78, 86, 'Breakdown D'], [86, 94, 'Build'], [94, 100, 'Drop 2']];
+const phStart = k => k === 0 ? 0 : barT(PH[k][0]), phEnd = k => k === PH.length - 1 ? DUR + 1 : barT(PH[k][1]);
+const phIdx = t => { for (let k = 0; k < PH.length; k++) if (t < phEnd(k)) return k; return PH.length - 1; };
+function worldTime(t) {   // slow-motion world: 8% in the gap, ramps down through the build
+  const g0 = barT(20), g1 = barT(22), b0 = barT(86), b1 = barT(94), L = b1 - b0;
+  let w = Math.min(t, g0); if (t > g0) w += .08 * (Math.min(t, g1) - g0); if (t > g1) w += Math.min(t, b0) - g1;
+  if (t > b0) { const x = Math.min(t, b1) - b0; w += x - .65 * x * x / (2 * L); } if (t > b1) w += t - b1; return w;
+}
+/* ========================= edit model ========================= */
+const SUBJ_BUILTIN = { nebula: 'Particle nebula', title: 'Title · WHERE YOUR HEART IS', js: 'Title · JOHN SUMMIT', eo: 'Title · EXPERTS ONLY', logo: 'Experts Only logo', combo: 'Logo + Chicago shot inside' };
+const TRANS = { none: 'None (hold)', gather: 'Gather', dissolve: 'Dissolve upward', vortex: 'Vortex', stream: 'Stream', supernova: 'Supernova burst' };
+const LOOKS = { mono: 'Black & white + accent', colour: 'Colour', warm: 'Warm', cool: 'Cool' };
+const CAMP = {   // camera moves: start / middle / end pose [elevation, distance, subject turn, fov, roll], orbit speed (rad/s)
+  'drift': { s: [.22, 10.5, 0, 46, 0], m: [.16, 8.2, -.05, 45, 0], e: [.12, 6.2, -.15, 43, 0], az: .035, label: 'Drift in' },
+  'push': { s: [.1, 5.2, -.2, 42, 0], m: [.07, 4.0, 0, 41, 0], e: [.04, 3.1, .22, 40, 0], az: .05, label: 'Push in' },
+  'orbit-right': { s: [.06, 3.2, -.38, 40, 0], m: [.03, 3.0, 0, 40, .01], e: [.06, 2.9, .38, 40, 0], az: .075, label: 'Orbit right' },
+  'orbit-left': { s: [.06, 3.2, .38, 40, 0], m: [.03, 3.0, 0, 40, -.01], e: [.06, 2.9, -.38, 40, 0], az: -.075, label: 'Orbit left' },
+  'crane-down': { s: [.36, 3.6, .3, 42, 0], m: [.15, 3.1, 0, 41, 0], e: [0, 2.8, -.3, 40, 0], az: .05, label: 'Crane down' },
+  'crane-up': { s: [-.12, 2.9, -.3, 40, 0], m: [.08, 3.2, 0, 41, 0], e: [.3, 3.6, .3, 42, 0], az: .05, label: 'Crane up' },
+  'bullet-time': { s: [.06, 2.9, .1, 40, 0], m: [.14, 2.6, .35, 38, .03], e: [.14, 2.35, .5, 37, .05], az: .32, label: 'Bullet time' },
+  'swing-out': { s: [.12, 2.4, .45, 37, .03], m: [.24, 4.6, .1, 46, -.05], e: [.06, 3.1, -.35, 41, 0], az: .11, label: 'Swing out' },
+  'pull-out': { s: [.08, 3.0, .2, 41, 0], m: [.12, 4.3, 0, 42, 0], e: [.16, 5.6, -.3, 44, 0], az: .04, label: 'Pull out' },
+  'float': { s: [.2, 4.4, .35, 39, 0], m: [.14, 4.1, 0, 39, 0], e: [.1, 3.9, -.35, 40, 0], az: .035, label: 'Float' },
+  'fly-in': { s: [.04, 3.4, .1, 40, 0], m: [.03, 2.6, .06, 46, .04], e: [.06, 1.85, 0, 55, 0], az: .07, label: 'Fly in' },
+};
+const PRESETS = {
+  wyhi: [['nebula', 'none', 'drift', 'mono'], ['title', 'gather', 'push', 'mono'], ['p1', 'gather', 'orbit-right', 'mono'], ['p1', 'none', 'bullet-time', 'mono'],
+    ['p6', 'supernova', 'swing-out', 'colour'], ['p5', 'vortex', 'crane-down', 'colour'], ['v1', 'stream', 'orbit-left', 'colour'], ['logo', 'gather', 'pull-out', 'colour'],
+    ['p7', 'dissolve', 'float', 'warm'], ['p3', 'gather', 'orbit-right', 'mono'], ['p9', 'gather', 'float', 'cool'], ['p8', 'vortex', 'orbit-left', 'colour'],
+    ['p1', 'gather', 'fly-in', 'mono'], ['combo', 'supernova', 'swing-out', 'colour']],
+  experts: [['nebula', 'none', 'drift', 'cool'], ['eo', 'gather', 'push', 'cool'], ['logo', 'gather', 'orbit-right', 'cool'], ['logo', 'none', 'bullet-time', 'cool'],
+    ['p9', 'supernova', 'swing-out', 'colour'], ['p8', 'vortex', 'crane-down', 'colour'], ['v1', 'stream', 'orbit-left', 'cool'], ['logo', 'gather', 'pull-out', 'cool'],
+    ['p7', 'dissolve', 'float', 'warm'], ['v3', 'gather', 'orbit-right', 'colour'], ['p5', 'gather', 'float', 'colour'], ['eo', 'vortex', 'orbit-left', 'cool'],
+    ['logo', 'gather', 'fly-in', 'cool'], ['combo', 'supernova', 'swing-out', 'colour']],
+};
+const VARIANT = { wyhi: { title: 'Where your heart is', accent: [1, .07, .14] }, experts: { title: 'Experts Only', accent: [.62, 1, .2] } };
+let EDIT = JSON.parse(localStorage.getItem('wyhi-edit') || 'null') || { variant: 'wyhi', rows: PRESETS.wyhi.map(r => r.slice()) };
+let CAM = [], TR = [];
+function rebuild() {   // camera keys + transitions from the edit
+  const R = EDIT.rows, pose = k => CAMP[R[k][2]] || CAMP.float;
+  const pts = []; let az = -0.9, tLast = 0;
+  const azTo = (t, k) => { az += pose(k).az * (t - tLast); tLast = t; return az; };
+  const key = (t, v, k) => pts.push([t, azTo(t, k), v[0], v[1], .08, v[4], v[3], v[2]]);
+  key(0, pose(0).s, 0);
+  for (let k = 0; k < R.length; k++) {
+    const t0 = phStart(k), t1 = phEnd(k);
+    key((t0 + t1) / 2, pose(k).m, k);
+    if (k < R.length - 1) { const a = pose(k).e, b = pose(k + 1).s; key(t1, a.map((x, i) => (x + b[i]) / 2), k); } else key(t1, pose(k).e, k);
+  }
+  CAM = pts;
+  const TD = { gather: 1.6 * BAR, dissolve: 2 * BAR, vortex: BAR, stream: 1.5 * BAR, supernova: 1.3 * BAR };
+  TR = [];
+  for (let k = 1; k < R.length; k++) {
+    const from = R[k - 1][0], to = R[k][0]; let kind = R[k][1];
+    if (from === to) continue; if (kind === 'none') kind = 'gather';
+    const tb = phStart(k), pre = kind === 'supernova' ? 2 * BEAT : (kind === 'vortex' ? BEAT : 0);
+    TR.push({ t0: tb - pre, tb, t1: tb + TD[kind], a: from, b: to, kind, build: PH[k - 1][2] === 'Build' });
+  }
+}
+function camAt(t) {   // cubic Hermite through the keys: continuous position and speed, never a jump
+  const K = CAM, n = K.length; if (t <= K[0][0]) return K[0].slice(1);
+  let i = 0; while (i < n - 2 && t >= K[i + 1][0]) i++;
+  const k0 = K[i], k1 = K[i + 1], km = K[Math.max(0, i - 1)], kp = K[Math.min(n - 1, i + 2)], h = k1[0] - k0[0], s = clamp((t - k0[0]) / h, 0, 1), s2 = s * s, s3 = s2 * s;
+  const out = [];
+  for (let c = 1; c < 8; c++) {
+    const m0 = i === 0 ? (k1[c] - k0[c]) / h : (k1[c] - km[c]) / (k1[0] - km[0]), m1 = i + 1 === n - 1 ? (k1[c] - k0[c]) / h : (kp[c] - k0[c]) / (kp[0] - k0[0]);
+    out.push((2 * s3 - 3 * s2 + 1) * k0[c] + (s3 - 2 * s2 + s) * h * m0 + (-2 * s3 + 3 * s2) * k1[c] + (s3 - s2) * h * m1);
+  }
+  out[2] = Math.max(1.4, out[2]); return out;
+}
+function stateAt(t) {
+  const k = phIdx(t), R = EDIT.rows, S = { a: R[k][0], b: R[k][0], mix: 0, stagger: .45, burst: 0, turb: .02, swirl: 0, lift: 0, collapse: 0, glow: 0, shut: 1, ring: 0, ringR: 0, flash: 0, w: worldTime(t), look: R[k][3] };
+  const r = TR.find(r => t >= r.t0 && t < r.t1);
+  if (r) {
+    S.a = r.a; S.b = r.b; if (t < r.tb) S.look = R[Math.max(0, k)][3];
+    const s = clamp((t - r.tb) / (r.t1 - r.tb), 0, 1), bell = Math.sin(Math.PI * s);
+    if (r.kind === 'gather') { S.mix = s; S.stagger = .55; S.turb += .5 * bell; S.swirl = .6 * bell; S.glow = .35 * bell; }
+    if (r.kind === 'dissolve') { S.mix = smooth((s - .35) / .6); S.stagger = .6; S.lift = 1.2 * bell; S.turb += .35 * bell; S.glow = .3 * bell; }
+    if (r.kind === 'vortex') { S.mix = s; S.swirl = 3.2 * bell; S.turb += .3 * bell; S.glow = .6 * bell; S.shut = 1 + bell; if (t < r.tb) { const p = (t - r.t0) / (r.tb - r.t0); S.swirl = .6 * p * p; } }
+    if (r.kind === 'stream') { S.mix = s; S.stagger = .6; S.turb += .9 * bell; S.lift = .25 * bell; S.swirl = .5 * bell; S.glow = .5 * bell; S.shut = 1 + .8 * bell; }
+    if (r.kind === 'supernova') {
+      if (t < r.tb) { const p = (t - r.t0) / (r.tb - r.t0); S.collapse = .45 * p * p; S.swirl = 1.5 * p * p; S.glow = .55 * p * p; S.turb += .1 * p; }
+      else {
+        const dt = t - r.tb, env = s < .08 ? easeOut(s / .08) : 1 - easeIO((s - .08) / .92);
+        S.collapse = .45 * (1 - smooth(s / .05)); S.burst = 1.3 * env; S.mix = clamp((s - .15) / .6, 0, 1); S.stagger = .35;
+        S.turb += 1.25 * bell; S.swirl = .8 * bell; S.glow = 1.2 * env + .3 * bell; S.shut = 1 + 1.6 * env;
+        S.ring = Math.exp(-dt * 1.6) * (1 - smooth(dt / (3 * BEAT))); S.ringR = .25 + 4.2 * easeOut(dt / (2 * BEAT)); S.flash = Math.exp(-dt * 5.5);
+      }
+    }
+  }
+  if (PH[k][2] === 'Build') { const p = (t - phStart(k)) / (phEnd(k) - phStart(k)); S.swirl += 2.2 * p * p * p; S.turb += .4 * p * p; S.glow += .6 * p * p * p; S.shut += p * p; }
+  if (PH[k][2] === 'Gap') { const g = (t - phStart(k)) / (phEnd(k) - phStart(k)); S.turb += .12 * g * g; S.lift += .06 * g * g; }
+  S.aper = PH[k][2] === 'Gap' ? .006 + .018 * smooth(((t - phStart(k)) / BAR)) : (/Breakdown/.test(PH[k][2]) ? .012 : .006);
+  S.bg = /Drop|Build/.test(PH[k][2]) ? .28 : .2;
+  return S;
+}
+/* ========================= particle targets ========================= */
+const TW = 1024, TH = 512, NMAX = TW * TH, G1 = 1.32471795724474602596, A1 = 1 / G1, A2 = 1 / (G1 * G1);
+const r2u = i => (.5 + A1 * i) % 1, r2v = i => (.5 + A2 * i) % 1, rnd = n => { const s = Math.sin(n * 12.9898 + 78.233) * 43758.5453; return s - Math.floor(s); };
+const loadImg = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+function coverData(img, W, H, fx = .5, fy = .5) {
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+  const s = Math.max(W / img.width, H / img.height), w = img.width * s, h = img.height * s;
+  x.drawImage(img, clamp(W / 2 - fx * w, W - w, 0), clamp(H / 2 - fy * h, H - h, 0), w, h); return x.getImageData(0, 0, W, H).data;
+}
+const newT = () => ({ pos: new Float32Array(NMAX * 4), col: new Uint8Array(NMAX * 4), gain: 1, video: null });
+let SZ = 64;
+function setP(T, i, x, y, z, w, r, g, b) { T.pos.set([x, y, z, w], 4 * i); T.col[4 * i] = r; T.col[4 * i + 1] = g; T.col[4 * i + 2] = b; T.col[4 * i + 3] = SZ; }
+function dust(T, i, r0, r1, br) {
+  const a = rnd(i * 1.7) * 6.2832, c = rnd(i * 2.3) * 2 - 1, s = Math.sqrt(1 - c * c), r = r0 + (r1 - r0) * Math.pow(rnd(i * 3.1), .7), v = br * (.45 + .55 * rnd(i * 5.3)), red = rnd(i * 4.7) > .95;
+  SZ = 150; setP(T, i, Math.cos(a) * s * r, c * r * .6, Math.sin(a) * s * r, 1, red ? v * 255 : v * 205, red ? v * 40 : v * 210, red ? v * 55 : v * 225); SZ = 64;
+}
+function otsu(dd, n) {   // automatic subject/background split of the depth map
+  const h = new Float64Array(256); for (let i = 0; i < n; i += 3) h[dd[4 * i]]++;
+  let tot = 0, sum = 0; for (let i = 0; i < 256; i++) { tot += h[i]; sum += i * h[i]; }
+  let wB = 0, sB = 0, best = 0, th = 128; for (let i = 0; i < 256; i++) { wB += h[i]; if (!wB) continue; const wF = tot - wB; if (!wF) break; sB += i * h[i]; const mB = sB / wB, mF = (sum - sB) / wF, v = wB * wF * (mB - mF) * (mB - mF); if (v > best) { best = v; th = i; } }
+  return clamp(th / 255, .3, .72);
+}
+function portrait(img, dimg, fx, fy) {
+  const W = 900, H = 1200, px = coverData(img, W, H, fx, fy), dd = coverData(dimg, W, H, fx, fy), T = newT(), th = otsu(dd, W * H);
+  let ls = 0, ln = 0;
+  for (let i = 0; i < NMAX; i++) {
+    const u = r2u(i), v = r2v(i), x = Math.min(W - 1, Math.floor(u * W)), y = Math.min(H - 1, Math.floor(v * H)), k = y * W + x, d = dd[4 * k] / 255, subj = d > th;
+    setP(T, i, (u * 2 - 1) * .75, 1 - 2 * v, subj ? (d - th) * .8 : -.32 - (th - d) * .9, subj ? 1 : .25, px[4 * k], px[4 * k + 1], px[4 * k + 2]);
+    if (subj && i % 7 === 0) { ls += .2126 * (px[4 * k] / 255) ** 2.2 + .7152 * (px[4 * k + 1] / 255) ** 2.2 + .0722 * (px[4 * k + 2] / 255) ** 2.2; ln++; }
+  }
+  T.gain = clamp(.2 / Math.max(.02, ls / Math.max(1, ln)), .55, 2.4); return T;
+}
+function videoPlane(asp) {   // positions are computed in the shader from (u, v); colours come from the live video frame
+  const T = newT(); for (let i = 0; i < NMAX; i++) setP(T, i, r2u(i), r2v(i), 0, 2 + asp, 128, 128, 128); T.gain = 1.5; return T;
+}
+function maskTarget(drawFn, hot, extra, span = 2.8) {   // logo / titles: glyph or frame pixels become particles, the rest becomes dust
+  const S = 1024, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d'); drawFn(x, S);
+  const m = x.getImageData(0, 0, S, S).data, T = newT(), acc = VARIANT[EDIT.variant].accent;
+  for (let i = 0; i < NMAX; i++) {
+    const u = r2u(i), v = r2v(i), q = 4 * (Math.min(S - 1, Math.floor(v * S)) * S + Math.min(S - 1, Math.floor(u * S))), X = (u - .5) * span, Y = (.5 - v) * span;
+    if (m[q + 3] > 100) { const isHot = m[q + 1] < 128, b = 225 + 30 * rnd(i * 9.7); SZ = 90; setP(T, i, X, Y, (rnd(i * 6.3) - .5) * .18, 1, isHot ? acc[0] * 255 : b, isHot ? acc[1] * 255 : b, isHot ? acc[2] * 255 : b); SZ = 64; }
+    else if (extra && extra(T, i, X, Y)) { }
+    else dust(T, i, 1.7, 5.5, .2);
+  }
+  return T;
+}
+const LOGO = (() => { const G = window.BRAND ? window.BRAND.geo : { aspect: 1.32 }, D = .92; return { D, CX: clamp(G.aspect - 1, .2, .5) * D, BW: .13 * D }; })();
+function drawLogo(x, S) { const sc = S / 2.8; x.save(); x.translate(S / 2, S / 2); x.scale(sc, -sc); x.strokeStyle = '#fff'; x.lineWidth = LOGO.BW; x.lineJoin = 'miter';
+  for (const cx of [-LOGO.CX, LOGO.CX]) { x.beginPath(); x.moveTo(cx, LOGO.D); x.lineTo(cx + LOGO.D, 0); x.lineTo(cx, -LOGO.D); x.lineTo(cx - LOGO.D, 0); x.closePath(); x.stroke(); } x.restore(); }
+function drawTitle(lines, hotWord) { return (x, S) => {
+  x.textAlign = 'center'; x.textBaseline = 'middle'; const size = lines.length > 1 ? 210 : 230; x.font = `700 ${size}px Bahnschrift, "Arial Narrow", sans-serif`; try { x.fontStretch = 'condensed'; } catch (e) {}
+  if ('letterSpacing' in x) x.letterSpacing = '6px';
+  lines.forEach((ln, i) => { const y = S / 2 + (i - (lines.length - 1) / 2) * size * 1.02; const words = ln.split(' '); let total = x.measureText(ln).width, px = S / 2 - total / 2;
+    x.textAlign = 'left'; words.forEach(w => { x.fillStyle = w === hotWord ? '#ff0000' : '#ffffff'; x.fillText(w, px, y); px += x.measureText(w + ' ').width; }); }); }; }
+/* ========================= media ========================= */
+let MEDIA = [];
+const VIDEOS = {};
+async function buildTarget(id) {
+  if (id === 'nebula') { const T = newT(); for (let i = 0; i < NMAX; i++) dust(T, i, .6, 6.5, .55); return T; }
+  if (id === 'logo') return maskTarget(drawLogo);
+  if (id === 'title') return maskTarget(drawTitle(['WHERE YOUR', 'HEART IS'], 'HEART'), null, null, 1.35);
+  if (id === 'js') return maskTarget(drawTitle(['JOHN', 'SUMMIT'], null), null, null, 1.35);
+  if (id === 'eo') return maskTarget(drawTitle(['EXPERTS', 'ONLY'], null), null, null, 1.35);
+  if (id === 'combo') {
+    const m = MEDIA.find(x => x.id === 'p6'), img = await loadImg(m.src), dimg = await loadImg(m.depth), px = coverData(img, 600, 600, .45, .3), dd = coverData(dimg, 600, 600, .45, .3);
+    return maskTarget(drawLogo, null, (T, i, X, Y) => {
+      if (Math.abs(X + LOGO.CX) + Math.abs(Y) >= LOGO.D - LOGO.BW * .9) return false;
+      const qx = Math.min(599, Math.floor((X + LOGO.CX + LOGO.D) / (2 * LOGO.D) * 600)), qy = Math.min(599, Math.floor((LOGO.D - Y) / (2 * LOGO.D) * 600)), k = qy * 600 + qx, d = dd[4 * k] / 255;
+      setP(T, i, X, Y, d > .5 ? (d - .5) * .5 : -.15, d > .5 ? 1 : .25, px[4 * k], px[4 * k + 1], px[4 * k + 2]); return true; });
+  }
+  const m = MEDIA.find(x => x.id === id);
+  if (!m) throw new Error('unknown subject ' + id);
+  if (m.type === 'photo') { const img = await loadImg(m.src), dimg = await loadImg(m.depth); return portrait(img, dimg, m.fx, m.fy); }
+  const v = await getVideo(m); const T = videoPlane(v.el.videoWidth / v.el.videoHeight); T.video = v; return T;
+}
+function getVideo(m) {
+  if (VIDEOS[m.id]) return VIDEOS[m.id];
+  const el = document.createElement('video'); el.src = m.src; el.muted = true; el.loop = true; el.playsInline = true; el.preload = 'auto'; el.crossOrigin = 'anonymous';
+  VIDEOS[m.id] = new Promise(res => el.addEventListener('loadeddata', () => res({ el, m, tex: null }), { once: true })); return VIDEOS[m.id];
+}
+/* ========================= WebGL2 engine ========================= */
+const VS_TRI = `#version 300 es
+out vec2 vUv; void main(){ vec2 p=vec2((gl_VertexID<<1)&2, gl_VertexID&2); vUv=p; gl_Position=vec4(p*2.0-1.0,0.0,1.0); }`;
+const VS_PART = `#version 300 es
+precision highp float; precision highp int; precision highp sampler2D;
+uniform sampler2D uPA, uCA, uPB, uCB, uVA, uVB;
+uniform mat4 uV, uP;
+uniform float uMix,uStagger,uBurst,uTurb,uSwirl,uLift,uCollapse,uW,uYaw,uSize,uPx,uFocus,uAper,uMono,uBg,uGain,uGlow,uGA,uGB,uRing,uRingR;
+uniform vec3 uC, uTint, uAcc;
+out vec3 vCol;
+float hh(float n){ return fract(sin(n)*43758.5453123); }
+vec3 field(vec3 p,float t){ return vec3(sin(p.y*1.7+t*0.9)+cos(p.z*2.3-t*0.7),sin(p.z*1.9+t*0.8)+cos(p.x*2.1+t*0.6),sin(p.x*1.6-t*0.75)+cos(p.y*2.4+t*0.85))*0.5
+  +vec3(sin(p.y*4.1+t*1.7)+cos(p.z*3.3+t),sin(p.z*3.7+t*1.5)+cos(p.x*3.9-t),sin(p.x*4.3+t*1.9)+cos(p.y*3.1+t))*0.18; }
+vec3 rotY(vec3 p,float a){ float c=cos(a),s=sin(a); return vec3(c*p.x+s*p.z,p.y,-s*p.x+c*p.z); }
+// a video target stores (u, v) and 2+aspect; its colour is read from the live frame and it gets a gentle relief from brightness
+void unpack(inout vec4 P, inout vec3 c, sampler2D vid){ if(P.w>1.5){ float asp=P.w-2.0; vec2 uv=P.xy, vu=uv;
+  if(asp>0.75) vu.x=0.5+(uv.x-0.5)*0.75/asp; else vu.y=0.5+(uv.y-0.5)*asp/0.75;
+  c=texture(vid,vu).rgb; float l=dot(c,vec3(0.3,0.59,0.11));
+  P=vec4((uv.x*2.0-1.0)*0.75,1.0-2.0*uv.y,(l-0.4)*0.3,1.0); } }
+void main(){
+  int i=gl_VertexID; ivec2 tc=ivec2(i&1023,i>>10);
+  vec4 A=texelFetch(uPA,tc,0), B=texelFetch(uPB,tc,0), CA=texelFetch(uCA,tc,0), CB=texelFetch(uCB,tc,0);
+  vec3 ca=CA.rgb, cb=CB.rgb; unpack(A,ca,uVA); unpack(B,cb,uVB);
+  float fi=float(i), r1=hh(fi*0.1031+1.7), r2=hh(fi*0.1173+3.1), r3=hh(fi*0.1379+5.3), r4=hh(fi*0.1559+7.9);
+  float m=clamp((uMix-r1*uStagger)/max(1.0-uStagger,0.001),0.0,1.0); m=m*m*(3.0-2.0*m);
+  vec3 p=mix(A.xyz,B.xyz,m), col=mix(ca,cb,m); float flag=mix(A.w,B.w,m);
+  vec3 rd=normalize(p-uC+(vec3(r2,r3,r4)-0.5)*0.9+vec3(0.0,0.0,0.001));
+  p+=rd*uBurst*(0.35+1.65*r4*r4);
+  p+=field(p*1.25+vec3(r1,r2,r3)*0.6,uW*0.55)*uTurb*(0.55+0.9*r2);
+  float sw=uSwirl*(0.45+r3)/(1.0+0.35*dot(p.xz-uC.xz,p.xz-uC.xz)); p=rotY(p-uC,sw)+uC;
+  p.y+=uLift*(0.25+1.4*r1); p.xz+=(vec2(r2,r3)-0.5)*uLift*0.9;
+  p=mix(p,uC+(vec3(r2,r3,r4)-0.5)*0.03,uCollapse*(0.82+0.18*r2));
+  float ring=0.0;
+  if(r2<0.07 && uRing>0.002){ float a=r1*6.2832, rr=uRingR*(0.9+0.2*r3);
+    vec3 rp=uC+vec3(cos(a)*rr,(r4-0.5)*0.02*rr+sin(a)*rr*0.55,sin(a)*rr*0.83);
+    p=mix(p,rp,clamp(uRing*1.5,0.0,1.0)); ring=uRing; }
+  p=rotY(p,uYaw);
+  vec4 vp=uV*vec4(p,1.0); gl_Position=uP*vp;
+  float smul=mix(CA.a,CB.a,m)*4.0; if(flag>1.5) smul=1.0;
+  float depth=max(-vp.z,0.05), glow=uGlow*(0.6+0.8*r4);
+  float base=uSize*uPx/depth*(0.8+0.4*r3)*smul*(1.0+0.7*glow*(1.0-ring));
+  float size=base+uAper*uPx*abs(depth-uFocus)/depth, s1=clamp(max(size,1.0),1.0,110.0);
+  gl_PointSize=clamp(size,1.0,110.0);
+  float energy=base*base/(s1*s1);
+  vec3 lin=pow(col,vec3(2.2)); float l=dot(lin,vec3(0.2126,0.7152,0.0722));
+  float red=clamp((col.r-max(col.g,col.b))*2.2,0.0,1.0);
+  lin=mix(lin,mix(vec3(l),lin,red),uMono)*uTint*mix(uGA,uGB,m);
+  lin=mix(lin,vec3(1.0,0.92,0.86)*max(l,0.25),clamp(glow*0.45,0.0,0.7));
+  if(r1>0.95) lin=mix(lin,uAcc*1.4,clamp(glow*0.9,0.0,1.0));
+  lin=mix(lin,mix(vec3(1.0,0.95,0.9)*1.1,uAcc*1.2,step(0.6,r3)),ring);
+  vCol=lin*(flag>0.5?1.0:uBg)*energy*uGain*(1.0+2.2*glow*(1.0-0.8*ring));
+}`;
+const FS_PART = `#version 300 es
+precision highp float; in vec3 vCol; out vec4 o; void main(){ vec2 q=gl_PointCoord*2.0-1.0; float r=dot(q,q); if(r>1.0) discard; o=vec4(vCol*exp(-r*3.2),1.0); }`;
+const VS_STAR = `#version 300 es
+precision highp float; uniform mat4 uV, uP; uniform float uPx,uFocus,uAper,uI,uSize; out vec3 vCol;
+float hh(float n){ return fract(sin(n)*43758.5453123); }
+void main(){ float fi=float(gl_VertexID); vec3 d=normalize(vec3(hh(fi*0.71+1.0)-0.5,(hh(fi*0.37+2.0)-0.5)*0.7,hh(fi*0.53+3.0)-0.5)+0.001);
+  vec3 p=d*(1.5+12.0*pow(hh(fi*0.19+4.0),0.9)); vec4 vp=uV*vec4(p,1.0); gl_Position=uP*vp;
+  float depth=max(-vp.z,0.05), base=uSize*uPx/depth*(0.5+hh(fi*0.29+5.0)), size=base+uAper*uPx*abs(depth-uFocus)/depth, s1=clamp(max(size,1.0),1.0,90.0);
+  gl_PointSize=clamp(size,1.0,90.0); vCol=mix(vec3(0.75,0.8,0.95),vec3(1.0,0.2,0.28),step(0.93,hh(fi*0.83+6.0)))*uI*base*base/(s1*s1); }`;
+const FS_DOWN = `#version 300 es
+precision highp float; uniform sampler2D uT; uniform vec2 uTx; uniform float uThr; in vec2 vUv; out vec4 o;
+void main(){ vec3 c=texture(uT,vUv).rgb*4.0+texture(uT,vUv+uTx*vec2(-1,-1)).rgb+texture(uT,vUv+uTx*vec2(1,-1)).rgb+texture(uT,vUv+uTx*vec2(-1,1)).rgb+texture(uT,vUv+uTx*vec2(1,1)).rgb; c/=8.0;
+  if(uThr>0.0){ float b=max(c.r,max(c.g,c.b)); c*=max(b-uThr,0.0)/max(b,0.0001); } o=vec4(c,1.0); }`;
+const FS_UP = `#version 300 es
+precision highp float; uniform sampler2D uT; uniform vec2 uTx; in vec2 vUv; out vec4 o;
+void main(){ vec2 t=uTx; vec3 c=texture(uT,vUv+vec2(-2.0*t.x,0.0)).rgb+texture(uT,vUv+vec2(2.0*t.x,0.0)).rgb+texture(uT,vUv+vec2(0.0,-2.0*t.y)).rgb+texture(uT,vUv+vec2(0.0,2.0*t.y)).rgb;
+  c+=(texture(uT,vUv+vec2(-t.x,t.y)).rgb+texture(uT,vUv+vec2(t.x,t.y)).rgb+texture(uT,vUv+vec2(-t.x,-t.y)).rgb+texture(uT,vUv+vec2(t.x,-t.y)).rgb)*2.0; o=vec4(c/12.0,1.0); }`;
+const FS_COMP = `#version 300 es
+precision highp float; uniform sampler2D uH, uB; uniform float uBI,uEx,uGrain,uT,uFade,uFlash,uAsp; uniform vec2 uCore; uniform vec3 uAcc; in vec2 vUv; out vec4 o;
+vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0); }
+float h(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233))+uT)*43758.5453); }
+void main(){ vec2 d=vUv-0.5; vec3 c=texture(uH,vUv).rgb+texture(uB,vUv).rgb*uBI;
+  vec2 q=(vUv-uCore)*vec2(uAsp,1.0);
+  c+=uFlash*(vec3(1.0,0.95,0.9)*exp(-dot(q,q)*90.0)*1.8+mix(vec3(1.0,0.9,0.85),uAcc,0.35)*exp(-q.y*q.y*40000.0)*exp(-abs(q.x)*2.6)*0.9);
+  c+=vec3(0.006,0.006,0.008)*smoothstep(0.9,0.0,length(d*vec2(1.0,0.7)));
+  c=aces(c*uEx); c=pow(c,vec3(1.0/2.2)); c*=mix(0.74,1.0,smoothstep(0.9,0.25,length(d*vec2(0.95,0.7)))); c+=(h(gl_FragCoord.xy)-0.5)*uGrain; o=vec4(c*uFade,1.0); }`;
+function Engine(canvas) {
+  const gl = canvas.getContext('webgl2', { antialias: false, preserveDrawingBuffer: true, alpha: false });
+  if (!gl) throw new Error('This browser has no WebGL2.'); if (!gl.getExtension('EXT_color_buffer_float')) throw new Error('Float render targets are not supported.');
+  gl.bindVertexArray(gl.createVertexArray());
+  const prog = (vs, fs) => { const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
+    const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    const u = {}; return { p, u: n => (n in u ? u[n] : (u[n] = gl.getUniformLocation(p, n))) }; };
+  const P = { part: prog(VS_PART, FS_PART), star: prog(VS_STAR, FS_PART), down: prog(VS_TRI, FS_DOWN), up: prog(VS_TRI, FS_UP), comp: prog(VS_TRI, FS_COMP) };
+  const mkTex = (w, h, ifmt, fmt, type, data, filt) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, ifmt, w, h, 0, fmt, type, data);
+    [[gl.TEXTURE_MIN_FILTER, filt], [gl.TEXTURE_MAG_FILTER, filt], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]].forEach(([k, v]) => gl.texParameteri(gl.TEXTURE_2D, k, v)); return t; };
+  const rt = (w, h) => { const t = mkTex(w, h, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, null, gl.LINEAR), f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null); return { t, f, w, h }; };
+  const dummy = mkTex(1, 1, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([128, 128, 128, 255]), gl.LINEAR);
+  let W = 0, H = 0, hdr, chain = [], core = [.5, .55];
+  const use = pr => { gl.useProgram(pr.p); return pr; }, bindT = (pr, n, t, u) => { gl.activeTexture(gl.TEXTURE0 + u); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(pr.u(n), u); };
+  const E = {
+    gl, get size() { return [W, H]; },
+    setSize(w, h) { if (w === W && h === H) return; W = w; H = h; canvas.width = w; canvas.height = h; hdr = rt(w, h); chain = []; let cw = w, ch = h; for (let k = 0; k < 6; k++) { cw = Math.max(1, cw >> 1); ch = Math.max(1, ch >> 1); chain.push(rt(cw, ch)); } },
+    upload(T) { const g = { g: T.gain, video: T.video, p: mkTex(TW, TH, gl.RGBA32F, gl.RGBA, gl.FLOAT, T.pos, gl.NEAREST), c: mkTex(TW, TH, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, T.col, gl.NEAREST) };
+      if (g.video) { g.video.tex = mkTex(1, 1, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]), gl.LINEAR); } return g; },
+    updateVideo(g) { if (!g.video || g.video.el.readyState < 2) return; gl.bindTexture(gl.TEXTURE_2D, g.video.tex); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, g.video.el); },
+    clear() { gl.bindFramebuffer(gl.FRAMEBUFFER, hdr.f); gl.viewport(0, 0, W, H); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); },
+    draw(S, cam, A, B, count, gain, look) {
+      const [az, el, dist, ty, roll, fov, rel] = cam, tgt = [0, ty, 0], ce = Math.cos(el), eye = [dist * Math.sin(az) * ce, ty + dist * Math.sin(el), dist * Math.cos(az) * ce];
+      const V = lookAt(eye, tgt, [Math.sin(roll) * Math.cos(az), Math.cos(roll), -Math.sin(roll) * Math.sin(az)]), Pm = persp(fov * Math.PI / 180, W / H, .03, 80), pxs = H / (2 * Math.tan(fov * Math.PI / 360));
+      const yaw = az - rel, cy = Math.cos(yaw), sy = Math.sin(yaw), c0 = [0 * cy + .12 * sy, .1, -0 * sy + .12 * cy];   // burst centre on screen (for the core flash)
+      const cv = [V[0] * c0[0] + V[4] * c0[1] + V[8] * c0[2] + V[12], V[1] * c0[0] + V[5] * c0[1] + V[9] * c0[2] + V[13], V[2] * c0[0] + V[6] * c0[1] + V[10] * c0[2] + V[14]];
+      const cw = -cv[2]; if (cw > .05) core = [.5 + .5 * (Pm[0] * cv[0]) / cw, .5 + .5 * (Pm[5] * cv[1]) / cw];
+      gl.bindFramebuffer(gl.FRAMEBUFFER, hdr.f); gl.viewport(0, 0, W, H); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+      let pr = use(P.star); gl.uniformMatrix4fv(pr.u('uV'), false, V); gl.uniformMatrix4fv(pr.u('uP'), false, Pm);
+      [['uPx', pxs], ['uFocus', dist - .2], ['uAper', S.aper], ['uI', .85 * gain], ['uSize', .006]].forEach(([k, v]) => gl.uniform1f(pr.u(k), v)); gl.drawArrays(gl.POINTS, 0, 16000);
+      pr = use(P.part); bindT(pr, 'uPA', A.p, 0); bindT(pr, 'uCA', A.c, 1); bindT(pr, 'uPB', B.p, 2); bindT(pr, 'uCB', B.c, 3);
+      bindT(pr, 'uVA', A.video ? A.video.tex : dummy, 4); bindT(pr, 'uVB', B.video ? B.video.tex : dummy, 5);
+      gl.uniformMatrix4fv(pr.u('uV'), false, V); gl.uniformMatrix4fv(pr.u('uP'), false, Pm);
+      [['uMix', S.mix], ['uStagger', S.stagger], ['uBurst', S.burst], ['uTurb', S.turb], ['uSwirl', S.swirl], ['uLift', S.lift], ['uCollapse', S.collapse], ['uW', S.w], ['uYaw', yaw],
+        ['uSize', 1.6 * Math.sqrt(3 / count)], ['uPx', pxs], ['uFocus', dist - .2], ['uAper', S.aper], ['uMono', look === 'mono' ? 1 : 0], ['uBg', S.bg], ['uGain', 1.5 * gain], ['uGlow', S.glow],
+        ['uGA', A.g], ['uGB', B.g], ['uRing', S.ring], ['uRingR', S.ringR]].forEach(([k, v]) => gl.uniform1f(pr.u(k), v));
+      const tint = look === 'warm' ? [1.08, 1, .88] : look === 'cool' ? [.88, 1, 1.12] : [1, 1, 1], acc = VARIANT[EDIT.variant].accent;
+      gl.uniform3f(pr.u('uC'), 0, .1, .12); gl.uniform3f(pr.u('uTint'), ...tint); gl.uniform3f(pr.u('uAcc'), ...acc);
+      gl.drawArrays(gl.POINTS, 0, count); gl.disable(gl.BLEND);
+    },
+    finish(t, fade, flash) {
+      let src = hdr, pr = use(P.down);
+      chain.forEach((d, k) => { gl.bindFramebuffer(gl.FRAMEBUFFER, d.f); gl.viewport(0, 0, d.w, d.h); bindT(pr, 'uT', src.t, 0); gl.uniform2f(pr.u('uTx'), .5 / src.w, .5 / src.h); gl.uniform1f(pr.u('uThr'), k === 0 ? .95 : 0); gl.drawArrays(gl.TRIANGLES, 0, 3); src = d; });
+      pr = use(P.up); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+      for (let k = chain.length - 1; k > 0; k--) { const s = chain[k], d = chain[k - 1]; gl.bindFramebuffer(gl.FRAMEBUFFER, d.f); gl.viewport(0, 0, d.w, d.h); bindT(pr, 'uT', s.t, 0); gl.uniform2f(pr.u('uTx'), .5 / s.w, .5 / s.h); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+      gl.disable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H);
+      pr = use(P.comp); bindT(pr, 'uH', hdr.t, 0); bindT(pr, 'uB', chain[0].t, 1);
+      [['uBI', .3], ['uEx', 1.12], ['uGrain', .012], ['uT', Math.floor(t * 60) * .731], ['uFade', fade], ['uFlash', flash], ['uAsp', W / H]].forEach(([k, v]) => gl.uniform1f(pr.u(k), v));
+      gl.uniform2f(pr.u('uCore'), core[0], core[1]); gl.uniform3f(pr.u('uAcc'), ...VARIANT[EDIT.variant].accent); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    },
+  };
+  return E;
+}
+function persp(f, a, n, fa) { const t = 1 / Math.tan(f / 2), nf = 1 / (n - fa); return new Float32Array([t / a, 0, 0, 0, 0, t, 0, 0, 0, 0, (fa + n) * nf, -1, 0, 0, 2 * fa * n * nf, 0]); }
+function lookAt(e, c, u) { let zx = e[0] - c[0], zy = e[1] - c[1], zz = e[2] - c[2], l = Math.hypot(zx, zy, zz); zx /= l; zy /= l; zz /= l;
+  let xx = u[1] * zz - u[2] * zy, xy = u[2] * zx - u[0] * zz, xz = u[0] * zy - u[1] * zx; l = Math.hypot(xx, xy, xz); xx /= l; xy /= l; xz /= l; const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
+  return new Float32Array([xx, yx, zx, 0, xy, yy, zy, 0, xz, yz, zz, 0, -(xx * e[0] + xy * e[1] + xz * e[2]), -(yx * e[0] + yy * e[1] + yz * e[2]), -(zx * e[0] + zy * e[1] + zz * e[2]), 1]); }
+/* ========================= frames ========================= */
+const TG = {};   // uploaded targets by subject id
+async function ensureTargets() {
+  const need = [...new Set(EDIT.rows.map(r => r[0]))];
+  for (const id of need) if (!TG[id]) { status(`Building “${id}”…`); TG[id] = E.upload(await buildTarget(id)); }
+  status('Ready.');
+}
+const videoTime = (g, t) => { const k = EDIT.rows.findIndex(r => TG[r[0]] === g), t0 = k >= 0 ? phStart(k) - BAR : 0; return Math.max(0, (t - t0)) % g.video.el.duration; };
+async function seekVideos(t) {   // offline render: put every visible video on its exact frame
+  const S = stateAt(t);
+  for (const id of new Set([S.a, S.b])) { const g = TG[id]; if (!g || !g.video) continue; const el = g.video.el, vt = videoTime(g, t);
+    if (Math.abs(el.currentTime - vt) > 1 / 120) await new Promise(res => { el.addEventListener('seeked', res, { once: true }); el.currentTime = vt; }); E.updateVideo(g); }
+}
+function drawFrame(t, { sub = 1, count = NMAX / 4, shutter = 1 / 120 } = {}) {
+  E.clear(); const S0 = stateAt(t);
+  for (let k = 0; k < sub; k++) { const tt = t - shutter * S0.shut * (sub > 1 ? k / (sub - 1) : 0), S = stateAt(tt);
+    const A = TG[S.a], B = TG[S.b]; if (!A || !B) continue; E.draw(S, camAt(tt), A, B, count, 1 / sub, S.look); }
+  E.finish(t, smooth(t / 1.2) * (1 - smooth((t - (DUR - 1.5)) / 1.5)), S0.flash);
+}
+/* ========================= UI ========================= */
+const view = document.getElementById('view'), aud = document.getElementById('aud');
+let E, ready = false, playing = false, curT = 30, quality = 1, rendering = false;
+const status = s => { document.getElementById('status').textContent = s; };
+function subjOptions(sel) { return Object.entries(SUBJ_BUILTIN).concat(MEDIA.map(m => [m.id, (m.type === 'video' ? '▶ ' : '') + m.label])).map(([k, v]) => `<option value="${k}"${k === sel ? ' selected' : ''}>${v}</option>`).join(''); }
+const opts = (O, sel) => Object.entries(O).map(([k, v]) => `<option value="${k}"${k === sel ? ' selected' : ''}>${typeof v === 'string' ? v : v.label}</option>`).join('');
+function renderRows() {
+  document.getElementById('rows').innerHTML = PH.map((p, k) => { const r = EDIT.rows[k];
+    return `<tr data-k="${k}"><td class="t">${fmt(phStart(k))}</td><td class="n">${p[2]}</td><td><select data-c="0">${subjOptions(r[0])}</select></td><td><select data-c="1">${opts(TRANS, r[1])}</select></td><td><select data-c="2">${opts(CAMP, r[2])}</select></td><td><select data-c="3">${opts(LOOKS, r[3])}</select></td></tr>`; }).join('');
+  const po = PH.map((p, k) => `<option value="${k}">${p[2]} · ${fmt(phStart(k))}</option>`).join('');
+  const f = document.getElementById('rFrom'), to = document.getElementById('rTo'), fv = f.value, tv = to.value; f.innerHTML = po; to.innerHTML = po; f.value = fv || 2; to.value = tv || 5;
+  document.getElementById('variant').value = EDIT.variant; document.getElementById('title').textContent = VARIANT[EDIT.variant].title;
+}
+async function applyEdit() { localStorage.setItem('wyhi-edit', JSON.stringify(EDIT)); rebuild(); await ensureTargets(); if (!playing) requestAnimationFrame(frame); }
+document.getElementById('rows').addEventListener('change', async e => { const s = e.target, k = +s.closest('tr').dataset.k; EDIT.rows[k][+s.dataset.c] = s.value; await applyEdit(); });
+document.getElementById('variant').onchange = e => { EDIT.variant = e.target.value; document.getElementById('title').textContent = VARIANT[EDIT.variant].title; for (const k of ['logo', 'title', 'js', 'eo', 'combo']) delete TG[k]; applyEdit(); };
+document.getElementById('reset').onclick = async () => { EDIT.rows = PRESETS[EDIT.variant].map(r => r.slice()); for (const k of ['logo', 'title', 'js', 'eo', 'combo']) delete TG[k]; renderRows(); await applyEdit(); };
+document.getElementById('save').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(EDIT, null, 1)], { type: 'application/json' })); a.download = `edit-${EDIT.variant}.json`; a.click(); };
+document.getElementById('loadBtn').onclick = () => document.getElementById('loadFile').click();
+document.getElementById('loadFile').onchange = async e => { const f = e.target.files[0]; if (!f) return; EDIT = JSON.parse(await f.text()); renderRows(); await applyEdit(); };
+function drawTimeline() {
+  const c = document.getElementById('tl'), x = c.getContext('2d'), W = c.width, X = t => t / DUR * W; x.clearRect(0, 0, W, c.height);
+  PH.forEach((p, k) => { const t0 = phStart(k), t1 = Math.min(DUR, phEnd(k)); x.fillStyle = /Drop/.test(p[2]) ? '#5a1820' : /Gap/.test(p[2]) ? '#e8e6e1' : /Build/.test(p[2]) ? '#4a2a12' : (k % 2 ? '#18181d' : '#202027');
+    x.fillRect(X(t0) + 1, 16, X(t1) - X(t0) - 2, 70); if (X(t1) - X(t0) > 40) { x.fillStyle = /Gap/.test(p[2]) ? '#000' : '#cfccc5'; x.font = '600 15px Consolas'; x.fillText(EDIT.rows[k][0], X(t0) + 5, 56); } });
+  x.fillStyle = '#ff2a3d'; x.fillRect(X(curT) - 2, 4, 4, 100); x.fillStyle = '#8d8a84'; x.font = '600 13px Consolas'; for (let s = 0; s <= 180; s += 30) x.fillText(`${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`, X(s) + 3, 112);
+}
+function frame() {
+  if (playing) curT = aud.currentTime;
+  if (ready && !rendering) {
+    const S = stateAt(curT); for (const id of [S.a, S.b]) { const g = TG[id]; if (g && g.video) { const el = g.video.el; if (playing) { if (el.paused) { el.currentTime = videoTime(g, curT); el.play().catch(() => {}); } } else { el.pause(); el.currentTime = videoTime(g, curT); } E.updateVideo(g); } }
+    drawFrame(curT, { count: NMAX / 4 * quality });
+  }
+  document.getElementById('tc').textContent = fmt(curT); const k = phIdx(curT); document.getElementById('sec').textContent = PH[k][2];
+  document.querySelectorAll('#rows tr').forEach((tr, i) => tr.classList.toggle('cur', i === k)); drawTimeline();
+  if (playing) requestAnimationFrame(frame);
+}
+document.getElementById('play').onclick = () => { playing = !playing; if (playing) { aud.currentTime = curT; aud.play().catch(() => { playing = false; }); requestAnimationFrame(frame); } else { aud.pause(); Object.values(TG).forEach(g => g.video && g.video.el.pause()); requestAnimationFrame(frame); }
+  const b = document.getElementById('play'); b.textContent = playing ? '❚❚ Pause' : '▶ Play'; b.classList.toggle('on', playing); };
+document.getElementById('tl').onclick = e => { const r = e.target.getBoundingClientRect(); curT = clamp((e.clientX - r.left) / r.width * DUR, 0, DUR); if (playing) aud.currentTime = curT; else requestAnimationFrame(frame); };
+document.getElementById('q').onchange = e => { quality = +e.target.value; if (!playing) requestAnimationFrame(frame); };
+document.addEventListener('keydown', e => { if (e.code === 'Space' && e.target.tagName !== 'INPUT') { e.preventDefault(); document.getElementById('play').click(); } });
+/* ========================= render to MP4 ========================= */
+window.renderRange = async function (t0, t1, { fps = 30, sub = 2, w = 540, h = 960, count = NMAX / 2, name = 'render' } = {}) {
+  rendering = true; playing = false; aud.pause(); const total = Math.round((t1 - t0) * fps), was = E.size, bar = document.querySelector('#prog i'), started = performance.now();
+  window.__render = { done: 0, total, status: 'running' }; E.setSize(w, h); Object.values(TG).forEach(g => g.video && g.video.el.pause());
+  try {
+    await fetch('/clear', { method: 'POST' });
+    for (let f = 0; f < total; f++) {
+      if (window.__render.stop) throw new Error('stopped');
+      const t = t0 + f / fps; await seekVideos(t); drawFrame(t, { sub, count, shutter: .5 / fps });
+      const blob = await new Promise(r => view.toBlob(r, 'image/jpeg', .94)); let res = null; for (let tryN = 0; tryN < 5 && !(res && res.status === 201); tryN++) { try { res = await fetch(`/frames/${String(f).padStart(5, '0')}.jpg`, { method: 'PUT', body: blob }); } catch (e) { await new Promise(r => setTimeout(r, 300 * (tryN + 1))); } }
+      if (res.status !== 201) throw new Error('frame upload failed');
+      window.__render.done = f + 1; bar.style.width = (100 * (f + 1) / total).toFixed(1) + '%';
+      const el = (performance.now() - started) / 1000; status(`Rendering ${f + 1}/${total} frames · ${Math.round(el)} s elapsed · ~${Math.round(el / (f + 1) * (total - f - 1))} s left`);
+    }
+    status('Encoding MP4…');
+    const r = await fetch('/encode', { method: 'POST', body: JSON.stringify({ t0, t1, fps, name }) }).then(r => r.json());
+    if (r.error) throw new Error(r.error);
+    window.__render.status = 'done'; window.__render.file = r.path; status(`Done in ${Math.round((performance.now() - started) / 1000)} s → ${r.path}`);
+  } catch (e) { window.__render.status = 'error: ' + e.message; status('Render stopped: ' + e.message); }
+  E.setSize(was[0], was[1]); rendering = false; requestAnimationFrame(frame); return window.__render;
+};
+document.getElementById('render').onclick = () => {
+  const a = +document.getElementById('rFrom').value, b = Math.max(a, +document.getElementById('rTo').value), fin = document.getElementById('rQ').value === 'final';
+  const t0 = Math.max(0, phStart(a)), t1 = Math.min(DUR, phEnd(b)), name = document.getElementById('rName').value + (fin ? ' final' : '');
+  window.renderRange(t0, t1, fin ? { fps: 60, sub: 6, w: 1080, h: 1920, count: NMAX, name } : { fps: 30, sub: 2, w: 540, h: 960, count: NMAX / 2, name });
+};
+document.getElementById('stop').onclick = () => { if (window.__render) window.__render.stop = true; };
+(async function main() {
+  try {
+    E = Engine(view); E.setSize(405, 720);
+    MEDIA = await fetch('assets/media.json').then(r => r.json());
+    document.getElementById('media').innerHTML = MEDIA.map(m => `<div>${m.type === 'photo' ? `<img src="${m.src}">` : `<video src="${m.src}" muted preload="metadata"></video>`}${m.id} · ${m.label}</div>`).join('');
+    if (!EDIT.rows || EDIT.rows.length !== PH.length) EDIT = { variant: 'wyhi', rows: PRESETS.wyhi.map(r => r.slice()) };
+    renderRows(); rebuild(); await ensureTargets();
+    ready = true; window.__ready = true; requestAnimationFrame(frame);
+  } catch (e) { document.getElementById('err').textContent = 'Studio error: ' + (e.stack || e); console.error(e); }
+})();
+</script>
+</body>
+</html>

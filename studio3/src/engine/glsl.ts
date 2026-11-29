@@ -1,0 +1,338 @@
+/* =====================================================================================
+   Shaders. All particle positions are evaluated statelessly per frame (seekable, frame-exact):
+   FS_FORM  image particles — transitions in subject space, then the subject transform M(t);
+            each particle checks its air speed (motion through the air, wind included) once per
+            life cycle and, above its grip, tears off with the momentum it had and flies through
+            air resistance, gravity, wind and a fractal curl-noise field.
+   FS_EMIT  Particular-style emitters (point / box / sphere / disc / layer / logo, continuous or explode).
+   VS_DRAW  every particle = capsule from its previous to its current screen position (real motion blur) + DOF.
+   ===================================================================================== */
+export const NOISE = `
+vec3 mod289(vec3 x){return x-floor(x*(1.0/289.0))*289.0;}
+vec4 mod289(vec4 x){return x-floor(x*(1.0/289.0))*289.0;}
+vec4 permute(vec4 x){return mod289(((x*34.0)+10.0)*x);}
+vec4 taylorInvSqrt(vec4 r){return 1.79284291400159-0.85373472095314*r;}
+vec4 snoiseGrad(vec3 v){
+  const vec2 C=vec2(1.0/6.0,1.0/3.0); const vec4 D=vec4(0.0,0.5,1.0,2.0);
+  vec3 i=floor(v+dot(v,C.yyy)); vec3 x0=v-i+dot(i,C.xxx);
+  vec3 g=step(x0.yzx,x0.xyz); vec3 l=1.0-g; vec3 i1=min(g.xyz,l.zxy); vec3 i2=max(g.xyz,l.zxy);
+  vec3 x1=x0-i1+C.xxx; vec3 x2=x0-i2+C.yyy; vec3 x3=x0-D.yyy;
+  i=mod289(i);
+  vec4 p=permute(permute(permute(i.z+vec4(0.0,i1.z,i2.z,1.0))+i.y+vec4(0.0,i1.y,i2.y,1.0))+i.x+vec4(0.0,i1.x,i2.x,1.0));
+  float n_=0.142857142857; vec3 ns=n_*D.wyz-D.xzx;
+  vec4 j=p-49.0*floor(p*ns.z*ns.z); vec4 x_=floor(j*ns.z); vec4 y_=floor(j-7.0*x_);
+  vec4 x=x_*ns.x+ns.yyyy; vec4 y=y_*ns.x+ns.yyyy; vec4 h=1.0-abs(x)-abs(y);
+  vec4 b0=vec4(x.xy,y.xy); vec4 b1=vec4(x.zw,y.zw); vec4 s0=floor(b0)*2.0+1.0; vec4 s1=floor(b1)*2.0+1.0; vec4 sh=-step(h,vec4(0.0));
+  vec4 a0=b0.xzyw+s0.xzyw*sh.xxyy; vec4 a1=b1.xzyw+s1.xzyw*sh.zzww;
+  vec3 p0=vec3(a0.xy,h.x); vec3 p1=vec3(a0.zw,h.y); vec3 p2=vec3(a1.xy,h.z); vec3 p3=vec3(a1.zw,h.w);
+  vec4 nm=taylorInvSqrt(vec4(dot(p0,p0),dot(p1,p1),dot(p2,p2),dot(p3,p3))); p0*=nm.x; p1*=nm.y; p2*=nm.z; p3*=nm.w;
+  vec4 m=max(0.5-vec4(dot(x0,x0),dot(x1,x1),dot(x2,x2),dot(x3,x3)),0.0); vec4 m2=m*m; vec4 m3=m2*m; vec4 m4=m2*m2;
+  vec4 pdx=vec4(dot(p0,x0),dot(p1,x1),dot(p2,x2),dot(p3,x3));
+  vec3 gr=-8.0*(m3.x*pdx.x*x0+m3.y*pdx.y*x1+m3.z*pdx.z*x2+m3.w*pdx.w*x3)+m4.x*p0+m4.y*p1+m4.z*p2+m4.w*p3;
+  return vec4(105.0*gr,105.0*dot(m4,pdx));
+}
+vec3 curl(vec3 p,int oct){   // divergence-free fractal flow, soft-limited
+  vec3 g1=vec3(0.0),g2=vec3(0.0); float a=1.0,f=1.0;
+  for(int o=0;o<4;o++){ if(o>=oct) break; g1+=a*snoiseGrad(p*f).xyz; g2+=a*snoiseGrad(p*f+vec3(19.1,-7.3,31.7)).xyz; a*=0.45; f*=2.03; }
+  vec3 c=cross(g1,g2)*0.12; return c*(1.5/(1.0+length(c)));
+}`;
+/* motion table (rows 0..2 = subject matrix rows, row 3 = wind xyz + world time), air & flight — shared by FORM and EMIT */
+export const PHYS = `
+uniform sampler2D uMot; uniform int uMotN, uOct, uWMode;
+uniform float uAir,uGrav,uNT,uNS,uEvo,uWindAff; uniform vec3 uWind,uWC;
+float hh(float n){ return fract(sin(n)*43758.5453123); }
+vec4 motRow(int r,float t){ float f=clamp(t*60.0,0.0,float(uMotN)-1.001); int n=int(f); float u=f-float(n); return mix(texelFetch(uMot,ivec2(n,r),0),texelFetch(uMot,ivec2(n+1,r),0),u); }
+vec3 motApply(float t,vec3 p){ vec4 a=motRow(0,t),b=motRow(1,t),c=motRow(2,t); return vec3(dot(a.xyz,p)+a.w,dot(b.xyz,p)+b.w,dot(c.xyz,p)+c.w); }
+vec3 centreAt(float t){ return vec3(motRow(0,t).w,motRow(1,t).w,motRow(2,t).w); }
+vec3 windField(vec3 pw,vec3 wv,vec3 ctr){
+  if(uWMode==0) return wv;
+  float s=length(wv); vec3 d=pw-ctr; vec2 r=d.xz; float l=max(length(r),0.2); vec2 tg=vec2(-r.y,r.x)/l;
+  return s*normalize(vec3(tg.x,0.0,tg.y)+vec3(r.x/l*0.1,(d.y>0.0?1.0:-1.0)*0.38,r.y/l*0.1));
+}
+vec3 fvel(vec3 q,vec3 v0,float e,float tn){
+  float ek=exp(-uAir*e); vec3 w=windField(q,uWind*uWindAff,uWC);
+  vec3 v=w+(v0-w)*ek;                                   // air resistance pulls the particle to the speed of the air
+  v.y+=uGrav*(uAir>0.01?(1.0-ek)/uAir:e);
+  v+=curl(q*uNS+vec3(0.0,0.0,tn*uEvo),uOct)*uNT*(0.35+0.65*(1.0-ek))*(0.5+0.2*length(w));
+  return v;
+}
+vec3 flight(vec3 p0,vec3 v0,float ec,float tw0){   // RK2 through the forces
+  float h=ec/5.0; vec3 off=vec3(0.0);
+  for(int j=0;j<5;j++){ float e=float(j)*h; vec3 v1=fvel(p0+off,v0,e,tw0+e); vec3 v2=fvel(p0+off+0.5*h*v1,v0,e+0.5*h,tw0+e+0.5*h); off+=h*v2; }
+  return off;
+}`;
+export const VS_TRI = `#version 300 es
+out vec2 vUv; void main(){ vec2 p=vec2((gl_VertexID<<1)&2, gl_VertexID&2); vUv=p; gl_Position=vec4(p*2.0-1.0,0.0,1.0); }`;
+
+export const FS_FORM = `#version 300 es
+precision highp float; precision highp int; precision highp sampler2D;
+uniform sampler2D uPA,uCA,uPB,uCB,uVA,uVB,uMaskA,uMaskB;
+uniform float uMix,uStagger,uBurst,uTurb,uSwirl,uLift,uCollapse,uW,uT,uGlow,uRing,uRingR,uGA,uGB,uBg,uMono,uGain,uBell,uDebris;
+uniform float uDepth,uThick,uOpacity,uSizeVar,uGrip,uGripVar,uInherit,uLife,uLifeVar,uReform,uTurbT,uNST;
+uniform vec3 uC,uTint,uAcc; uniform vec2 uZsA,uZsB; uniform vec3 uEye; uniform float uDref;
+uniform int uMode; uniform float uLocal,uIgn,uFo,uSeed,uLo,uHand,uCrest,uWave,uCurl,uFz; uniform vec4 uSw,uFl; uniform vec2 uSwC;   // transition style (see main)
+layout(location=0) out vec4 oP; layout(location=1) out vec4 oC;
+${NOISE}
+${PHYS}
+vec3 rotY(vec3 p,float a){ float c=cos(a),s=sin(a); return vec3(c*p.x+s*p.z,p.y,-s*p.x+c*p.z); }
+float occl(vec3 q,sampler2D M,vec2 zs){ float vis=1.0;
+  for(int j=0;j<2;j++){ float z=j==0?zs.x:zs.y, dz=q.z-uEye.z; if(abs(dz)<1e-4) continue; float t=(z-uEye.z)/dz; if(t<=0.0||t>=1.0) continue;
+    vec2 xy=(uEye.xy+(q.xy-uEye.xy)*t)*uDref/(uDref-z), uv=vec2((xy.x/0.75+1.0)*0.5,(1.0-xy.y)*0.5);
+    if(uv.x>0.0&&uv.x<1.0&&uv.y>0.0&&uv.y<1.0) vis=min(vis,1.0-textureLod(M,uv,0.0).r); }
+  return vis; }
+void unpack(inout vec4 P,inout vec3 c,sampler2D vid){
+ if(P.w>9.5){ float asp=P.w-10.0; vec2 uv=P.xy,vu=uv;   // RGB-D stacked video: colour top half, AI depth bottom half
+  if(asp>0.75) vu.x=0.5+(uv.x-0.5)*0.75/asp; else vu.y=0.5+(uv.y-0.5)*asp/0.75;
+  float y=clamp(vu.y,0.002,0.998)*0.5;
+  c=texture(vid,vec2(vu.x,y)).rgb; float d=texture(vid,vec2(vu.x,0.5+y)).r;
+  P=vec4((uv.x*2.0-1.0)*0.75,1.0-2.0*uv.y,(d-0.45)*0.6,1.0); }
+ else if(P.w>1.5){ float asp=P.w-2.0; vec2 uv=P.xy,vu=uv;   // plain video: depth from luminance
+  if(asp>0.75) vu.x=0.5+(uv.x-0.5)*0.75/asp; else vu.y=0.5+(uv.y-0.5)*asp/0.75;
+  c=texture(vid,vu).rgb; float l=dot(c,vec3(0.3,0.59,0.11));
+  P=vec4((uv.x*2.0-1.0)*0.75,1.0-2.0*uv.y,(l-0.4)*0.3,1.0); } }
+float airspeedAt(float tb,vec3 rest){ vec3 a=motApply(tb,rest),b=motApply(tb-1.0/30.0,rest); vec3 v=(a-b)*30.0; return length(v-windField(a,motRow(3,tb).xyz,centreAt(tb))); }
+vec3 relief(vec3 q,float sm,float fl,float r){   // AI-depth relief + volume thickness of one target
+  float dW=smoothstep(1.6,2.2,sm)*step(0.99,fl), pW=clamp((fl-0.25)/0.75,0.0,1.0);
+  q.z*=mix(uDepth,1.0,dW); q.z+=(r-0.5)*uThick*(1.0-dW)*(0.35+0.65*pW); return q; }
+float sweepK(vec3 q){   // wavefront order: linear along uSw.xy, radial from uSwC when |uSw.z|=1 (negative = edges first)
+  float ln=0.5+0.5*dot(q.xy,uSw.xy), rd=clamp(length((q.xy-uSwC)*vec2(1.0,0.8))/(1.0+0.6*length(uSwC)),0.0,1.0); if(uSw.z<0.0) rd=1.0-rd;
+  return clamp(mix(ln,rd,abs(uSw.z)),0.0,1.0); }
+vec3 flowD(vec3 q,float r,float deb){   // where the transition flow carries a particle: a bias, out/in from the core, coherent curl
+  vec3 d=uFl.xyz+normalize(q-uC+vec3(0.0,0.0,0.001))*uFo;
+  if(uCurl>0.001) d+=curl(q*1.3+vec3(uSeed*0.37,0.0,uW*0.25),1)*0.85*uCurl;
+  return d*uFl.w*(0.6+1.4*r)*mix(0.45,1.0,deb)*max(0.0,1.0+uFz*q.z*3.0); }   // uFz: near layers travel further (parallax)
+void main(){
+  ivec2 tc=ivec2(gl_FragCoord.xy); int i=tc.y*1024+tc.x;
+  vec4 A=texelFetch(uPA,tc,0),B=texelFetch(uPB,tc,0),CA=texelFetch(uCA,tc,0),CB=texelFetch(uCB,tc,0);
+  vec3 ca=CA.rgb,cb=CB.rgb; unpack(A,ca,uVA); unpack(B,cb,uVB);
+  float fa=clamp((A.w-0.25)/0.75,0.0,1.0),fb=clamp((B.w-0.25)/0.75,0.0,1.0);
+  float va=fa<0.98?mix(occl(A.xyz,uMaskA,uZsA),1.0,fa):1.0, vb=fb<0.98?mix(occl(B.xyz,uMaskB,uZsB),1.0,fb):1.0;
+  float fi=float(i),r1=hh(fi*0.1031+1.7),r2=hh(fi*0.1173+3.1),r3=hh(fi*0.1379+5.3),r4=hh(fi*0.1559+7.9),r5=hh(fi*0.1733+9.1),r6=hh(fi*0.1913+11.3),r7=hh(fi*0.2087+13.1),r8=hh(fi*0.2269+15.7),r9=hh(fi*0.2441+17.9);
+  /* ---- transitions ----
+     uMode 0 = morph: every particle travels from its place in A to its place in B on an arc (shapes rearranging).
+     uMode 1 = burn off / condense: A ignites along a sweeping wavefront and blows away on the flow, B condenses
+               out of the same flow and settles; two photos never smear into one another.
+     uLocal 1 = the transition forces (turbulence, swirl, lift, glow) act only on particles that are in flight. */
+  float smA=CA.a*4.0, smB=CB.a*4.0;
+  vec3 qa=relief(A.xyz,smA,A.w,r9), qb=relief(B.xyz,smB,B.w,r9);
+  float nA=clamp(0.5+0.9*snoiseGrad(A.xyz*1.1+vec3(3.1,1.7,uSeed)).w,0.0,1.0);   // uSeed: every cut burns in its own pattern
+  float oA=clamp(mix(0.9*nA+0.1*r1,sweepK(A.xyz),uSw.w),0.0,1.0);
+  float deb=step(r8,uDebris), m, fl, ign, side=1.0, gsel, vis, flag, smul, cr=0.0;   // cr: on the wavefront crest
+  vec3 p, col, rest;
+  if(uMode==0){
+    m=clamp((uMix-oA*uStagger)/max(1.0-uStagger,0.001),0.0,1.0); m=m*m*(3.0-2.0*m);
+    fl=4.0*m*(1.0-m); ign=fl*deb; gsel=m;
+    rest=mix(qa,qb,m); p=rest; col=mix(ca,cb,m); vis=mix(va,vb,m); flag=mix(A.w,B.w,m); smul=mix(smA,smB,m);
+    if(uFl.w>0.0005&&fl>0.001) p+=flowD(mix(qa,qb,0.5),r4,deb)*fl;
+  } else {
+    float nBo=clamp(0.5+0.9*snoiseGrad(B.xyz*1.1+vec3(3.1,1.7,uSeed)).w,0.0,1.0);
+    float oB=clamp(mix(0.9*nBo+0.1*r1,sweepK(B.xyz),uSw.w),0.0,1.0);
+    // uLo = how long one particle's flight lasts (share of the transition), uHand = how tightly B follows A
+    float sO=0.5+0.2*(uStagger-0.55), Lo=uLo;
+    float aO=oA*sO, mo=clamp((uMix-aO)/Lo,0.0,1.0);
+    float aI=max(uHand-Lo-(1.0-oB)*sO,aO+0.6*Lo), Li=max(min(Lo,1.0-aI),0.05), mi=clamp((uMix-aI)/Li,0.0,1.0);
+    if(mi<=0.0){   // leaving A: ignites, accelerates away on the flow, burns out
+      rest=qa; p=qa; if(mo>0.0&&uFl.w>0.0005) p+=flowD(qa,r4,deb)*(mo*mo);
+      col=ca; vis=va; flag=A.w; smul=smA; gsel=0.0;
+      side=1.0-smoothstep(0.12,0.7,mo); fl=smoothstep(0.0,0.2,mo);
+      ign=smoothstep(0.0,0.08,mo)*(1.0-smoothstep(0.2,0.6,mo)); cr=smoothstep(0.05,0.55,mo)*side;
+    } else {       // condensing into B: decelerates into place
+      float e=1.0-mi; rest=qb; p=qb; if(e>0.0&&uFl.w>0.0005) p+=flowD(qb,r4,deb)*(e*e);
+      col=cb; vis=vb; flag=B.w; smul=smB; gsel=1.0;
+      side=smoothstep(0.05,0.6,mi); fl=1.0-smoothstep(0.7,1.0,mi);
+      ign=0.4*smoothstep(0.35,0.6,mi)*(1.0-smoothstep(0.65,1.0,mi)); cr=(1.0-smoothstep(0.1,0.65,mi))*side;
+    }
+    // the crest: a soft swell of light and relief riding the wavefront (light sweep, ripple)
+    if(uWave>0.0005&&cr>0.001){ p.z+=uWave*cr; p.xy+=normalize(p.xy-uSwC+vec2(0.0001))*uWave*0.25*cr*abs(uSw.z); }
+  }
+  float dustW=smoothstep(1.6,2.2,smul)*step(0.99,flag), photoW=clamp((flag-0.25)/0.75,0.0,1.0);
+  vec3 base=rest;
+  float nB=clamp(0.5+0.9*snoiseGrad(base*0.7+vec3(-5.3,2.9,1.3)).w,0.0,1.0);
+  // a share of particles fly as debris; the rest move quietly. Global transitions dim the quiet ones a little.
+  float loc=mix(1.0,fl,uLocal);
+  float amp=mix(mix(0.08,1.0,deb),mix(0.4,1.0,deb)*fl,uLocal), alpha=uOpacity*side*(1.0-(1.0-deb)*0.85*uBell*(1.0-uLocal));
+  vec3 rd=normalize(p-uC+(vec3(r2,r3,r4)-0.5)*0.9+vec3(0.0,0.0,0.001)), rb=normalize(vec3(rd.xy,rd.z*0.35-0.18));
+  float bd=uBurst*(0.35+1.65*r4*r4)*amp; p+=rb*bd; float burstFade=1.0/(1.0+0.9*bd*bd);
+  if(uTurb>0.0005) p+=curl(base*uNST*0.8+vec3(0.0,0.0,uW*uEvo),min(uOct,2))*uTurb*amp*(0.35+1.3*nB*nB+0.15*r2);
+  float sw=uSwirl*amp*(0.35+1.1*nB+0.1*r3)/(1.0+0.35*dot(p.xz-uC.xz,p.xz-uC.xz)); p=rotY(p-uC,sw)+uC;
+  p.y+=uLift*amp*(0.25+1.2*nA+0.2*r1); p.xz+=(vec2(nB,r3)-0.5)*uLift*amp*0.9;
+  p=mix(p,uC+(vec3(r2,r3,r4)-0.5)*0.03,uCollapse*(0.82+0.18*r2));
+  float ring=0.0;
+  if(r2<0.07&&uRing>0.002){ float a=r1*6.2832,rr=uRingR*(0.9+0.2*r3); vec3 rp=uC+vec3(cos(a)*rr,(r4-0.5)*0.02*rr+sin(a)*rr*0.55,sin(a)*rr*0.83); p=mix(p,rp,clamp(uRing*1.5,0.0,1.0)); ring=uRing; }
+  // ---- physics: once per life cycle, does the air speed this particle feels beat its grip? ----
+  vec3 pw; float L=uLife*(1.0+uLifeVar*(2.0*r6-1.0)), ph=r5*L, k=floor((uT-ph)/L), tb=ph+k*L, grip=uGrip*(1.0+uGripVar*(2.0*r7-1.0));
+  if(airspeedAt(tb,rest)>grip){
+    float wb=motRow(3,tb).w, e=max(uW-wb,0.0), age=uT-tb;
+    vec3 p0=motApply(tb,p), v0=(p0-motApply(tb-1.0/30.0,p))*30.0*uInherit;   // it keeps the momentum it had
+    pw=p0+flight(p0,v0,e,wb); alpha*=1.0-smoothstep(0.55*L,L,age);
+  } else {
+    pw=motApply(uT,p);
+    if(airspeedAt(tb-L,rest)>grip){ float a=clamp((uT-tb)/uReform,0.0,1.0); alpha*=a*a*(3.0-2.0*a); }   // re-materialise after a flight
+  }
+  float glow=uGlow*(0.6+0.8*r4)*loc;
+  alpha*=burstFade*mix(1.0,0.18+2.2*pow(r6,6.0),dustW);
+  vec3 lin=pow(max(col,vec3(0.0)),vec3(2.2)); float l=dot(lin,vec3(0.2126,0.7152,0.0722));
+  float red=clamp((col.r-max(col.g,col.b))*2.2,0.0,1.0);
+  lin=mix(lin,mix(vec3(l),lin,red),uMono)*uTint*mix(uGA,uGB,gsel);
+  lin=mix(lin,vec3(1.0,0.92,0.86)*max(l,0.25),clamp(glow*0.3,0.0,0.5));
+  if(r1>0.95) lin=mix(lin,uAcc*1.4,clamp(glow*0.9,0.0,1.0));
+  // ignition: the particle flares as it tears off (accent or white-hot ember), then cools as it flies
+  float ig=clamp(ign*uIgn,0.0,1.5)*(1.0-dustW);
+  if(ig>0.001) lin=mix(lin,mix(uAcc*1.3,vec3(1.0,0.93,0.86),step(0.7,r3)*deb)*(l*1.6+0.02),clamp(ig*0.8,0.0,0.85));
+  float crl=clamp(cr*uCrest,0.0,1.5)*(1.0-dustW);
+  if(crl>0.001) lin=mix(lin,vec3(1.0,0.97,0.94)*(l*1.3+0.04),clamp(crl*0.6,0.0,0.7));
+  lin=mix(lin,mix(vec3(1.0,0.95,0.9)*1.1,uAcc*1.2,step(0.6,r3)),ring);
+  oC=vec4(lin*mix(uBg,1.0,photoW)*vis*uGain*(1.0+1.3*glow*(1.0-0.8*ring))*(1.0+1.8*ig)*(1.0+1.1*crl),
+          smul*(1.0+0.7*glow*(1.0-ring))*(1.0-0.3*clamp(ig,0.0,1.0))*(1.0+uSizeVar*(2.0*r3-1.0)));
+  oP=vec4(pw,alpha);
+}`;
+
+export const FS_EMIT = `#version 300 es
+precision highp float; precision highp int; precision highp sampler2D;
+uniform sampler2D uEm,uSrcP,uSrcC;
+uniform int uType,uDir,uMode,uColorMode,uSizeLife,uOpLife,uSrcN,uEmN;
+uniform float uT,uW,uT0,uT1,uTB,uRateMax,uLife,uLifeVar,uSizeVar,uSpread,uDirX,uDirY,uVelVar,uInheritE,uGain,uSeed;
+uniform vec3 uSizeXYZ,uColA,uColB;
+layout(location=0) out vec4 oP; layout(location=1) out vec4 oC;
+${NOISE}
+${PHYS}
+vec4 emRow(int r,float t){ float f=clamp(t*60.0,0.0,float(uEmN)-1.001); int n=int(f); float u=f-float(n); return mix(texelFetch(uEm,ivec2(n,r),0),texelFetch(uEm,ivec2(n+1,r),0),u); }
+vec3 sph(float a,float b){ float z=2.0*a-1.0,r=sqrt(max(0.0,1.0-z*z)),ph=6.2831853*b; return vec3(r*cos(ph),z,r*sin(ph)); }
+void main(){
+  ivec2 tc=ivec2(gl_FragCoord.xy); int j=tc.y*1024+tc.x; float fj=float(j)+uSeed;
+  float Pm=uLife*(1.0+uLifeVar),tb,k=0.0;
+  if(uMode==1){ tb=uTB+hh(fj*0.37+1.3)*0.05; } else { float ph=hh(fj*0.71+2.1)*Pm; k=floor((uT-ph)/Pm); tb=ph+k*Pm; }
+  float s=fj*1.6180339+k*7.13;
+  float h1=hh(s*0.113+0.7),h2=hh(s*0.171+1.9),h3=hh(s*0.229+3.1),h4=hh(s*0.293+4.3),h5=hh(s*0.347+5.9),h6=hh(s*0.419+6.7),h7=hh(s*0.487+8.3),h8=hh(s*0.557+9.1),h9=hh(s*0.613+10.7);
+  float life=uLife*(1.0+uLifeVar*(2.0*h1-1.0)), age=uT-tb;
+  vec4 e0=emRow(0,tb),e1=emRow(1,tb);
+  bool alive=age>=0.0&&age<life&&tb>=uT0&&tb<=uT1&&(uMode==1||h2<e0.w/uRateMax);
+  oP=vec4(0.0); oC=vec4(0.0);
+  if(!alive) return;
+  vec3 epos=e0.xyz,birth=epos,col=uColA,src=vec3(0.0); bool fromLayer=uType>=4;
+  if(uType==1) birth=epos+(vec3(h3,h4,h5)-0.5)*uSizeXYZ;
+  else if(uType==2) birth=epos+sph(h3,h4)*pow(h5,1.0/3.0)*0.5*uSizeXYZ;
+  else if(uType==3){ float a=6.2831853*h3; birth=epos+vec3(cos(a)*0.5*uSizeXYZ.x,(h4-0.5)*uSizeXYZ.y,sin(a)*0.5*uSizeXYZ.z); }
+  else if(fromLayer){
+    int idx=int(h3*float(uSrcN-1)); ivec2 st=ivec2(idx&1023,idx>>10); vec4 sp=texelFetch(uSrcP,st,0); vec4 sc=texelFetch(uSrcC,st,0);
+    if(sc.a*4.0>1.6||sp.w>1.5) return;                     // skip dust / video placeholders
+    src=sp.xyz; birth=motApply(tb,src)+epos; if(uColorMode==2) col=pow(sc.rgb,vec3(2.2));
+  }
+  vec3 rnd=sph(h6,h7),dir;
+  if(uDir==0) dir=(uType==0||length(birth-epos)<1e-4)?rnd:normalize(birth-epos);
+  else if(uDir==1) dir=rnd;
+  else if(uDir==2){ float p=radians(uDirX),hd=radians(uDirY); dir=vec3(cos(p)*sin(hd),sin(p),cos(p)*cos(hd)); }
+  else { float a=6.2831853*h6; dir=vec3(cos(a),0.0,sin(a)); }
+  if(uDir!=1) dir=normalize(mix(dir,rnd,clamp(uSpread,0.0,1.0))+vec3(0.0,1e-5,0.0));
+  vec3 v0=dir*e1.x*(1.0+uVelVar*(2.0*h8-1.0));
+  if(uInheritE>0.0){ vec3 ev=(emRow(0,tb).xyz-emRow(0,tb-1.0/30.0).xyz)*30.0; if(fromLayer) ev+=(motApply(tb,src)-motApply(tb-1.0/30.0,src))*30.0; v0+=ev*uInheritE; }
+  float wb=motRow(3,tb).w,e=max(uW-wb,0.0);
+  vec3 pw=birth+flight(birth,v0,e,wb);
+  float a=clamp(age/life,0.0,1.0);
+  float sz=uSizeLife==0?1.0:uSizeLife==1?(0.3+0.7*a):uSizeLife==2?(1.0-0.85*a):sqrt(max(sin(3.14159*a),0.0));
+  float op=uOpLife==0?(1.0-a):uOpLife==1?smoothstep(0.0,0.12,a)*(1.0-smoothstep(0.6,1.0,a)):1.0;
+  if(uColorMode==1) col=mix(uColA,uColB,a);
+  oP=vec4(pw,op*e1.y); oC=vec4(col*e1.z*uGain,sz*(1.0+uSizeVar*(2.0*h9-1.0)));
+}`;
+
+const EMIT = `
+uniform mat4 uVP1,uVP0; uniform vec2 uRes; uniform float uPx,uFocus,uAper,uMaxLen,uFog,uBokeh,uSpark;
+out vec2 vL; out float vHL; out float vR; out vec3 vCol; out vec3 vK;   // vK: taper, bokeh, hot head
+void hide(){ gl_Position=vec4(2.0,2.0,2.0,1.0); vCol=vec3(0.0); vL=vec2(0.0); vHL=0.0; vR=1.0; vK=vec3(0.0); }
+/* tk = how much the particle reads as a spark (its own speed, not the camera's): a streak many times longer
+   than it is wide thins into a filament with a white-hot head and a fading tail. Light is conserved. */
+void emit(vec3 p1,vec3 p0,float rad,vec3 col,float tk){
+  vec4 c1=uVP1*vec4(p1,1.0),c0=uVP0*vec4(p0,1.0);
+  if(c1.w<0.06||c0.w<0.06){ hide(); return; }
+  vec2 s1=(c1.xy/c1.w*0.5+0.5)*uRes,s0=(c0.xy/c0.w*0.5+0.5)*uRes,dv=s1-s0; float L=length(dv);
+  vec2 u=L>0.001?dv/L:vec2(1.0,0.0),n=vec2(-u.y,u.x);
+  if(L>uMaxLen){ L=uMaxLen; s0=s1-u*L; }
+  float d=c1.w,rb=rad*uPx/d,coc=0.5*uAper*uPx*abs(d-uFocus)/d;
+  float spk=clamp(tk*uSpark,0.0,1.0), thin=spk*smoothstep(1.5,10.0,L/max(rb,0.3));
+  float r=clamp(rb*(1.0-0.55*thin)+coc,0.5,0.094*uRes.y);   // CoC cap scales with the frame: draft and final match
+  float energy=rb*rb/(r*r+r*L);
+  energy*=1.0-0.45*smoothstep(0.03*uRes.y,0.09*uRes.y,r);   // discs right at the lens stay a veil, not a wall
+  float fog=mix(1.0,exp(-max(d-uFocus,0.0)*0.45),uFog)*smoothstep(0.25,0.9,d);
+  vCol=col*energy*fog;
+  if(dot(vCol,vec3(1.0))<1e-5){ hide(); return; }
+  float sx=(gl_VertexID&1)==0?-1.0:1.0,sy=(gl_VertexID&2)==0?-1.0:1.0;
+  vec2 loc=vec2(sx*(0.5*L+r),sy*r),sp=0.5*(s0+s1)+u*loc.x+n*loc.y;
+  vK=vec3(spk*L/(L+2.0*r+0.001),uBokeh*smoothstep(2.5,9.0,coc)*clamp(coc/max(rb,0.01)-1.0,0.0,1.0),spk);
+  vL=loc; vHL=0.5*L; vR=r; gl_Position=vec4(sp/uRes*2.0-1.0,0.0,1.0);
+}`;
+export const VS_DRAW = `#version 300 es
+precision highp float; precision highp int; precision highp sampler2D;
+uniform sampler2D uP1,uP0,uC1; uniform float uSize,uInvDt,uSpdLo,uSpdHi,uSpdAmt,uWt; uniform vec3 uSpdCol;
+${EMIT}
+void main(){
+  int i=gl_InstanceID; ivec2 tc=ivec2(i&1023,i>>10);
+  vec4 P1=texelFetch(uP1,tc,0),P0=texelFetch(uP0,tc,0),C=texelFetch(uC1,tc,0);
+  float a=P1.w*step(0.002,P0.w); if(a<0.002){ hide(); return; }
+  float spd=length(P1.xyz-P0.xyz)*uInvDt;
+  vec3 col=C.rgb; float l=dot(col,vec3(0.2126,0.7152,0.0722)), k=smoothstep(uSpdLo,uSpdHi,spd)*uSpdAmt;
+  col=mix(col,uSpdCol*(l*1.7+0.05),k);
+  col=mix(col,vec3(l*1.4+0.04),smoothstep(uSpdHi*1.6,uSpdHi*4.5,spd)*0.5*uSpdAmt);
+  emit(P1.xyz,P0.xyz,0.5*uSize*C.a,col*a*uWt,smoothstep(uSpdLo,uSpdHi,spd));
+}`;
+export const VS_STAR = `#version 300 es
+precision highp float;
+uniform vec3 uR1,uR0,uAcc,uWC; uniform float uBox,uI,uSR;
+${EMIT}
+float hh(float n){ return fract(sin(n)*43758.5453123); }
+vec3 st(vec3 pw,vec3 R){ return mod(pw-R+0.5*uBox,uBox)-0.5*uBox; }
+void main(){
+  float fi=float(gl_InstanceID); vec3 pw=vec3(hh(fi*0.71+1.0),hh(fi*0.37+2.0),hh(fi*0.53+3.0))*uBox;
+  vec3 p1=st(pw,uR1),p0=st(pw,uR0);
+  if(distance(p1,p0)>uBox*0.3){ hide(); return; }
+  float near=smoothstep(1.3,2.6,length((p1-uWC)*vec3(1.0,0.75,1.0))),b=0.5+hh(fi*0.29+5.0);
+  vec3 col=mix(vec3(0.75,0.8,0.95),uAcc,step(0.93,hh(fi*0.83+6.0)))*uI*near;
+  emit(p1,p0,uSR*b,col,0.0);
+}`;
+export const FS_STREAK = `#version 300 es
+precision highp float; in vec2 vL; in float vHL; in float vR; in vec3 vCol; in vec3 vK; out vec4 o;
+void main(){ float ax=max(abs(vL.x)-vHL,0.0); float d2=(ax*ax+vL.y*vL.y)/(vR*vR); if(d2>1.0) discard;
+  float g=exp(-d2*3.2);
+  if(vK.y>0.001){ float rr=sqrt(d2); g=mix(g,0.26*(1.0-smoothstep(0.84,1.0,rr))*(1.0+0.65*smoothstep(0.5,0.93,rr)),vK.y); }   // lens bokeh: flat body, bright rim, same light
+  vec3 c=vCol*g;
+  if(vK.x>0.001){ float u=clamp((vL.x+vHL+vR)/(2.0*(vHL+vR)),0.0,1.0);   // 0 = tail (where it was), 1 = head (where it is)
+    c*=mix(1.0,0.3+1.4*u,vK.x);
+    c=mix(c,vec3(max(c.r,max(c.g,c.b)))*vec3(1.0,0.96,0.92),vK.z*smoothstep(0.55,1.0,u)*0.7); }
+  o=vec4(c,1.0); }`;
+/* bloom: the first down-sample is Karis-weighted (a lone hot particle can't flicker the glow frame to frame)
+   and soft-knee thresholded; the up-sample weights each coarser level by uK (glow spread: tight core ↔ wide haze) */
+export const FS_DOWN = `#version 300 es
+precision highp float; uniform sampler2D uT; uniform vec2 uTx; uniform float uThr,uKaris; in vec2 vUv; out vec4 o;
+float kw(vec3 c){ return 1.0/(1.0+max(c.r,max(c.g,c.b))*uKaris); }
+void main(){ vec3 a=texture(uT,vUv).rgb,b=texture(uT,vUv+uTx*vec2(-1,-1)).rgb,c=texture(uT,vUv+uTx*vec2(1,-1)).rgb,d=texture(uT,vUv+uTx*vec2(-1,1)).rgb,e=texture(uT,vUv+uTx*vec2(1,1)).rgb;
+  float wa=4.0*kw(a),wb=kw(b),wc=kw(c),wd=kw(d),we=kw(e); vec3 s=(a*wa+b*wb+c*wc+d*wd+e*we)/(wa+wb+wc+wd+we);
+  if(uThr>0.0){ float br=max(s.r,max(s.g,s.b)),kn=0.5*uThr,sf=clamp(br-uThr+kn,0.0,2.0*kn); sf=sf*sf/(4.0*kn+1e-4); s*=max(sf,br-uThr)/max(br,1e-4); }
+  o=vec4(s,1.0); }`;
+export const FS_UP = `#version 300 es
+precision highp float; uniform sampler2D uT; uniform vec2 uTx; uniform float uK; in vec2 vUv; out vec4 o;
+void main(){ vec2 t=uTx; vec3 c=texture(uT,vUv+vec2(-2.0*t.x,0.0)).rgb+texture(uT,vUv+vec2(2.0*t.x,0.0)).rgb+texture(uT,vUv+vec2(0.0,-2.0*t.y)).rgb+texture(uT,vUv+vec2(0.0,2.0*t.y)).rgb;
+  c+=(texture(uT,vUv+vec2(-t.x,t.y)).rgb+texture(uT,vUv+vec2(t.x,t.y)).rgb+texture(uT,vUv+vec2(-t.x,-t.y)).rgb+texture(uT,vUv+vec2(t.x,-t.y)).rgb)*2.0; o=vec4(c/12.0*uK,1.0); }`;
+/* anamorphic streak: a long horizontal exponential blur of only small hot points: the source is high-passed against the 1/16-res
+   mean, so sparks and flash cores streak but text strokes and big bright areas do not (quarter resolution;
+   the kernel is a fixed share of the frame width, so draft and 1080p look the same) */
+export const FS_ANA = `#version 300 es
+precision highp float; uniform sampler2D uT,uL; uniform float uStep,uThr; in vec2 vUv; out vec4 o;
+void main(){ vec3 s=vec3(0.0); float ws=0.0;
+  for(int k=-32;k<=32;k++){ float x=float(k),w=exp(-abs(x)*0.085); vec2 sp=vec2(vUv.x+x*uStep,vUv.y); vec3 c=max(texture(uT,sp).rgb-2.0*texture(uL,sp).rgb,0.0); float b=max(c.r,max(c.g,c.b)); s+=c*(max(b-uThr,0.0)/max(b,1e-4))*w; ws+=w; }
+  o=vec4(s/ws,1.0); }`;
+export const FS_COMP = `#version 300 es
+precision highp float; uniform sampler2D uH,uB,uA; uniform float uBI,uEx,uGrain,uT,uFade,uFlash,uAsp,uCVB,uVib,uHot,uAna,uCA; uniform vec2 uCore; uniform vec3 uAcc,uCV; in vec2 vUv; out vec4 o;
+const vec3 LW=vec3(0.2126,0.7152,0.0722);
+vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0); }
+float h(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233))+uT)*43758.5453); }
+void main(){ vec2 d=vUv-0.5;
+  float ca=uCA*(1.0+1.5*uFlash);   // lateral chromatic aberration: red spreads out, blue in, toward the frame edge
+  vec3 c=ca>1e-5?vec3(texture(uH,vUv-d*ca).r,texture(uH,vUv).g,texture(uH,vUv+d*ca).b):texture(uH,vUv).rgb;
+  c+=texture(uB,vUv).rgb*uBI+texture(uA,vUv).rgb*uAna*mix(vec3(1.0,0.97,1.0),uAcc,0.3);
+  vec2 q=(vUv-uCore)*vec2(uAsp,1.0); float q2=dot(q,q);
+  c+=uFlash*(vec3(1.0,0.96,0.92)*(exp(-q2*320.0)*2.6+exp(-q2*22.0)*0.22)+mix(vec3(1.0,0.92,0.88),uAcc,0.4)*exp(-q.y*q.y*90000.0)*exp(-abs(q.x)*1.7)*1.2);
+  float l=dot(c,LW); vec3 tcv=uCV*(l/max(dot(uCV,LW),0.04))*smoothstep(0.002,0.06,l); tcv=mix(tcv,vec3(l),smoothstep(0.7,3.5,l)*uHot); c=mix(c,tcv,uCVB);
+  c+=vec3(0.004,0.004,0.0055)*smoothstep(0.9,0.0,length(d*vec2(1.0,0.7)));
+  l=dot(c,LW); float mx=max(c.r,max(c.g,c.b)),mn=min(c.r,min(c.g,c.b)),sat=(mx-mn)/max(mx,1e-4);
+  c=max(vec3(l)+(c-vec3(l))*(1.0+uVib*(1.0-sat)),0.0);
+  c=aces(c*uEx); c=pow(c,vec3(1.0/2.2)); c=max(c-0.008,0.0)*1.008;   // a touch deeper blacks
+  c*=mix(0.74,1.0,smoothstep(0.9,0.25,length(d*vec2(0.95,0.7)))); c+=(h(gl_FragCoord.xy)-0.5)*uGrain; o=vec4(c*uFade,1.0); }`;

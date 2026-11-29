@@ -1,0 +1,190 @@
+[
+ {
+  "id": "p1",
+  "type": "photo",
+  "label": "Decks \u00b7 red paint",
+  "src": "assets/media/p1.jpg",
+  "depth": "assets/media/p1_depth.png",
+  "fx": 0.5,
+  "fy": 0.55
+ },
+ {
+  "id": "p2",
+  "type": "photo",
+  "label": "Red stage \u00b7 X beams",
+  "src": "assets/media/p2.jpg",
+  "depth": "assets/media/p2_depth.png",
+  "fx": 0.5,
+  "fy": 0.6
+ },
+ {
+  "id": "p3",
+  "type": "photo",
+  "label": "Paris editorial",
+  "src": "assets/media/p3.jpg",
+  "depth": "assets/media/p3_depth.png",
+  "fx": 0.45,
+  "fy": 0.45
+ },
+ {
+  "id": "p4",
+  "type": "photo",
+  "label": "Pyro profile",
+  "src": "assets/media/p4.jpg",
+  "depth": "assets/media/p4_depth.png",
+  "fx": 0.45,
+  "fy": 0.42
+ },
+ {
+  "id": "p5",
+  "type": "photo",
+  "label": "Chicago \u00b7 Bulls #24",
+  "src": "assets/media/p5.jpg",
+  "depth": "assets/media/p5_depth.png",
+  "fx": 0.55,
+  "fy": 0.38
+ },
+ {
+  "id": "p6",
+  "type": "photo",
+  "label": "Chicago \u00b7 head back",
+  "src": "assets/media/p6.jpg",
+  "depth": "assets/media/p6_depth.png",
+  "fx": 0.45,
+  "fy": 0.4
+ },
+ {
+  "id": "p7",
+  "type": "photo",
+  "label": "SUMMIT booth",
+  "src": "assets/media/p7.jpg",
+  "depth": "assets/media/p7_depth.png",
+  "fx": 0.3,
+  "fy": 0.4
+ },
+ {
+  "id": "p8",
+  "type": "photo",
+  "label": "Crowd \u00b7 jersey #00",
+  "src": "assets/media/p8.jpg",
+  "depth": "assets/media/p8_depth.png",
+  "fx": 0.42,
+  "fy": 0.45
+ },
+ {
+  "id": "p9",
+  "type": "photo",
+  "label": "Arena \u00b7 LED screen",
+  "src": "assets/media/p9.jpg",
+  "depth": "assets/media/p9_depth.png",
+  "fx": 0.5,
+  "fy": 0.4
+ },
+ {
+  "id": "p10",
+  "type": "photo",
+  "label": "Booth \u00b7 arms up (wide)",
+  "src": "assets/media/p10.jpg",
+  "depth": "assets/media/p10_depth.png",
+  "fx": 0.5,
+  "fy": 0.3
+ },
+ {
+  "id": "p11",
+  "type": "photo",
+  "label": "Sparks \u00b7 shirtless",
+  "src": "assets/media/p11.jpg",
+  "depth": "assets/media/p11_depth.png",
+  "fx": 0.53,
+  "fy": 0.25
+ },
+ {
+  "id": "p12",
+  "type": "photo",
+  "label": "Headphones close-up",
+  "src": "assets/media/p12.jpg",
+  "depth": "assets/media/p12_depth.png",
+  "fx": 0.61,
+  "fy": 0.34
+ },
+ {
+  "id": "p13",
+  "type": "photo",
+  "label": "Rock horns \u00b7 B&W",
+  "src": "assets/media/p13.jpg",
+  "depth": "assets/media/p13_depth.png",
+  "fx": 0.56,
+  "fy": 0.36
+ },
+ {
+  "id": "p14",
+  "type": "photo",
+  "label": "Vice City \u00b7 suit",
+  "src": "assets/media/p14.jpg",
+  "depth": "assets/media/p14_depth.png",
+  "fx": 0.49,
+  "fy": 0.29
+ },
+ {
+  "id": "p15",
+  "type": "photo",
+  "label": "Stage \u00b7 with guest vocalist",
+  "src": "assets/media/p15.jpg",
+  "depth": "assets/media/p15_depth.png",
+  "fx": 0.4,
+  "fy": 0.42
+ },
+ {
+  "id": "v1",
+  "type": "video",
+  "label": "CTRL ESCAPE \u00b7 aerial slow-mo",
+  "src": "assets/media/v1.mp4",
+  "duration": 7.967
+ },
+ {
+  "id": "v2",
+  "type": "video",
+  "label": "Lyric video (burned-in text)",
+  "src": "assets/media/v2.mp4",
+  "duration": 31.733
+ },
+ {
+  "id": "v3",
+  "type": "video",
+  "label": "Booth view \u00b7 arena",
+  "src": "assets/media/v3.mp4",
+  "duration": 20.5
+ },
+ {
+  "id": "v4",
+  "type": "video",
+  "label": "CTRL ESCAPE \u00b7 booth, arms wide (red)",
+  "src": "assets/media/v4.mp4",
+  "duration": 4.25
+ },
+ {
+  "id": "v5",
+  "type": "video",
+  "label": "CTRL ESCAPE \u00b7 stage, fire & dancers",
+  "src": "assets/media/v5.mp4",
+  "duration": 4.44
+ },
+ {
+  "id": "m690646422_1409715630",
+  "type": "photo",
+  "label": "690646422 1409715630963279 7873682442822879885 n",
+  "src": "assets/media/m690646422_1409715630.jpg",
+  "depth": "assets/media/m690646422_1409715630_depth.png",
+  "fx": 0.5,
+  "fy": 0.45
+ },
+ {
+  "id": "m690646422_1409715630_2",
+  "type": "photo",
+  "label": "690646422 1409715630963279 7873682442822879885 n",
+  "src": "assets/media/m690646422_1409715630_2.jpg",
+  "depth": "assets/media/m690646422_1409715630_2_depth.png",
+  "fx": 0.5,
+  "fy": 0.45
+ }
+]

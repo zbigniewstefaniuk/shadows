@@ -1,0 +1,308 @@
+'use strict';
+/* =====================================================================================
+   Particle targets: every subject becomes 524,288 points (position + colour + size).
+   Photos are lifted into 3D by their AI depth maps; logo and titles are rasterised.
+   ===================================================================================== */
+const TW = 1024, TH = 512, NMAX = TW * TH, G1 = 1.32471795724474602596, A1 = 1 / G1, A2 = 1 / (G1 * G1);
+const r2u = i => (.5 + A1 * i) % 1, r2v = i => (.5 + A2 * i) % 1, rnd = n => { const s = Math.sin(n * 12.9898 + 78.233) * 43758.5453; return s - Math.floor(s); };
+const loadImg = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('could not load ' + src)); i.src = src; });
+function coverData(img, W, H, fx = .5, fy = .5) {
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d', { willReadFrequently: true });
+  const s = Math.max(W / img.width, H / img.height), w = img.width * s, h = img.height * s;
+  x.drawImage(img, clamp(W / 2 - fx * w, W - w, 0), clamp(H / 2 - fy * h, H - h, 0), w, h); return x.getImageData(0, 0, W, H).data;
+}
+async function loadDepth(m) {   // prefers the 16-bit Depth Anything V2 Large map (<id>_depthL.png: R = high byte, G = low byte), else the old 8-bit map
+  for (const [src, packed] of [[m.depth.replace(/_depth\.png$/, '_depthL.png'), true], [m.depth, false]]) {
+    try { const r = await fetch(src); if (!r.ok) continue; return { bmp: await createImageBitmap(await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }), packed }; }
+    catch (e) { /* try the next one */ }
+  }
+  throw new Error('could not load the depth map for ' + m.id);
+}
+function coverDepth(D, W, H, fx = .5, fy = .5) {   // the depth cover-cropped exactly like coverData, as floats 0..1 (bilinear, no 8-bit rounding)
+  const iw = D.bmp.width, ih = D.bmp.height, c = document.createElement('canvas'); c.width = iw; c.height = ih; const x = c.getContext('2d', { willReadFrequently: true });
+  x.drawImage(D.bmp, 0, 0); const p = x.getImageData(0, 0, iw, ih).data, src = new Float32Array(iw * ih);
+  for (let k = 0; k < iw * ih; k++) src[k] = D.packed ? (p[4 * k] * 256 + p[4 * k + 1]) / 65535 : p[4 * k] / 255;
+  const s = Math.max(W / iw, H / ih), ox = clamp(W / 2 - fx * iw * s, W - iw * s, 0), oy = clamp(H / 2 - fy * ih * s, H - ih * s, 0), out = new Float32Array(W * H);
+  for (let Y = 0; Y < H; Y++) { const sy = clamp((Y + .5 - oy) / s - .5, 0, ih - 1), y0 = Math.floor(sy), y1 = Math.min(ih - 1, y0 + 1), ty = sy - y0;
+    for (let X = 0; X < W; X++) { const sx = clamp((X + .5 - ox) / s - .5, 0, iw - 1), x0 = Math.floor(sx), x1 = Math.min(iw - 1, x0 + 1), tx = sx - x0;
+      out[Y * W + X] = (src[y0 * iw + x0] * (1 - tx) + src[y0 * iw + x1] * tx) * (1 - ty) + (src[y1 * iw + x0] * (1 - tx) + src[y1 * iw + x1] * tx) * ty; } }
+  return out;
+}
+const newT = () => ({ pos: new Float32Array(NMAX * 4), col: new Uint8ClampedArray(NMAX * 4), gain: 1, video: null });
+let SZ = 64;
+function setP(T, i, x, y, z, w, r, g, b) { const o = 4 * i, P = T.pos, C = T.col; P[o] = x; P[o + 1] = y; P[o + 2] = z; P[o + 3] = w; C[o] = r; C[o + 1] = g; C[o + 2] = b; C[o + 3] = SZ; }
+function dust(T, i, r0, r1, br) {
+  const a = rnd(i * 1.7) * 6.2832, c = rnd(i * 2.3) * 2 - 1, s = Math.sqrt(1 - c * c), r = r0 + (r1 - r0) * Math.pow(rnd(i * 3.1), .7), v = br * (.45 + .55 * rnd(i * 5.3)), red = rnd(i * 4.7) > .95;
+  SZ = 150; setP(T, i, Math.cos(a) * s * r, c * r * .6, Math.sin(a) * s * r, 1, red ? v * 255 : v * 205, red ? v * 40 : v * 210, red ? v * 55 : v * 225); SZ = 64;
+}
+/* ========================= AI depth -> clean 2.5D layers =========================
+   The Depth Anything map is soft on edges, 8-bit and relative. It is cleaned before it becomes geometry:
+   1 edge snap (no flying pixels / halo) - 2 edge-preserving smoothing - 3 Otsu split - 4 one continuous relief curve
+   (surfaces fold, never tear) - 5 clean plate painted in behind the subject - 6 silhouette mask for 2.5D occlusion. */
+const DREF = 3.2;   // reference camera distance: seen from here every particle lands exactly on its own photo pixel
+function blur121(src, W, H, C) {   // separable [1 2 1] blur on a C-channel float image
+  const tmp = new Float32Array(src.length), out = new Float32Array(src.length);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const o = (y * W + x) * C, a = (y * W + Math.max(0, x - 1)) * C, b = (y * W + Math.min(W - 1, x + 1)) * C;
+    for (let c = 0; c < C; c++) tmp[o + c] = (src[a + c] + 2 * src[o + c] + src[b + c]) * .25; }
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const o = (y * W + x) * C, a = (Math.max(0, y - 1) * W + x) * C, b = (Math.min(H - 1, y + 1) * W + x) * C;
+    for (let c = 0; c < C; c++) out[o + c] = (tmp[a + c] + 2 * tmp[o + c] + tmp[b + c]) * .25; }
+  return out;
+}
+function dirMin(src, W, H, R, dx, dy) {   // min over the R pixels on ONE side of each pixel (dx/dy = -1/0/1), excluding the pixel itself
+  const out = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let m = 9;
+    for (let s = 1; s <= R; s++) { const xx = x + dx * s, yy = y + dy * s; if (xx < 0 || xx >= W || yy < 0 || yy >= H) break; const v = src[yy * W + xx]; if (v < m) m = v; }
+    out[y * W + x] = m; }
+  return out;
+}
+function rangeFilter(d, W, H, R) {   // local min and max in a (2R+1)^2 window (separable)
+  const n = W * H, a = new Float32Array(n), b = new Float32Array(n), mn = new Float32Array(n), mx = new Float32Array(n);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let lo = 2, hi = -2; for (let j = Math.max(0, x - R), e = Math.min(W - 1, x + R); j <= e; j++) { const v = d[y * W + j]; if (v < lo) lo = v; if (v > hi) hi = v; } a[y * W + x] = lo; b[y * W + x] = hi; }
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let lo = 2, hi = -2; for (let j = Math.max(0, y - R), e = Math.min(H - 1, y + R); j <= e; j++) { const k = j * W + x; if (a[k] < lo) lo = a[k]; if (b[k] > hi) hi = b[k]; } mn[y * W + x] = lo; mx[y * W + x] = hi; }
+  return [mn, mx];
+}
+function pushPull(val, wt, W, H, C) {   // fills every pixel of weight 0 from the valid pixels around it (smooth, seam-free inpaint)
+  const L = [{ v: Float32Array.from(val), w: Float32Array.from(wt), W, H }];
+  while (L[L.length - 1].W > 1 || L[L.length - 1].H > 1) {
+    const s = L[L.length - 1], w2 = Math.ceil(s.W / 2), h2 = Math.ceil(s.H / 2), v = new Float32Array(w2 * h2 * C), w = new Float32Array(w2 * h2);
+    for (let y = 0; y < h2; y++) for (let x = 0; x < w2; x++) { const q = y * w2 + x; let ws = 0;
+      for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) { const sx = 2 * x + dx, sy = 2 * y + dy; if (sx >= s.W || sy >= s.H) continue; const k = sy * s.W + sx, a = s.w[k]; if (a <= 0) continue; ws += a; for (let c = 0; c < C; c++) v[q * C + c] += a * s.v[k * C + c]; }
+      if (ws > 0) { for (let c = 0; c < C; c++) v[q * C + c] /= ws; w[q] = Math.min(1, ws); } }
+    L.push({ v, w, W: w2, H: h2 });
+  }
+  for (let l = L.length - 2; l >= 0; l--) { const f = L[l], c = L[l + 1];
+    for (let y = 0; y < f.H; y++) { const cy = clamp((y + .5) / 2 - .5, 0, c.H - 1), y0 = Math.floor(cy), y1 = Math.min(c.H - 1, y0 + 1), ty = cy - y0;
+      for (let x = 0; x < f.W; x++) { const k = y * f.W + x, a = f.w[k]; if (a >= 1) continue;
+        const cx = clamp((x + .5) / 2 - .5, 0, c.W - 1), x0 = Math.floor(cx), x1 = Math.min(c.W - 1, x0 + 1), tx = cx - x0, i00 = (y0 * c.W + x0) * C, i10 = (y0 * c.W + x1) * C, i01 = (y1 * c.W + x0) * C, i11 = (y1 * c.W + x1) * C;
+        for (let ch = 0; ch < C; ch++) f.v[k * C + ch] = a * f.v[k * C + ch] + (1 - a) * ((c.v[i00 + ch] * (1 - tx) + c.v[i10 + ch] * tx) * (1 - ty) + (c.v[i01 + ch] * (1 - tx) + c.v[i11 + ch] * tx) * ty);
+        f.w[k] = 1; } } }
+  return L[0].v;
+}
+function splitDepth(d) {   // 3-class Otsu (far / mid / near); the lower cut separates the far background from everything in front of it,
+  // so a person stays whole even when crowd heads or the decks are nearer than they are (2-class Otsu cut p5, p6 and p8 through the person)
+  const h = new Float64Array(256); for (let i = 0; i < d.length; i += 3) h[Math.round(clamp(d[i], 0, 1) * 255)]++;
+  const P = new Float64Array(257), S = new Float64Array(257); for (let i = 0; i < 256; i++) { P[i + 1] = P[i] + h[i]; S[i + 1] = S[i] + i * h[i]; }
+  const cls = (a, b) => { const w = P[b] - P[a]; return w > 0 ? (S[b] - S[a]) ** 2 / w : 0; };
+  let best = -1, t1 = 77; for (let a = 1; a < 255; a++) { const ca = cls(0, a); for (let b = a + 1; b < 256; b++) { const v = ca + cls(a, b) + cls(b, 256); if (v > best) { best = v; t1 = a; } } }
+  // The cut can still sit just above a group standing at mid depth (p15: two performers on a raised stage at d ~ 0.17-0.27, cut at 0.28).
+  // If more than 4% of the frame lies within 0.12 below the cut and a clear valley (< 30% of that band's density) lies below the group,
+  // move the cut into that valley - but never under 0.08, where it would pull in the background itself.
+  const n = P[256], hs = new Float64Array(256);
+  for (let i = 0; i < 256; i++) { let s = 0, w = 0; for (let j = -3; j <= 3; j++) { const q = i + j; if (q < 0 || q > 255) continue; const g = Math.exp(-j * j / 4.5); s += g * h[q]; w += g; } hs[i] = s / w; }
+  const b0 = Math.max(0, t1 - 31), band = P[t1] - P[b0];
+  if (n > 0 && band / n > .04) {
+    let vi = -1, vmin = Infinity; for (let i = Math.max(21, t1 - 52); i <= t1 - 20; i++) if (hs[i] < vmin) { vmin = hs[i]; vi = i; }
+    if (vi > 0 && vmin < .3 * band / (t1 - b0)) t1 = vi;
+  }
+  return clamp(t1 / 255, .08, .72);
+}
+const pctl = (h, p) => { let tot = 0; for (let i = 0; i < 256; i++) tot += h[i]; let acc = 0; for (let i = 0; i < 256; i++) { acc += h[i]; if (tot && acc >= p * tot) return i / 255; } return .5; };
+function depthLayers(px, depth, W, H) {   // px: RGBA bytes, depth: Float32 0..1 (near = 1), both W x H
+  const n = W * H, col = new Float32Array(n * 3), d0 = new Float32Array(n);
+  for (let k = 0; k < n; k++) { d0[k] = depth[k]; col[3 * k] = px[4 * k]; col[3 * k + 1] = px[4 * k + 1]; col[3 * k + 2] = px[4 * k + 2]; }
+  // 1 - edge snap: a pixel on a depth step joins the side whose colour it matches (depth breaks ties) -> no flying pixels, no halo
+  const R = 4, [mn, mx] = rangeFilter(d0, W, H, R), d1 = d0.slice();
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const k = y * W + x, lo = mn[k], rg = mx[k] - lo; if (rg < .08) continue;
+    const mid = lo + rg / 2, band = rg * .2, v0 = d0[k]; let nf = 0, nb = 0, fd = 0, bd = 0, fr = 0, fg = 0, fb = 0, br = 0, bg = 0, bb = 0;
+    for (let j = Math.max(0, y - R), je = Math.min(H - 1, y + R); j <= je; j++) for (let i = Math.max(0, x - R), ie = Math.min(W - 1, x + R); i <= ie; i++) {
+      const q = j * W + i, v = d0[q];
+      if (v > mid + band) { nf++; fd += v; fr += col[3 * q]; fg += col[3 * q + 1]; fb += col[3 * q + 2]; }
+      else if (v < mid - band) { nb++; bd += v; br += col[3 * q]; bg += col[3 * q + 1]; bb += col[3 * q + 2]; }
+    }
+    if (!nf || !nb) continue;
+    const r = col[3 * k], g = col[3 * k + 1], b = col[3 * k + 2], eF = (r - fr / nf) ** 2 + (g - fg / nf) ** 2 + (b - fb / nf) ** 2, eB = (r - br / nb) ** 2 + (g - bg / nb) ** 2 + (b - bb / nb) ** 2;
+    const front = .55 * (eB / (eF + eB + 1)) + .45 * ((v0 - lo) / rg) > .5;
+    if (front ? v0 > mid + band : v0 < mid - band) continue;   // already on its own side: keep its relief
+    d1[k] = front ? fd / nf : bd / nb;
+  }
+  // 2 - edge-preserving smoothing: irons out 8-bit steps and AI noise inside each surface, never across a depth step
+  let d2 = d1; const tmp = new Float32Array(n);
+  for (let it = 0; it < 2; it++) { const o = new Float32Array(n);
+    for (let pass = 0; pass < 2; pass++) { const s = pass ? tmp : d2, t = pass ? o : tmp;
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const k = y * W + x, c = s[k]; let sum = 0, w = 0;
+        for (let j = -2; j <= 2; j++) { const v = s[pass ? Math.min(H - 1, Math.max(0, y + j)) * W + x : y * W + Math.min(W - 1, Math.max(0, x + j))]; if (Math.abs(v - c) < .035) { sum += v; w++; } }
+        t[k] = sum / w; } }
+    d2 = o; }
+  // 3 - subject / background split: everything Otsu puts in the near classes (d >= th) is fully subject; the soft 0.06 band lies just
+  //     below th, so gradual surfaces cross it smoothly. (A crisp band was tried: it made p3's wall rim "subject", and subject layers that
+  //     overlap on an orbit add up - the wall ghosted across his face. In the soft band that rim stays background, hidden by occlusion.)
+  const th = splitDepth(d2), fgw = new Float32Array(n), fgm = new Float32Array(n), hF = new Float64Array(256), hB = new Float64Array(256);
+  for (let k = 0; k < n; k++) { const f = smooth((d2[k] - th + .06) / .06); fgw[k] = f; fgm[k] = f > .5 ? 1 : 0; (f > .5 ? hF : hB)[Math.round(clamp(d2[k], 0, 1) * 255)]++; }
+  // 4 - depth -> z: the AI relief, normalised per photo so faces never balloon, plus a POP step that sets the subject off its background
+  const capF = Math.max(.02, pctl(hF, .985) - th), capB = Math.max(.02, th - pctl(hB, .015)), kF = clamp(.3 / Math.max(.06, capF), .25, .85), kB = clamp(.5 / Math.max(.06, capB), .3, 1.1), POP = .3;
+  const zOf = (d, f) => { const e = d - th; return (e >= 0 ? kF * Math.min(e, 1.1 * capF) : kB * Math.max(e, -1.1 * capB)) - POP * (1 - f); };
+  const z = new Float32Array(n); for (let k = 0; k < n; k++) z[k] = zOf(d2[k], fgw[k]);
+  // 4b - cap local protrusions. A thin, very near object standing in front of a near surface of the SAME layer (p14's railing in front of
+  //      the pavement: z 0.33 vs 0.06) uncovers that surface on orbits, and there is no particle layer behind it there (the clean plate sits
+  //      at the far background). Pull anything more than ~CAP in front of the smooth local surface of its own layer back with a soft tanh
+  //      curve: gaps shrink below the particle size. Faces and body relief (a few hundredths) pass unchanged; the subject/background pop
+  //      is untouched because each layer is capped against itself.
+  //      Only THIN protrusions count: lower surface on both sides (left+right or above+below) within RB px. The rim of a large near surface
+  //      (p3's wall next to his face) has itself on one side, so it is left alone - bending such rims smeared the wall across the face.
+  const RB = 16, CAP = .03; let nCapped = 0;
+  for (const want of [1, 0]) {
+    const v = new Float32Array(n); for (let k = 0; k < n; k++) v[k] = fgm[k] === want ? z[k] : 9;   // other layer ignored
+    const mL = dirMin(v, W, H, RB, -1, 0), mR = dirMin(v, W, H, RB, 1, 0), mU = dirMin(v, W, H, RB, 0, -1), mD = dirMin(v, W, H, RB, 0, 1);
+    for (let k = 0; k < n; k++) {
+      if (fgm[k] !== want) continue;
+      const h = mL[k] < 5 && mR[k] < 5 ? Math.max(mL[k], mR[k]) : 9, vv = mU[k] < 5 && mD[k] < 5 ? Math.max(mU[k], mD[k]) : 9, base = Math.min(h, vv), e = z[k] - base;
+      if (base < 5 && e > 0) { const zn = base + CAP * Math.tanh(e / CAP); if (want && z[k] - zn > .01) nCapped++; z[k] = zn; }
+    }
+  }
+  // 5 - clean plate: background colour + depth painted in behind the subject and over a 2-px fringe ring around it
+  const dil = rangeFilter(fgm, W, H, 2)[1], ring = new Uint8Array(n), wt = new Float32Array(n), pv = new Float32Array(n * 4);
+  for (let k = 0; k < n; k++) { ring[k] = dil[k] > 0 && !fgm[k] ? 1 : 0; wt[k] = dil[k] > 0 ? 0 : 1; pv[4 * k] = col[3 * k]; pv[4 * k + 1] = col[3 * k + 1]; pv[4 * k + 2] = col[3 * k + 2]; pv[4 * k + 3] = z[k]; }
+  const plate = pushPull(pv, wt, W, H, 4);
+  // 6 - silhouette mask (1/3 res, soft) + the two depth planes the shader tests it at
+  const MW = Math.ceil(W / 3), MH = Math.ceil(H / 3), mk = new Float32Array(MW * MH);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) mk[Math.floor(y / 3) * MW + Math.floor(x / 3)] += fgm[y * W + x] / 9;
+  const mb = blur121(mk, MW, MH, 1), mask = new Uint8Array(MW * MH); for (let k = 0; k < mb.length; k++) mask[k] = Math.round(clamp(mb[k], 0, 1) * 255);
+  // occlusion planes = the depth of the silhouette itself (subject pixels within 3 px of background), not of the whole subject:
+  // whole-subject percentiles sat in front of the outline (near floors / hands), so the projected shadow missed the body and hid a strip of background beside it
+  const zc = []; for (let y = 3; y < H - 3; y += 2) for (let x = 3; x < W - 3; x += 2) { const k = y * W + x; if (fgm[k] && (!fgm[k - 3] || !fgm[k + 3] || !fgm[k - 3 * W] || !fgm[k + 3 * W])) zc.push(z[k]); }
+  zc.sort((a, b) => a - b); const zq = p => zc.length ? zc[Math.floor(p * (zc.length - 1))] : 0, zs = [zq(.35), zq(.65)];
+  return { th, fgw, z, ring, plate, col: blur121(col, W, H, 3), mask, MW, MH, zs, capped: nCapped / Math.max(1, fgm.reduce((s, v) => s + v, 0)) };
+}
+function portrait(img, D, fx, fy) {
+  const W = 900, H = 1200, n = W * H, L = depthLayers(coverData(img, W, H, fx, fy), coverDepth(D, W, H, fx, fy), W, H), T = newT();
+  // Importance sampling. The dim, defocused background layer (the clean plate under the subject included) gets density BGD; the subject layer
+  // gets density 1 on top. So faces get ~1.5-2x the particles of uniform sampling and the background ~3-4x fewer, larger ones. Size compensates
+  // density (light per area ~ density x size^2), so every layer keeps exactly the brightness it had with uniform sampling.
+  const BGD = .25, dens = new Float32Array(n), rowC = new Float64Array(H + 1), colC = new Float32Array(n); let tot = 0;
+  for (let k = 0; k < n; k++) { dens[k] = BGD + L.fgw[k]; tot += dens[k]; }
+  for (let y = 0; y < H; y++) { const o = y * W; let s = 0; for (let x = 0; x < W; x++) { s += dens[o + x]; colC[o + x] = s; } for (let x = 0; x < W; x++) colC[o + x] /= s; rowC[y + 1] = rowC[y] + s; }
+  for (let y = 1; y <= H; y++) rowC[y] /= rowC[H];
+  const mean = tot / n, sz = r => Math.min(200, Math.round(64 * Math.sqrt(mean / r)));   // size byte for a layer of relative density r (64 = 1x)
+  let ls = 0, ln = 0;
+  for (let i = 0; i < NMAX; i++) {
+    // the R2 point warped through the density's inverse CDF: still low-discrepancy, so every prefix (preview / draft counts) stays even
+    const a = r2v(i), b = r2u(i); let lo = 0, hi = H - 1; while (lo < hi) { const md = (lo + hi) >> 1; if (rowC[md + 1] < a) lo = md + 1; else hi = md; }
+    const y = lo, o = y * W, ty = clamp((a - rowC[y]) / Math.max(1e-12, rowC[y + 1] - rowC[y]), 0, 1); let l2 = 0, h2 = W - 1;
+    while (l2 < h2) { const md = (l2 + h2) >> 1; if (colC[o + md] < b) l2 = md + 1; else h2 = md; }
+    const x = l2, c0 = x ? colC[o + x - 1] : 0, tx = clamp((b - c0) / Math.max(1e-9, colC[o + x] - c0), 0, 1), u = (x + tx) / W, v = (y + ty) / H, k = o + x, f = L.fgw[k];
+    // on the subject, a share BGD/(BGD+f) of the particles paints the clean plate behind it (hidden by occlusion until the camera reveals it); the fringe ring takes plate colour
+    const plate = f > .5 && rnd(i * .7071 + 11.3) * (BGD + f) < BGD, usePlate = plate || L.ring[k], c = usePlate ? L.plate : L.col, ci = usePlate ? 4 * k : 3 * k;
+    const z = plate ? L.plate[4 * k + 3] : L.z[k], s = (DREF - z) / DREF;   // ray-correct: slide each particle along its camera ray, so layers line up from the front
+    T.pos.set([(u * 2 - 1) * .75 * s, (1 - 2 * v) * s, z, plate ? .25 : .25 + .75 * f], 4 * i);
+    T.col[4 * i] = c[ci]; T.col[4 * i + 1] = c[ci + 1]; T.col[4 * i + 2] = c[ci + 2]; T.col[4 * i + 3] = sz(plate ? BGD : f > .5 ? f : BGD + f);
+    if (f > .5 && !plate && i % 7 === 0) { ls += .2126 * (c[ci] / 255) ** 2.2 + .7152 * (c[ci + 1] / 255) ** 2.2 + .0722 * (c[ci + 2] / 255) ** 2.2; ln++; }
+  }
+  T.gain = clamp(.2 / Math.max(.02, ls / Math.max(1, ln)), .55, 2.4); T.mask = L.mask; T.maskW = L.MW; T.maskH = L.MH; T.zs = L.zs; return T;
+}
+function videoPlane(asp, rgbd) {   // positions are computed in the shader from (u, v); colours (and, for RGB-D clips, depth) come from the live frame
+  // w = 2 + aspect: plain clip, relief from brightness. w = 10 + aspect: RGB-D clip (<id>_rgbd.mp4: colour on top, AI depth underneath).
+  const T = newT(), w = (rgbd ? 10 : 2) + asp; for (let i = 0; i < NMAX; i++) setP(T, i, r2u(i), r2v(i), 0, w, 128, 128, 128);
+  T.gain = rgbd && rgbd.gain ? rgbd.gain : 1.5; return T;   // RGB-D clips carry a per-clip brightness match (like the photo subject gain)
+}
+/* logo / titles: glyph or frame pixels become particles, the rest becomes dust.
+   Importance sampling (as in portrait): a fixed share of all particles lands on the glyphs (and on the `inner` region, e.g. the
+   photo inside the combo diamond), so strokes read as solid fine-grained lines at every preview count instead of a dotted
+   scatter. The R2 point is warped through the density's inverse CDF, so every prefix stays even. Glyph particles get smaller
+   to keep ~85% of the old light per area (size bytes stay far below the dust threshold). zj = depth jitter of the glyphs. */
+function maskTarget(drawFn, extra, span = 2.8, inner = null, zj = .18) {
+  const S = 1024, n = S * S, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d', { willReadFrequently: true }); drawFn(x, S);
+  const m = x.getImageData(0, 0, S, S).data, T = newT(), acc = VARIANT[EDIT.variant].accent, cls = new Uint8Array(n);   // 2 glyph, 1 inner, 0 empty
+  let nG = 0, nI = 0;
+  for (let k = 0; k < n; k++) {
+    if (m[4 * k + 3] > 100) { cls[k] = 2; nG++; }
+    else if (inner && inner(((k % S) + .5) / S * span - span / 2, span / 2 - (Math.floor(k / S) + .5) / S * span)) { cls[k] = 1; nI++; }
+  }
+  const shG = nG ? .58 : 0, shI = nI ? .3 : 0, wG = nG ? shG / nG : 0, wI = nI ? shI / nI : 0, wD = (1 - shG - shI) / Math.max(1, n - nG - nI);
+  const rowC = new Float64Array(S + 1), colC = new Float32Array(n);
+  for (let y = 0; y < S; y++) {
+    const o = y * S; let s = 0;
+    for (let xx = 0; xx < S; xx++) { const k = o + xx; s += cls[k] === 2 ? wG : cls[k] === 1 ? wI : wD; colC[k] = s; }
+    for (let xx = 0; xx < S; xx++) colC[o + xx] /= s || 1; rowC[y + 1] = rowC[y] + s;
+  }
+  for (let y = 1; y <= S; y++) rowC[y] /= rowC[S];
+  const szG = Math.round(clamp(90 * Math.sqrt(.85 / Math.max(1e-9, wG * n)), 30, 96)), szI = Math.round(clamp(64 * Math.sqrt(1 / Math.max(1e-9, wI * n)), 30, 96));
+  for (let i = 0; i < NMAX; i++) {
+    const a = r2v(i), b = r2u(i); let lo = 0, hi = S - 1; while (lo < hi) { const md = (lo + hi) >> 1; if (rowC[md + 1] < a) lo = md + 1; else hi = md; }
+    const y = lo, o = y * S, ty = clamp((a - rowC[y]) / Math.max(1e-12, rowC[y + 1] - rowC[y]), 0, 1); let l2 = 0, h2 = S - 1;
+    while (l2 < h2) { const md = (l2 + h2) >> 1; if (colC[o + md] < b) l2 = md + 1; else h2 = md; }
+    const xx = l2, c0 = xx ? colC[o + xx - 1] : 0, tx = clamp((b - c0) / Math.max(1e-9, colC[o + xx] - c0), 0, 1), k = o + xx;
+    const X = ((xx + tx) / S - .5) * span, Y = (.5 - (y + ty) / S) * span;
+    if (cls[k] === 2) { const q = 4 * k, isHot = m[q + 1] < 128, br = 225 + 30 * rnd(i * 9.7); SZ = szG; setP(T, i, X, Y, (rnd(i * 6.3) - .5) * zj, 1, isHot ? acc[0] * 255 : br, isHot ? acc[1] * 255 : br, isHot ? acc[2] * 255 : br); SZ = 64; }
+    else if (cls[k] === 1 && extra) { SZ = szI; const ok = extra(T, i, X, Y); SZ = 64; if (!ok) dust(T, i, 1.7, 5.5, .2); }
+    else dust(T, i, 1.7, 5.5, .2);
+  }
+  return T;
+}
+/* shrink a shape target to fit the 9:16 frame: positions and particle sizes scale together (same light per area); dust stays put */
+const LOGO_FIT = .42;   // the double diamond is ~2.4 units wide; a vertical frame shows ~1.3 at the usual camera distance
+function fitT(T, k) {
+  const P = T.pos, C = T.col;
+  for (let i = 0; i < NMAX; i++) { const o = 4 * i; if (C[o + 3] >= 120) continue; P[o] *= k; P[o + 1] *= k; P[o + 2] *= k; C[o + 3] = Math.max(8, Math.round(C[o + 3] * k)); }
+  return T;
+}
+const LOGO = (() => { const G = window.BRAND ? window.BRAND.geo : { aspect: 1.32 }, D = .92; return { D, CX: clamp(G.aspect - 1, .2, .5) * D, BW: .13 * D }; })();
+function drawLogo(x, S) {
+  const sc = S / 2.8; x.save(); x.translate(S / 2, S / 2); x.scale(sc, -sc); x.strokeStyle = '#fff'; x.lineWidth = LOGO.BW; x.lineJoin = 'miter';
+  for (const cx of [-LOGO.CX, LOGO.CX]) { x.beginPath(); x.moveTo(cx, LOGO.D); x.lineTo(cx + LOGO.D, 0); x.lineTo(cx, -LOGO.D); x.lineTo(cx - LOGO.D, 0); x.closePath(); x.stroke(); } x.restore();
+}
+function drawTitle(lines, hotWord) {
+  return (x, S) => {
+    // auto-fit: the widest line takes at most 80% of the canvas, so no glyph is ever cut at the edge (a fixed 210 px clipped the W and R)
+    const setFont = sz => { x.font = `700 ${sz}px Bahnschrift, "Arial Narrow", sans-serif`; try { x.fontStretch = 'condensed'; } catch (e) { /* older canvas */ } };
+    let size = lines.length > 1 ? 210 : 230; x.textBaseline = 'middle'; setFont(size);
+    if ('letterSpacing' in x) x.letterSpacing = '6px';
+    const widest = Math.max(...lines.map(ln => x.measureText(ln).width));
+    if (widest > S * .8) { size = Math.floor(size * S * .8 / widest); setFont(size); }
+    lines.forEach((ln, i) => {
+      const y = S / 2 + (i - (lines.length - 1) / 2) * size * 1.02, words = ln.split(' '); let px = S / 2 - x.measureText(ln).width / 2;
+      x.textAlign = 'left'; words.forEach(w => { x.fillStyle = w === hotWord ? '#ff0000' : '#ffffff'; x.fillText(w, px, y); px += x.measureText(w + ' ').width; });
+    });
+  };
+}
+let MEDIA = [];
+const VIDEOS = {};
+async function buildTarget(id) {
+  if (id === 'nebula') { const T = newT(); for (let i = 0; i < NMAX; i++) dust(T, i, .6, 6.5, .55); return T; }
+  if (id === 'logo') return fitT(maskTarget(drawLogo, null, 2.8, null, .1), LOGO_FIT);
+  if (id === 'title') return maskTarget(drawTitle(['WHERE YOUR', 'HEART IS'], 'HEART'), null, 1.35, null, .03);
+  if (id === 'js') return maskTarget(drawTitle(['JOHN', 'SUMMIT'], null), null, 1.35, null, .03);
+  if (id === 'eo') return maskTarget(drawTitle(['EXPERTS', 'ONLY'], null), null, 1.35, null, .03);
+  if (id === 'combo') {   // the Chicago shot inside the left diamond, layered by its cleaned AI depth
+    const m = MEDIA.find(x => x.id === 'p6'), N = 600, img = await loadImg(m.src), D = await loadDepth(m), L = depthLayers(coverData(img, N, N, .45, .3), coverDepth(D, N, N, .45, .3), N, N);
+    const inLeft = (X, Y) => Math.abs(X + LOGO.CX) + Math.abs(Y) < LOGO.D - LOGO.BW * .9;
+    return fitT(maskTarget(drawLogo, (T, i, X, Y) => {
+      if (!inLeft(X, Y)) return false;
+      const qx = Math.min(N - 1, Math.floor((X + LOGO.CX + LOGO.D) / (2 * LOGO.D) * N)), qy = Math.min(N - 1, Math.floor((LOGO.D - Y) / (2 * LOGO.D) * N)), k = qy * N + qx, c = L.ring[k] ? L.plate : L.col, ci = L.ring[k] ? 4 * k : 3 * k;
+      setP(T, i, X, Y, L.z[k] * .5, .25 + .75 * L.fgw[k], c[ci], c[ci + 1], c[ci + 2]); return true; }, 2.8, inLeft, .1), LOGO_FIT);
+  }
+  const m = MEDIA.find(x => x.id === id);
+  if (!m) throw new Error('unknown subject ' + id);
+  if (m.type === 'photo') { const img = await loadImg(m.src), D = await loadDepth(m); return portrait(img, D, m.fx, m.fy); }
+  const v = await getVideo(m); const T = videoPlane(v.el.videoWidth / (v.el.videoHeight / (v.rgbd ? 2 : 1)), v.rgbd); T.video = v; return T;
+}
+function getVideo(m) {   // prefers the RGB-D version (<id>_rgbd.mp4 + its .json, made by tools/make_depth.py --video), else the plain clip
+  if (VIDEOS[m.id]) return VIDEOS[m.id];
+  VIDEOS[m.id] = (async () => {
+    const base = m.src.replace(/\.[^./]+$/, ''); let rgbd = null;   // any container: the RGB-D clip is always <id>_rgbd.mp4
+    try { const r = await fetch(base + '_rgbd.json'); if (r.ok) rgbd = await r.json(); } catch (e) { /* plain clip */ }
+    const src = rgbd ? base + '_rgbd.mp4' : m.src, el = document.createElement('video');
+    el.src = src; el.muted = true; el.loop = false; el.playsInline = true; el.preload = 'auto'; el.crossOrigin = 'anonymous';
+    await new Promise((res, rej) => { el.addEventListener('loadeddata', res, { once: true }); el.addEventListener('error', () => rej(new Error('could not load ' + src)), { once: true }); });
+    return { el, m, tex: null, rgbd };
+  })();
+  const p = VIDEOS[m.id];
+  p.catch(() => { if (VIDEOS[m.id] === p) delete VIDEOS[m.id]; });   // a failed load can be retried
+  return p;
+}
+/* drop a cached clip so the next build loads it afresh (e.g. its RGB-D version has just been made); called by studio3 */
+function forgetVideo(id) {
+  const p = VIDEOS[id];
+  if (!p) return;
+  delete VIDEOS[id];
+  p.then(v => { v.el.pause(); v.el.removeAttribute('src'); v.el.load(); }).catch(() => {});
+}
+/* video timing: every video plays at its real speed (1x, as shot - never slow motion), starting a bar before its phrase so the
+   transition in is already moving; a clip shorter than its time on screen loops from its start */
+function videoTime(id, t) {
+  const R = EDIT.rows, dur = VIDEOS_DUR(id); let k = phIdx(t), s = k;
+  if (R[k][0] !== id) { const r = TR.find(r => r.b === id && t >= r.t0 - BAR && t < r.t1 + .1); if (r) s = k = phIdx(r.tb); else { const j = R.findIndex(r => r[0] === id); s = k = j < 0 ? 0 : j; } }
+  while (s > 0 && R[s - 1][0] === id) s--;
+  return Math.max(0, t - (phStart(s) - BAR)) % dur;
+}
+const VIDEOS_DUR = id => { const m = MEDIA.find(x => x.id === id); return Math.max(.5, (m && m.duration) || 8) - .05; };

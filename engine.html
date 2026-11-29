@@ -1,0 +1,497 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Where Your Heart Is — particle film</title>
+<style>
+:root{--bg:#050506;--ink:#ebe9e4;--mute:#8d8a84;--line:#24242a;--red:#ff2a3d;--mono:"Cascadia Mono",Consolas,monospace;--display:Bahnschrift,"Arial Narrow",sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 "Segoe UI",system-ui,sans-serif}
+.wrap{display:grid;grid-template-columns:auto 1fr;gap:34px;padding:28px 32px;max-width:1280px;margin:0 auto}
+#view{width:405px;height:720px;display:block;background:#000;border-radius:6px;box-shadow:0 24px 70px rgba(0,0,0,.65)}
+.k{font:600 11px var(--mono);letter-spacing:.16em;color:var(--mute);text-transform:uppercase}
+h1{font:700 52px/1 var(--display);font-stretch:75%;text-transform:uppercase;margin:6px 0 4px}
+.sub{color:var(--mute);margin-bottom:18px}
+.bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:14px 0}
+button,select{font:600 13px var(--mono);color:var(--ink);background:#141418;border:1px solid #33333a;border-radius:6px;padding:8px 12px;cursor:pointer}
+button.on{background:var(--red);border-color:var(--red)}
+#tc{font:600 16px var(--mono);min-width:86px}
+#sec{font:600 12px var(--mono);letter-spacing:.12em;text-transform:uppercase;padding:5px 9px;border-radius:4px;background:#1c1c21}
+#tl{width:100%;height:64px;display:block;cursor:pointer;border-radius:6px;background:#0d0d10}
+table{width:100%;border-collapse:collapse;font-size:13px;margin-top:16px}
+td{border-top:1px solid var(--line);padding:6px 8px;vertical-align:top}
+td:first-child{font:12px var(--mono);color:var(--mute);white-space:nowrap}
+td:nth-child(2){font:600 12px var(--mono);white-space:nowrap}
+tr.cur td{background:#141419}
+label{font:13px var(--mono);color:var(--mute)}
+#err{color:#ff8a8a;font:13px var(--mono);white-space:pre-wrap}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <canvas id="view" width="405" height="720"></canvas>
+  <div>
+    <div class="k">Particle film · engine v1 · John Summit, new ID</div>
+    <h1>Where your heart is</h1>
+    <div class="sub">One continuous camera, choreographed per 8-bar phrase at 133.92 BPM. Portraits built from particles and AI depth. This is the live preview; the final is rendered frame by frame at 1080×1920 / 60 fps with motion blur.</div>
+    <div class="bar">
+      <button id="play">▶ Play</button>
+      <span id="tc">0:00.00</span><span id="sec">—</span>
+      <select id="q"><option value="1">Preview · 131k particles</option><option value="2">High · 262k</option><option value="4">Max · 524k</option></select>
+      <label><input type="checkbox" id="grey"> animatic (grey)</label>
+    </div>
+    <canvas id="tl" width="1200" height="128"></canvas>
+    <div id="err"></div>
+    <table id="plan"></table>
+  </div>
+</div>
+<audio id="aud" src="assets/track.m4a" preload="auto"></audio>
+<script src="assets/photos.js"></script>
+<script src="assets/depth.js"></script>
+<script src="assets/brand.js"></script>
+<script>
+'use strict';
+/* ============================== music grid ============================== */
+const BPM = 133.92, BEAT = 60 / BPM, BAR = 4 * BEAT, T0 = 0.36, DUR = 178.4;
+const barT = n => T0 + n * BAR, D1 = barT(22), D2 = barT(94);
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const smooth = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+const easeIO = x => { x = clamp(x, 0, 1); return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+const easeOut = x => 1 - Math.pow(1 - clamp(x, 0, 1), 3);
+const fmt = t => { const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s.toFixed(2).padStart(5, '0')}`; };
+// world time: freezes to 8% in the gap (bullet time), slows to 35% over the build
+function worldTime(t) {
+  const g0 = barT(20), g1 = D1, b0 = barT(86), b1 = D2, L = b1 - b0;
+  let w = Math.min(t, g0);
+  if (t > g0) w += .08 * (Math.min(t, g1) - g0);
+  if (t > g1) w += Math.min(t, b0) - g1;
+  if (t > b0) { const x = Math.min(t, b1) - b0; w += x - .65 * x * x / (2 * L); }
+  if (t > b1) w += t - b1;
+  return w;
+}
+const PHRASES = [[-2, 6, 'Intro', 'Nebula drift: slow push through free-floating particles.'],
+  [6, 14, 'Tease A', 'Particles gather into the decks shot (black & white, red paint).'],
+  [14, 20, 'Tease B', 'Slow arc around the formed portrait.'],
+  [20, 22, 'Gap', 'Time stops: bullet-time swing, the portrait starts to lift apart.'],
+  [22, 30, 'Drop 1 · A', 'BURST on the downbeat, camera pulls back and swings; re-forms as the Chicago head-back shot.'],
+  [30, 38, 'Drop 1 · B', 'Vortex into the Bulls #24 shot; crane down to eye level.'],
+  [38, 46, 'Drop 1 · C', 'Particles stream into the pyro shot; low orbit.'],
+  [46, 54, 'Drop 1 · D', 'Wide pull-back; everything flows into the Experts Only logo.'],
+  [54, 62, 'Breakdown A', 'The logo floats, dreamy focus.'],
+  [62, 70, 'Breakdown B', 'The logo opens into the Paris portrait.'],
+  [70, 78, 'Breakdown C', 'Back into the logo.'],
+  [78, 86, 'Breakdown D', 'The decks shot forms again.'],
+  [86, 94, 'Build', 'Vortex tightens, camera flies in, world slows; collapse to a point on the last beat.'],
+  [94, 100, 'Drop 2', 'The biggest burst, from a single point into the logo with the Chicago shot inside.']];
+const phraseAt = t => PHRASES.find(p => t < barT(p[1])) || PHRASES[PHRASES.length - 1];
+
+/* ============================== camera: one continuous path ============================== */
+// [time, azimuth, elevation, distance, target y, roll, fov°, rel]  rel = how far the subject turns away from camera
+const CAM = [
+  [0.0, -0.9, 0.22, 10.5, 0.0, 0.0, 46, 0.0],
+  [barT(6), -0.4, 0.12, 6.0, 0.0, 0.0, 43, -0.2],
+  [barT(10), 0.0, 0.08, 4.2, 0.05, 0.0, 41, 0.15],
+  [barT(14), 0.45, 0.02, 3.2, 0.1, 0.0, 40, -0.36],
+  [barT(18), 0.9, 0.1, 2.9, 0.12, 0.02, 40, 0.3],
+  [barT(20), 1.1, 0.06, 2.85, 0.12, 0.0, 40, 0.1],
+  [barT(21.5), 2.0, 0.16, 2.4, 0.16, 0.05, 37, 0.5],
+  [D1, 2.15, 0.12, 2.3, 0.14, 0.03, 37, 0.45],
+  [D1 + BAR, 2.7, 0.24, 4.6, 0.05, -0.06, 46, 0.1],
+  [barT(26), 3.5, 0.05, 3.0, 0.1, 0.0, 41, -0.4],
+  [barT(30), 4.2, 0.32, 3.4, 0.1, 0.0, 42, 0.35],
+  [barT(34), 5.0, 0.02, 2.7, 0.14, 0.03, 40, -0.4],
+  [barT(38), 5.6, -0.14, 3.1, 0.06, -0.03, 42, 0.4],
+  [barT(42), 6.4, -0.04, 2.8, 0.1, 0.0, 40, -0.35],
+  [barT(46), 7.0, 0.1, 4.0, 0.04, 0.0, 42, 0.2],
+  [barT(50), 7.5, 0.16, 5.4, 0.0, 0.0, 44, -0.3],
+  [barT(54), 8.0, 0.1, 4.8, 0.0, 0.0, 40, 0.4],
+  [barT(58), 8.5, 0.22, 4.4, 0.0, 0.0, 38, -0.4],
+  [barT(62), 9.0, 0.12, 4.0, 0.0, 0.0, 39, 0.35],
+  [barT(66), 9.5, 0.04, 3.2, 0.1, 0.0, 40, -0.35],
+  [barT(70), 10.0, 0.14, 4.6, 0.0, 0.0, 42, 0.4],
+  [barT(74), 10.5, 0.08, 4.2, 0.0, 0.0, 41, -0.35],
+  [barT(78), 11.0, 0.05, 3.6, 0.05, 0.0, 40, 0.35],
+  [barT(82), 11.5, 0.08, 3.2, 0.1, 0.0, 40, -0.3],
+  [barT(86), 11.9, 0.04, 3.4, 0.1, 0.0, 40, 0.1],
+  [barT(92), 12.8, 0.02, 2.1, 0.1, 0.06, 50, 0.15],
+  [D2, 13.0, 0.06, 1.8, 0.1, 0.0, 55, 0.0],
+  [D2 + BAR, 13.6, 0.22, 4.8, 0.05, -0.05, 46, 0.2],
+  [DUR + 1, 14.4, 0.12, 4.0, 0.05, 0.0, 42, -0.2],
+];
+function camAt(t) {   // cubic Hermite, finite-difference tangents: continuous velocity, no stops, no jumps
+  const K = CAM, n = K.length;
+  if (t <= K[0][0]) return K[0].slice(1);
+  let i = 0; while (i < n - 2 && t >= K[i + 1][0]) i++;
+  const k0 = K[i], k1 = K[i + 1], km = K[Math.max(0, i - 1)], kp = K[Math.min(n - 1, i + 2)];
+  const h = k1[0] - k0[0], s = clamp((t - k0[0]) / h, 0, 1), s2 = s * s, s3 = s2 * s;
+  const H00 = 2 * s3 - 3 * s2 + 1, H10 = s3 - 2 * s2 + s, H01 = -2 * s3 + 3 * s2, H11 = s3 - s2;
+  const out = [];
+  for (let c = 1; c < 8; c++) {
+    const m0 = i === 0 ? (k1[c] - k0[c]) / h : (k1[c] - km[c]) / (k1[0] - km[0]);
+    const m1 = i + 1 === n - 1 ? (k1[c] - k0[c]) / h : (kp[c] - k0[c]) / (kp[0] - k0[0]);
+    out.push(H00 * k0[c] + H10 * h * m0 + H01 * k1[c] + H11 * h * m1);
+  }
+  out[2] = Math.max(1.4, out[2]);
+  return out;   // az, el, dist, ty, roll, fov, rel
+}
+
+/* ============================== scene timeline: particles ============================== */
+// targets: 0 nebula, 1 decks (P1), 2 Chicago head-back (P6), 3 Bulls #24 (P5), 4 logo, 5 pyro (P4), 6 Paris (P3), 7 logo + Chicago inside
+const TR = [
+  { t0: barT(6), t1: barT(12.5), a: 0, b: 1, kind: 'gather' },
+  { t0: D1 - .06, t1: D1 + 1.25 * BAR, a: 1, b: 2, kind: 'burst' },
+  { t0: barT(30) - BEAT, t1: barT(31), a: 2, b: 3, kind: 'vortex' },
+  { t0: barT(38) - BEAT, t1: barT(39.5), a: 3, b: 5, kind: 'stream' },
+  { t0: barT(46), t1: barT(48.5), a: 5, b: 4, kind: 'gather' },
+  { t0: barT(62), t1: barT(64), a: 4, b: 6, kind: 'gather' },
+  { t0: barT(70), t1: barT(72), a: 6, b: 4, kind: 'gather' },
+  { t0: barT(78), t1: barT(80), a: 4, b: 1, kind: 'gather' },
+  { t0: D2 - .06, t1: D2 + 1.6 * BAR, a: 1, b: 7, kind: 'burst2' },
+];
+function stateAt(t) {
+  const S = { a: 0, b: 0, mix: 0, stagger: .45, burst: 0, turb: .022, swirl: 0, lift: 0, collapse: 0, glow: 0, shut: 1, w: worldTime(t) };
+  for (const r of TR) if (t >= r.t1) S.a = S.b = r.b;
+  const r = TR.find(r => t >= r.t0 && t < r.t1);
+  if (r) {
+    const s = (t - r.t0) / (r.t1 - r.t0), bell = Math.sin(Math.PI * s);
+    S.a = r.a; S.b = r.b;
+    if (r.kind === 'gather') { S.mix = s; S.stagger = .55; S.turb += .55 * bell; S.swirl = .7 * bell; S.glow = .45 * bell; }
+    if (r.kind === 'vortex') { S.mix = s; S.stagger = .45; S.swirl = 3.4 * bell; S.turb += .3 * bell; S.glow = .7 * bell; S.shut = 1 + bell; }
+    if (r.kind === 'stream') { S.mix = s; S.stagger = .6; S.turb += .95 * bell; S.lift = .3 * bell; S.swirl = .5 * bell; S.glow = .6 * bell; S.shut = 1 + .8 * bell; }
+    if (r.kind === 'burst' || r.kind === 'burst2') {
+      const env = s < .1 ? easeOut(s / .1) : 1 - easeIO((s - .1) / .9);
+      S.burst = (r.kind === 'burst2' ? 1.8 : 1.25) * env; S.mix = clamp((s - .16) / .62, 0, 1); S.stagger = .35;
+      S.turb += 1.4 * bell; S.swirl = .9 * bell; S.glow = (r.kind === 'burst2' ? 1.6 : 1.15) * env + .3 * bell; S.shut = 1 + 1.5 * env;
+      if (r.kind === 'burst2') S.collapse = 1 - smooth(s / .06);
+    }
+  }
+  if (t >= barT(20) && t < D1) { const g = (t - barT(20)) / (D1 - barT(20)); S.turb += .16 * g * g; S.lift += .08 * g * g; }
+  if (t >= barT(86) && t < D2) { const p = (t - barT(86)) / (D2 - barT(86)); S.swirl += 2.6 * p * p * p; S.turb += .45 * p * p; S.collapse = smooth((t - (D2 - 1.2 * BEAT)) / (1.2 * BEAT)); S.glow += .9 * p * p * p; S.shut += p * p; }
+  S.mono = t < D1 ? 1 : (t >= barT(54) && t < barT(86) ? .3 : (t >= barT(86) && t < D2 ? .5 : 0));
+  S.bg = t < D1 ? .2 : .28;
+  S.aper = t >= barT(20) && t < D1 ? .006 + .02 * smooth((t - barT(20)) / (1.5 * BAR)) : (t >= barT(54) && t < barT(86) ? .014 : .006);
+  return S;
+}
+
+/* ============================== particle targets (built once, on the CPU) ============================== */
+const TW = 1024, TH = 512, NMAX = TW * TH;
+const G1 = 1.32471795724474602596, A1 = 1 / G1, A2 = 1 / (G1 * G1);   // R2 low-discrepancy sequence: any prefix is uniform
+const r2u = i => (.5 + A1 * i) % 1, r2v = i => (.5 + A2 * i) % 1;
+const rnd = n => { const s = Math.sin(n * 12.9898 + 78.233) * 43758.5453; return s - Math.floor(s); };
+function loadImg(src) { return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; }); }
+function coverData(img, W, H, fx = .5, fy = .5) {
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+  const s = Math.max(W / img.width, H / img.height), w = img.width * s, h = img.height * s;
+  x.drawImage(img, clamp(W / 2 - fx * w, W - w, 0), clamp(H / 2 - fy * h, H - h, 0), w, h);
+  return x.getImageData(0, 0, W, H).data;
+}
+function newTarget() { return { pos: new Float32Array(NMAX * 4), col: new Uint8Array(NMAX * 4), gain: 1 }; }
+let SZ = 64;
+function setP(T, i, x, y, z, w, r, g, b) { T.pos[4 * i] = x; T.pos[4 * i + 1] = y; T.pos[4 * i + 2] = z; T.pos[4 * i + 3] = w; T.col[4 * i] = r; T.col[4 * i + 1] = g; T.col[4 * i + 2] = b; T.col[4 * i + 3] = SZ; }
+function dust(T, i, rmin, rmax, bright) {
+  const a = rnd(i * 1.7) * 6.2832, c = rnd(i * 2.3) * 2 - 1, s = Math.sqrt(1 - c * c), r = rmin + (rmax - rmin) * Math.pow(rnd(i * 3.1), .7);
+  const red = rnd(i * 4.7) > .94, v = bright * (.45 + .55 * rnd(i * 5.3));
+  SZ = 150; setP(T, i, Math.cos(a) * s * r, c * r * .6, Math.sin(a) * s * r, 1, red ? v * 255 : v * 205, red ? v * 40 : v * 210, red ? v * 55 : v * 225); SZ = 64;
+}
+function buildNebula() { const T = newTarget(); for (let i = 0; i < NMAX; i++) dust(T, i, .6, 6.5, .55); return T; }
+function buildPortrait(img, dimg, { fx = .5, fy = .5, th = .55, zs = .75 }) {
+  const W = 900, H = 1200, px = coverData(img, W, H, fx, fy), dd = coverData(dimg, W, H, fx, fy), T = newTarget(); let lumSum = 0, lumN = 0;
+  for (let i = 0; i < NMAX; i++) {
+    const u = r2u(i), v = r2v(i), x = Math.min(W - 1, Math.floor(u * W)), y = Math.min(H - 1, Math.floor(v * H)), k = y * W + x, d = dd[4 * k] / 255;
+    const subj = d > th, X = (u * 2 - 1) * .75, Y = 1 - 2 * v;
+    setP(T, i, X, Y, subj ? (d - th) * zs : -.32 - (th - d) * .9, subj ? 1 : .25, px[4 * k], px[4 * k + 1], px[4 * k + 2]);
+    if (subj && i % 7 === 0) { const L = .2126 * Math.pow(px[4 * k] / 255, 2.2) + .7152 * Math.pow(px[4 * k + 1] / 255, 2.2) + .0722 * Math.pow(px[4 * k + 2] / 255, 2.2); lumSum += L; lumN++; }
+  }
+  T.gain = clamp(.2 / Math.max(.02, lumSum / Math.max(1, lumN)), .55, 2.4);
+  return T;
+}
+// Experts Only double diamond, proportions from the supplied logo; frames as a 3D volume of particles
+function logoMask(S, D, CX, BW) {
+  const c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d');
+  const sc = S / 2.8; x.translate(S / 2, S / 2); x.scale(sc, -sc);
+  x.strokeStyle = '#fff'; x.lineWidth = BW; x.lineJoin = 'miter';
+  for (const cx of [-CX, CX]) { x.beginPath(); x.moveTo(cx, D); x.lineTo(cx + D, 0); x.lineTo(cx, -D); x.lineTo(cx - D, 0); x.closePath(); x.stroke(); }
+  return { m: x.getImageData(0, 0, S, S).data, sc };
+}
+function buildLogo(withPortrait) {
+  const G = window.BRAND.geo, D = .92, CX = clamp(G.aspect - 1, .2, .5) * D, BW = .13 * D, S = 1024, { m, sc } = logoMask(S, D, CX, BW), T = newTarget();
+  const pp = withPortrait ? { px: coverData(withPortrait.img, 600, 600, .45, .3), dd: coverData(withPortrait.dimg, 600, 600, .45, .3) } : null;
+  for (let i = 0; i < NMAX; i++) {
+    const u = r2u(i), v = r2v(i), X = (u - .5) * 2.8, Y = (.5 - v) * 2.8;
+    const px = Math.min(S - 1, Math.floor(u * S)), py = Math.min(S - 1, Math.floor(v * S));
+    if (m[4 * (py * S + px) + 3] > 100) {
+      const red = rnd(i * 7.1) > .9, b = 220 + 35 * rnd(i * 9.7);
+      SZ = 92; setP(T, i, X, Y, (rnd(i * 6.3) - .5) * .2, 1, red ? 255 : b, red ? 50 : b, red ? 70 : b); SZ = 64;
+    } else if (pp && Math.abs(X + CX) + Math.abs(Y) < D - BW * .9) {
+      const lu = (X + CX + D) / (2 * D), lv = (D - Y) / (2 * D), qx = Math.min(599, Math.floor(lu * 600)), qy = Math.min(599, Math.floor(lv * 600)), k = qy * 600 + qx, d = pp.dd[4 * k] / 255;
+      setP(T, i, X, Y, d > .5 ? (d - .5) * .5 : -.15, d > .5 ? 1 : .25, pp.px[4 * k], pp.px[4 * k + 1], pp.px[4 * k + 2]);
+    } else dust(T, i, 1.7, 5.5, .2);
+  }
+  return T;
+}
+
+/* ============================== WebGL2 engine ============================== */
+const VS_TRI = `#version 300 es
+out vec2 vUv; void main(){ vec2 p=vec2((gl_VertexID<<1)&2, gl_VertexID&2); vUv=p; gl_Position=vec4(p*2.0-1.0,0.0,1.0); }`;
+const VS_PART = `#version 300 es
+precision highp float; precision highp int; precision highp sampler2D;
+uniform sampler2D uPA; uniform sampler2D uCA; uniform sampler2D uPB; uniform sampler2D uCB;
+uniform mat4 uV; uniform mat4 uP;
+uniform float uMix,uStagger,uBurst,uTurb,uSwirl,uLift,uCollapse,uW,uYaw,uSize,uPx,uFocus,uAper,uMono,uBg,uGain,uGrey,uGlow,uGA,uGB;
+uniform vec3 uC;
+out vec3 vCol;
+float hh(float n){ return fract(sin(n)*43758.5453123); }
+vec3 field(vec3 p, float t){
+  return vec3(sin(p.y*1.7+t*0.9)+cos(p.z*2.3-t*0.7), sin(p.z*1.9+t*0.8)+cos(p.x*2.1+t*0.6), sin(p.x*1.6-t*0.75)+cos(p.y*2.4+t*0.85))*0.5
+       + vec3(sin(p.y*4.1+t*1.7)+cos(p.z*3.3+t), sin(p.z*3.7+t*1.5)+cos(p.x*3.9-t), sin(p.x*4.3+t*1.9)+cos(p.y*3.1+t))*0.18;
+}
+vec3 rotY(vec3 p, float a){ float c=cos(a), s=sin(a); return vec3(c*p.x+s*p.z, p.y, -s*p.x+c*p.z); }
+void main(){
+  int i=gl_VertexID; ivec2 tc=ivec2(i & 1023, i >> 10);
+  vec4 A=texelFetch(uPA,tc,0), B=texelFetch(uPB,tc,0);
+  vec4 CA=texelFetch(uCA,tc,0), CB=texelFetch(uCB,tc,0); vec3 ca=CA.rgb, cb=CB.rgb;
+  float fi=float(i);
+  float r1=hh(fi*0.1031+1.7), r2=hh(fi*0.1173+3.1), r3=hh(fi*0.1379+5.3), r4=hh(fi*0.1559+7.9);
+  float m=clamp((uMix-r1*uStagger)/max(1.0-uStagger,0.001),0.0,1.0); m=m*m*(3.0-2.0*m);
+  vec3 p=mix(A.xyz,B.xyz,m); vec3 col=mix(ca,cb,m); float flag=mix(A.w,B.w,m);
+  vec3 rd=normalize(p-uC+(vec3(r2,r3,r4)-0.5)*0.9+vec3(0.0,0.0,0.001));
+  p+=rd*uBurst*(0.35+1.65*r4*r4);
+  p+=field(p*1.25+vec3(r1,r2,r3)*0.6,uW*0.55)*uTurb*(0.55+0.9*r2);
+  float sw=uSwirl*(0.45+r3)/(1.0+0.35*dot(p.xz-uC.xz,p.xz-uC.xz));
+  p=rotY(p-uC,sw)+uC;
+  p.y+=uLift*(0.25+1.4*r1); p.xz+=(vec2(r2,r3)-0.5)*uLift*0.9;
+  p=mix(p,uC+(vec3(r2,r3,r4)-0.5)*0.03,uCollapse*(0.82+0.18*r2));
+  p=rotY(p,uYaw);
+  vec4 vp=uV*vec4(p,1.0); gl_Position=uP*vp;
+  float depth=max(-vp.z,0.05);
+  float smul=mix(CA.a,CB.a,m)*4.0, glow=uGlow*(0.6+0.8*r4);
+  float base=uSize*uPx/depth*(0.8+0.4*r3)*smul*(1.0+0.7*glow);
+  float size=base+uAper*uPx*abs(depth-uFocus)/depth;
+  float s1=max(size,1.0);
+  gl_PointSize=clamp(size,1.0,110.0); s1=clamp(s1,1.0,110.0);
+  float energy=base*base/(s1*s1);
+  vec3 lin=pow(col/255.0*255.0,vec3(2.2));
+  float l=dot(lin,vec3(0.2126,0.7152,0.0722));
+  float red=clamp((col.r-max(col.g,col.b))*2.2,0.0,1.0);
+  lin=mix(lin,mix(vec3(l),lin,red),uMono);
+  lin=mix(lin,vec3(0.5),uGrey);
+  lin*=mix(uGA,uGB,m);
+  lin=mix(lin,vec3(1.0,0.9,0.84)*max(l,0.25),clamp(glow*0.45,0.0,0.7));
+  if(r1>0.95) lin=mix(lin,vec3(1.0,0.06,0.13)*1.4,clamp(glow*0.9,0.0,1.0));
+  vCol=lin*(flag>0.5?1.0:uBg)*energy*uGain*(1.0+2.2*glow);
+}`;
+const FS_PART = `#version 300 es
+precision highp float; in vec3 vCol; out vec4 o;
+void main(){ vec2 q=gl_PointCoord*2.0-1.0; float r=dot(q,q); if(r>1.0) discard; o=vec4(vCol*exp(-r*3.2),1.0); }`;
+const VS_STAR = `#version 300 es
+precision highp float; uniform mat4 uV; uniform mat4 uP; uniform float uPx,uFocus,uAper,uI,uSize; out vec3 vCol;
+float hh(float n){ return fract(sin(n)*43758.5453123); }
+void main(){
+  float fi=float(gl_VertexID);
+  vec3 d=normalize(vec3(hh(fi*0.71+1.0)-0.5,(hh(fi*0.37+2.0)-0.5)*0.7,hh(fi*0.53+3.0)-0.5)+0.001);
+  vec3 p=d*(1.5+12.0*pow(hh(fi*0.19+4.0),0.9));
+  vec4 vp=uV*vec4(p,1.0); gl_Position=uP*vp;
+  float depth=max(-vp.z,0.05), base=uSize*uPx/depth*(0.5+hh(fi*0.29+5.0)), size=base+uAper*uPx*abs(depth-uFocus)/depth, s1=max(size,1.0);
+  gl_PointSize=clamp(size,1.0,90.0); s1=clamp(s1,1.0,90.0);
+  vCol=mix(vec3(0.75,0.8,0.95),vec3(1.0,0.2,0.28),step(0.93,hh(fi*0.83+6.0)))*uI*base*base/(s1*s1);
+}`;
+const FS_DOWN = `#version 300 es
+precision highp float; uniform sampler2D uT; uniform vec2 uTx; uniform float uThr; in vec2 vUv; out vec4 o;
+void main(){
+  vec3 c=texture(uT,vUv).rgb*4.0+texture(uT,vUv+uTx*vec2(-1,-1)).rgb+texture(uT,vUv+uTx*vec2(1,-1)).rgb+texture(uT,vUv+uTx*vec2(-1,1)).rgb+texture(uT,vUv+uTx*vec2(1,1)).rgb;
+  c/=8.0;
+  if(uThr>0.0){ float b=max(c.r,max(c.g,c.b)); c*=max(b-uThr,0.0)/max(b,0.0001); }
+  o=vec4(c,1.0);
+}`;
+const FS_UP = `#version 300 es
+precision highp float; uniform sampler2D uT; uniform vec2 uTx; in vec2 vUv; out vec4 o;
+void main(){ vec2 t=uTx; vec3 c=texture(uT,vUv+vec2(-2.0*t.x,0.0)).rgb+texture(uT,vUv+vec2(2.0*t.x,0.0)).rgb+texture(uT,vUv+vec2(0.0,-2.0*t.y)).rgb+texture(uT,vUv+vec2(0.0,2.0*t.y)).rgb;
+  c+=(texture(uT,vUv+vec2(-t.x,t.y)).rgb+texture(uT,vUv+vec2(t.x,t.y)).rgb+texture(uT,vUv+vec2(-t.x,-t.y)).rgb+texture(uT,vUv+vec2(t.x,-t.y)).rgb)*2.0;
+  o=vec4(c/12.0,1.0); }`;
+const FS_COMP = `#version 300 es
+precision highp float; uniform sampler2D uH; uniform sampler2D uB; uniform float uBI,uEx,uGrain,uT,uFade; in vec2 vUv; out vec4 o;
+vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0); }
+float h(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233))+uT)*43758.5453); }
+void main(){
+  vec2 d=vUv-0.5;
+  vec3 c=texture(uH,vUv).rgb+texture(uB,vUv).rgb*uBI;
+  c+=vec3(0.006,0.006,0.008)*smoothstep(0.9,0.0,length(d*vec2(1.0,0.7)));
+  c=aces(c*uEx); c=pow(c,vec3(1.0/2.2));
+  c*=mix(0.74,1.0,smoothstep(0.9,0.25,length(d*vec2(0.95,0.7))));
+  c+=(h(gl_FragCoord.xy)-0.5)*uGrain;
+  o=vec4(c*uFade,1.0);
+}`;
+function Engine(canvas) {
+  const gl = canvas.getContext('webgl2', { antialias: false, preserveDrawingBuffer: true, alpha: false });
+  if (!gl) throw new Error('This browser has no WebGL2.');
+  if (!gl.getExtension('EXT_color_buffer_float')) throw new Error('Float render targets are not supported here.');
+  gl.bindVertexArray(gl.createVertexArray());
+  const prog = (vs, fs) => {
+    const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
+    const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    const u = {}; return { p, u: n => (n in u ? u[n] : (u[n] = gl.getUniformLocation(p, n))) };
+  };
+  const P = { part: prog(VS_PART, FS_PART), star: prog(VS_STAR, FS_PART), down: prog(VS_TRI, FS_DOWN), up: prog(VS_TRI, FS_UP), comp: prog(VS_TRI, FS_COMP) };
+  const mkTex = (w, h, ifmt, fmt, type, data, filt) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, ifmt, w, h, 0, fmt, type, data);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filt); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filt);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return t; };
+  const rt = (w, h) => { const t = mkTex(w, h, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, null, gl.LINEAR), f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null); return { t, f, w, h }; };
+  const targets = [];
+  let W = 0, H = 0, hdr = null, chain = [];
+  function setSize(w, h) {
+    if (w === W && h === H) return; W = w; H = h; canvas.width = w; canvas.height = h;
+    hdr = rt(w, h); chain = []; let cw = w, ch = h;
+    for (let k = 0; k < 6; k++) { cw = Math.max(1, cw >> 1); ch = Math.max(1, ch >> 1); chain.push(rt(cw, ch)); }
+  }
+  const use = (pr) => { gl.useProgram(pr.p); return pr; };
+  const bindT = (pr, name, tex, unit) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(pr.u(name), unit); };
+  return {
+    gl, setSize, get size() { return [W, H]; },
+    addTarget(T) { targets.push({ g: T.gain, p: mkTex(TW, TH, gl.RGBA32F, gl.RGBA, gl.FLOAT, T.pos, gl.NEAREST), c: mkTex(TW, TH, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, T.col, gl.NEAREST) }); },
+    // one subframe of particles (additive, into the HDR buffer)
+    drawParticles(S, cam, count, gain, grey) {
+      const [az, el, dist, ty, roll, fov, rel] = cam;
+      const tgt = [0, ty, 0], ce = Math.cos(el), eye = [tgt[0] + dist * Math.sin(az) * ce, tgt[1] + dist * Math.sin(el), tgt[2] + dist * Math.cos(az) * ce];
+      const V = lookAt(eye, tgt, [Math.sin(roll) * Math.cos(az), Math.cos(roll), -Math.sin(roll) * Math.sin(az)]), Pm = persp(fov * Math.PI / 180, W / H, .03, 80);
+      const pxs = H / (2 * Math.tan(fov * Math.PI / 360));
+      gl.bindFramebuffer(gl.FRAMEBUFFER, hdr.f); gl.viewport(0, 0, W, H);
+      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+      let pr = use(P.star);
+      gl.uniformMatrix4fv(pr.u('uV'), false, V); gl.uniformMatrix4fv(pr.u('uP'), false, Pm);
+      gl.uniform1f(pr.u('uPx'), pxs); gl.uniform1f(pr.u('uFocus'), dist - .2); gl.uniform1f(pr.u('uAper'), S.aper); gl.uniform1f(pr.u('uI'), .85 * gain); gl.uniform1f(pr.u('uSize'), .006);
+      gl.drawArrays(gl.POINTS, 0, 16000);
+      pr = use(P.part); const A = targets[S.a], B = targets[S.b];
+      bindT(pr, 'uPA', A.p, 0); bindT(pr, 'uCA', A.c, 1); bindT(pr, 'uPB', B.p, 2); bindT(pr, 'uCB', B.c, 3);
+      gl.uniformMatrix4fv(pr.u('uV'), false, V); gl.uniformMatrix4fv(pr.u('uP'), false, Pm);
+      for (const [k, v] of [['uMix', S.mix], ['uStagger', S.stagger], ['uBurst', S.burst], ['uTurb', S.turb], ['uSwirl', S.swirl], ['uLift', S.lift], ['uCollapse', S.collapse], ['uW', S.w],
+        ['uYaw', az - rel], ['uSize', 1.6 * Math.sqrt(3 / count)], ['uPx', pxs], ['uFocus', dist - .2], ['uAper', S.aper], ['uMono', S.mono], ['uBg', S.bg], ['uGain', 1.5 * gain], ['uGrey', grey ? 1 : 0], ['uGlow', S.glow]])
+        gl.uniform1f(pr.u(k), v);
+      gl.uniform3f(pr.u('uC'), 0, .1, .12); gl.uniform1f(pr.u('uGA'), A.g); gl.uniform1f(pr.u('uGB'), B.g);
+      gl.drawArrays(gl.POINTS, 0, count);
+      gl.disable(gl.BLEND);
+    },
+    clear() { gl.bindFramebuffer(gl.FRAMEBUFFER, hdr.f); gl.viewport(0, 0, W, H); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); },
+    finish(t, fade = 1) {
+      // bloom: dual-filter down/up chain
+      let src = hdr, pr = use(P.down);
+      chain.forEach((dst, k) => {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, dst.f); gl.viewport(0, 0, dst.w, dst.h);
+        bindT(pr, 'uT', src.t, 0); gl.uniform2f(pr.u('uTx'), .5 / src.w, .5 / src.h); gl.uniform1f(pr.u('uThr'), k === 0 ? .95 : 0);
+        gl.drawArrays(gl.TRIANGLES, 0, 3); src = dst;
+      });
+      pr = use(P.up); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+      for (let k = chain.length - 1; k > 0; k--) {
+        const s = chain[k], d = chain[k - 1];
+        gl.bindFramebuffer(gl.FRAMEBUFFER, d.f); gl.viewport(0, 0, d.w, d.h);
+        bindT(pr, 'uT', s.t, 0); gl.uniform2f(pr.u('uTx'), .5 / s.w, .5 / s.h); gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
+      gl.disable(gl.BLEND);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H);
+      pr = use(P.comp); bindT(pr, 'uH', hdr.t, 0); bindT(pr, 'uB', chain[0].t, 1);
+      gl.uniform1f(pr.u('uBI'), .3); gl.uniform1f(pr.u('uEx'), 1.12); gl.uniform1f(pr.u('uGrain'), .012); gl.uniform1f(pr.u('uT'), Math.floor(t * 60) * .731); gl.uniform1f(pr.u('uFade'), fade);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    },
+  };
+}
+function persp(f, a, n, fa) { const t = 1 / Math.tan(f / 2), nf = 1 / (n - fa); return new Float32Array([t / a, 0, 0, 0, 0, t, 0, 0, 0, 0, (fa + n) * nf, -1, 0, 0, 2 * fa * n * nf, 0]); }
+function lookAt(e, c, u) {
+  let zx = e[0] - c[0], zy = e[1] - c[1], zz = e[2] - c[2]; let l = Math.hypot(zx, zy, zz); zx /= l; zy /= l; zz /= l;
+  let xx = u[1] * zz - u[2] * zy, xy = u[2] * zx - u[0] * zz, xz = u[0] * zy - u[1] * zx; l = Math.hypot(xx, xy, xz); xx /= l; xy /= l; xz /= l;
+  const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
+  return new Float32Array([xx, yx, zx, 0, xy, yy, zy, 0, xz, yz, zz, 0, -(xx * e[0] + xy * e[1] + xz * e[2]), -(yx * e[0] + yy * e[1] + yz * e[2]), -(zx * e[0] + zy * e[1] + zz * e[2]), 1]);
+}
+
+/* ============================== frame: motion blur by sub-frame accumulation ============================== */
+function drawFrame(E, t, { sub = 1, count = NMAX / 4, shutter = 1 / 120, grey = false } = {}) {
+  E.clear();
+  for (let k = 0; k < sub; k++) {
+    const tt = t - shutter * stateAt(t).shut * (sub > 1 ? k / (sub - 1) : 0);
+    E.drawParticles(stateAt(tt), camAt(tt), count, 1 / sub, grey);
+  }
+  const fade = smooth(t / 1.2) * (1 - smooth((t - (DUR - 1.5)) / 1.5));
+  E.finish(t, fade);
+}
+
+/* ============================== app ============================== */
+const view = document.getElementById('view'), aud = document.getElementById('aud');
+let E, ready = false, playing = false, curT = 28.0, quality = 1;
+function drawTimeline() {
+  const c = document.getElementById('tl'), x = c.getContext('2d'), W = c.width, H = c.height, X = t => t / DUR * W;
+  x.clearRect(0, 0, W, H);
+  PHRASES.forEach(([a, b, name], i) => {
+    const t0 = Math.max(0, barT(a)), t1 = Math.min(DUR, barT(b));
+    x.fillStyle = /Drop/.test(name) ? '#5a1820' : (/Gap/.test(name) ? '#e8e6e1' : (/Build/.test(name) ? '#4a2a12' : (i % 2 ? '#18181d' : '#1f1f25')));
+    x.fillRect(X(t0) + 1, 20, X(t1) - X(t0) - 2, 70);
+    if (X(t1) - X(t0) > 60) { x.fillStyle = /Gap/.test(name) ? '#000' : '#cfccc5'; x.font = '600 18px Consolas'; x.fillText(name, X(t0) + 8, 50); }
+  });
+  for (let n = 0; n < 100; n++) { const t = barT(n); if (t > DUR) break; x.fillStyle = (n - 22) % 8 === 0 ? '#8d8a84' : '#3a3a42'; x.fillRect(X(t), (n - 22) % 8 === 0 ? 16 : 84, 2, (n - 22) % 8 === 0 ? 78 : 10); }
+  x.fillStyle = '#ff2a3d'; x.fillRect(X(curT) - 2, 6, 4, 112);
+  x.fillStyle = '#8d8a84'; x.font = '600 16px Consolas'; for (let s = 0; s <= 180; s += 15) x.fillText(`${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`, X(s) + 3, 118);
+}
+function updateUI() {
+  document.getElementById('tc').textContent = fmt(curT);
+  const p = phraseAt(curT); document.getElementById('sec').textContent = p[2];
+  document.querySelectorAll('#plan tr').forEach((tr, i) => tr.classList.toggle('cur', PHRASES[i] === p));
+  drawTimeline();
+}
+function frame() {
+  if (playing) curT = aud.currentTime;
+  if (ready) drawFrame(E, curT, { count: NMAX / 4 * quality, grey: document.getElementById('grey').checked });
+  updateUI();
+  if (playing) requestAnimationFrame(frame);
+}
+document.getElementById('play').onclick = () => {
+  playing = !playing;
+  if (playing) { aud.currentTime = curT; aud.play().catch(() => { playing = false; }); requestAnimationFrame(frame); } else aud.pause();
+  document.getElementById('play').textContent = playing ? '❚❚ Pause' : '▶ Play'; document.getElementById('play').classList.toggle('on', playing);
+};
+aud.addEventListener('ended', () => { playing = false; document.getElementById('play').textContent = '▶ Play'; document.getElementById('play').classList.remove('on'); });
+document.getElementById('tl').onclick = e => { const r = e.target.getBoundingClientRect(); curT = clamp((e.clientX - r.left) / r.width * DUR, 0, DUR); if (playing) aud.currentTime = curT; else requestAnimationFrame(frame); };
+document.getElementById('q').onchange = e => { quality = +e.target.value; if (!playing) requestAnimationFrame(frame); };
+document.getElementById('grey').onchange = () => { if (!playing) requestAnimationFrame(frame); };
+document.addEventListener('keydown', e => { if (e.code === 'Space') { e.preventDefault(); document.getElementById('play').click(); } });
+document.getElementById('plan').innerHTML = PHRASES.map(([a, b, n, d]) => `<tr><td>${fmt(Math.max(0, barT(a)))}</td><td>${n}</td><td>${d}</td></tr>`).join('');
+
+// offline render API: frame-exact, used to produce the final video
+window.renderRange = async function (t0, t1, { fps = 60, sub = 6, w = 1080, h = 1920, from = 0 } = {}) {
+  const total = Math.round((t1 - t0) * fps), was = E.size;
+  window.__render = { done: from, total, status: 'running', started: performance.now() };
+  playing = false; aud.pause(); E.setSize(w, h);
+  try {
+    for (let f = from; f < total; f++) {
+      if (window.__render.stop) { window.__render.status = 'stopped'; break; }
+      drawFrame(E, t0 + f / fps, { sub, count: NMAX, shutter: .5 / fps });
+      const blob = await new Promise(r => view.toBlob(r, 'image/jpeg', .95));
+      const res = await fetch(`/frames/${String(f).padStart(5, '0')}.jpg`, { method: 'PUT', body: blob });
+      if (res.status !== 201) throw new Error('upload failed ' + res.status);
+      window.__render.done = f + 1;
+    }
+    if (window.__render.status === 'running') window.__render.status = 'done';
+  } catch (e) { window.__render.status = 'error: ' + e.message; }
+  window.__render.secs = Math.round((performance.now() - window.__render.started) / 1000);
+  E.setSize(was[0], was[1]); requestAnimationFrame(frame);
+  return window.__render;
+};
+window.stillAt = (t, opts = {}) => { drawFrame(E, t, { count: NMAX, sub: 4, shutter: 1 / 120, ...opts }); };
+
+(async function main() {
+  try {
+    E = Engine(view); E.setSize(405, 720);
+    const P = {}, DP = {};
+    for (const k of ['p1', 'p3', 'p4', 'p5', 'p6']) { P[k] = await loadImg(window.PHOTOS[k]); DP[k] = await loadImg(window.DEPTH[k]); }
+    E.addTarget(buildNebula());
+    E.addTarget(buildPortrait(P.p1, DP.p1, { fx: .5, fy: .55, th: .55, zs: .75 }));
+    E.addTarget(buildPortrait(P.p6, DP.p6, { fx: .45, fy: .4, th: .5, zs: .8 }));
+    E.addTarget(buildPortrait(P.p5, DP.p5, { fx: .55, fy: .38, th: .5, zs: .75 }));
+    E.addTarget(buildLogo(null));
+    E.addTarget(buildPortrait(P.p4, DP.p4, { fx: .45, fy: .42, th: .55, zs: .8 }));
+    E.addTarget(buildPortrait(P.p3, DP.p3, { fx: .45, fy: .45, th: .55, zs: .7 }));
+    E.addTarget(buildLogo({ img: P.p6, dimg: DP.p6 }));
+    ready = true; window.__ready = true; requestAnimationFrame(frame);
+  } catch (e) { document.getElementById('err').textContent = 'Engine error: ' + (e.stack || e); console.error(e); }
+})();
+</script>
+</body>
+</html>
