@@ -26,6 +26,8 @@ import {
   TARGET_WIDTH,
   Z_FAR,
   ZERO_VEC4,
+  BREATHE_AMPLITUDE,
+  TWINKLE_GAIN,
 } from '../constants.ts';
 
 const orNum = (x: number, d: number) => (Number.isFinite(x) ? x : d);
@@ -514,6 +516,8 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         ['uPush', Math.max(0, orNum(val('push'), 1))],
         ['uPushSwirl', Math.max(0, orNum(val('pushSwirl'), 0.6))],
         ['uPushFade', clamp(orNum(val('pushFade'), 0.5), 0, 1)],
+        ['uBreathe', (Math.max(0, orNum(val('breathe'), 50)) / 100) * BREATHE_AMPLITUDE],
+        ['uTwinkle', (clamp(orNum(val('twinkle'), 25), 0, 100) / 100) * TWINKLE_GAIN],
         ['uFeather', sc.feather ?? 0.24],
       ]);
       gl.uniform2f(pr.u('uEdge'), edge(targetA), edge(targetB));

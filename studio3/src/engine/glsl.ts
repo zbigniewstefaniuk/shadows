@@ -64,6 +64,7 @@ uniform int uMode; uniform float uLocal,uIgn,uFo,uSeed,uLo,uHand,uCrest,uWave,uC
 uniform vec2 uJit;
 uniform float uTurbA,uSwirlA,uLiftA,uGlowA,uDustK;
 uniform float uPush,uPushSwirl,uPushFade;
+uniform float uBreathe,uTwinkle;
 uniform float uFeather; uniform vec2 uEdge;
 uniform float uMaskOcc;
 uniform vec2 uHasMask;
@@ -215,6 +216,7 @@ void main(){
   bool settled=fl<0.3||distance(qa,qb)<0.05;
   float ring=0.0,torn=0.0;
   if(r2<0.07&&uRing>0.002){ float a=r1*6.2832,rr=uRingR*(0.9+0.2*r3); vec3 rp=uC+vec3(cos(a)*rr,(r4-0.5)*0.02*rr+sin(a)*rr*0.55,sin(a)*rr*0.83); p=mix(p,rp,clamp(uRing*1.5,0.0,1.0)); ring=uRing; }
+  if(uBreathe>0.0&&dustW<0.5) p+=curl(rest*1.4+vec3(0.0,0.0,uW*0.11),1)*uBreathe*(1.0-0.55*photoW)*(0.75+0.5*r5);
 
   vec3 pw; float L=uLife*(1.0+uLifeVar*(2.0*r6-1.0)), ph=r5*L, k=floor((uT-ph)/L), tb=ph+k*L, grip=uGrip*(1.0+uGripVar*(2.0*r7-1.0));
   if(uCalm<0.5&&airspeedAt(tb,rest)>grip){
@@ -233,6 +235,7 @@ void main(){
   float red=clamp((col.r-max(col.g,col.b))*2.2,0.0,1.0);
   lin=mix(lin,mix(vec3(l),lin,red),uMono)*uTint*mix(uGA,uGB,gsel);
   lin=mix(lin,vec3(1.0,0.92,0.86)*max(l,0.25),clamp(glow*0.3,0.0,0.5));
+  if(uTwinkle>0.0) lin*=1.0+uTwinkle*(1.0-dustW)*step(0.75,r9)*pow(0.5+0.5*sin(uW*(0.8+1.6*r9)+r8*6.2832),12.0);
   if(r1>0.95) lin=mix(lin,uAcc*1.4,clamp(glow*0.9,0.0,1.0));
   lin*=1.0+pushed*(0.5+1.5*r6*r6);
 

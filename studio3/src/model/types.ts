@@ -72,6 +72,8 @@ export interface Scene {
   pushFade: number;
   float: number;
   floatSpeed: number;
+  breathe: number;
+  twinkle: number;
   opacity: number;
   solid: number;
   faceCam: boolean;

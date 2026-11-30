@@ -23,6 +23,10 @@ export const CAMERA_FLOAT: CameraFloatTuning = {
 
 export const GOLDEN_ANGLE_RADIANS = 2.399963;
 
+export const BREATHE_AMPLITUDE = 0.014;
+
+export const TWINKLE_GAIN = 2.5;
+
 export const DEPTH_REFERENCE_DISTANCE = 3.2;
 
 export const LOGO_ASPECT = 1.3223;

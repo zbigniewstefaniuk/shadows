@@ -441,6 +441,33 @@ export const SCENE_GROUPS: ParamGroup[] = [
       ),
     ],
   },
+  {
+    title: 'Living particles',
+    params: [
+      numberParam(
+        'breathe',
+        'Breathe',
+        0,
+        200,
+        1,
+        '%',
+        50,
+        true,
+        'The image is never frozen: every particle drifts slowly with its neighbours, so surfaces swell and sway like they breathe. Faces move about half as much as the background.',
+      ),
+      numberParam(
+        'twinkle',
+        'Twinkle',
+        0,
+        100,
+        1,
+        '%',
+        25,
+        true,
+        'A quarter of the particles now and then catch the light. Keep it low for Instagram: flicker compresses badly.',
+      ),
+    ],
+  },
 ];
 export const LOOK_GROUPS: ParamGroup[] = [
   {
