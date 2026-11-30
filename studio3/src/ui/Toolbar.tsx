@@ -5,6 +5,7 @@ import { Icon, I } from './controls/icons.tsx';
 import { VARIANTS, sanitize } from '../model/project.ts';
 import { RenderSheet } from './RenderSheet.tsx';
 import { FormatPicker } from './FormatPicker.tsx';
+import { MenuButton } from './controls/MenuButton.tsx';
 import type { Project } from '../model/types.ts';
 import { errMsg } from '../util.ts';
 
@@ -47,7 +48,7 @@ export default function Toolbar() {
     document.body.appendChild(a);
     a.click();
     a.remove();
-    setStatus(`Saved ${project.variant}-project.json to your downloads.`);
+    setStatus(`Exported ${project.variant}-project.json to your downloads.`);
   };
   return (
     <div className="toolbar">
@@ -84,12 +85,24 @@ export default function Toolbar() {
           <Icon d={I.redo} />
         </button>
         <span className="tb-div" />
-        <button className="tb" title="Open a project file" onClick={() => fileInput.current?.click()}>
-          Open…
-        </button>
-        <button className="tb" title="Save the project as a file" onClick={save}>
-          Save
-        </button>
+        <span className="saved" title="Every change is saved in this browser as you work">
+          Saved
+        </span>
+        <MenuButton
+          className="tb icon"
+          label={
+            <svg viewBox="0 0 16 16" aria-hidden>
+              <circle cx="3.5" cy="8" r="1" />
+              <circle cx="8" cy="8" r="1" />
+              <circle cx="12.5" cy="8" r="1" />
+            </svg>
+          }
+          items={[
+            { label: 'Open project file…', onClick: () => fileInput.current?.click() },
+            { label: 'Export project file…', description: 'a copy to share or keep', onClick: save },
+            { label: 'Keyboard shortcuts', description: '?', onClick: () => setView({ help: true }) },
+          ]}
+        />
         <input
           ref={fileInput}
           type="file"

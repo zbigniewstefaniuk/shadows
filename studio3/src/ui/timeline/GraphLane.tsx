@@ -14,6 +14,7 @@ import { LANE, NO_KEYS, type Box, type ClientPoint, type NumFn, type OpenKeyMenu
 import { followPointer, lanePoint } from './pointer.ts';
 import { SelectionBox } from './SelectionBox.tsx';
 import { LaneHead } from './LaneHead.tsx';
+import { TrackNav } from './OverviewLane.tsx';
 
 /* the curve is plotted between GRAPH_TOP and GRAPH_BOT px from the lane's edges */
 const GRAPH_TOP = 22,
@@ -48,6 +49,7 @@ export function GraphLane({
   width,
   selectedKeyIds,
   openKeyMenu,
+  onCollapse,
 }: {
   keys: Key[] | undefined;
   emitters: Emitter[];
@@ -57,6 +59,8 @@ export function GraphLane({
   width: number;
   selectedKeyIds: string[];
   openKeyMenu: OpenKeyMenu;
+  /** fold the lane back to one line */
+  onCollapse: () => void;
 }) {
   const spec = paramSpec(path),
     keys = keysIn || NO_KEYS;
@@ -171,7 +175,7 @@ export function GraphLane({
   if (!spec || !spec.anim)
     return (
       <div className="lane" style={{ height: 30 }}>
-        <LaneHead title="Graph" tone="graph" meta="this setting can’t be animated" />
+        <LaneHead title="Graph" tone="graph" meta="this setting can’t be animated" open onToggle={onCollapse} />
       </div>
     );
   return (
@@ -189,8 +193,14 @@ export function GraphLane({
         title={paramLabel({ emitters }, path)}
         tone="graph"
         meta={`${formatValue(lo, spec)} – ${formatValue(hi, spec)}`}
-        hint="Graph · double-click to add a key, drag to move, Shift locks the axis, Alt skips snapping"
-      />
+        hint="Graph · double-click to add a key, drag to move, Shift locks the axis, Alt skips snapping · click the name to fold the lane"
+        open
+        onToggle={onCollapse}
+      >
+        <div className="lh-tools" onClick={e => e.stopPropagation()}>
+          <TrackNav path={path} keys={keys ?? null} />
+        </div>
+      </LaneHead>
       <canvas className="curve" ref={canvasRef} />
       {keys.map((k, i) => {
         const on = selectedKeyIds.includes(k.id);

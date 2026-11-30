@@ -95,6 +95,16 @@ export const keyframesSlice: StudioSlice<KeyframesSlice> = (set, get) => {
         for (const path in p.anim) p.anim[path].sort(byT);
       }, tag);
     },
+    stretchKeys(base, anchor, factor, tag) {
+      const f = Math.max(0.02, factor);
+      get().edit(p => {
+        for (const b of base) {
+          const found = findKey(p, b.id);
+          if (found) found.k.t = anchor + (b.t - anchor) * f;
+        }
+        for (const path in p.anim) p.anim[path].sort(byT);
+      }, tag);
+    },
     setKeyFields(id, patch, tag) {
       get().edit(p => {
         const found = findKey(p, id);

@@ -1,6 +1,6 @@
 /* Selection tab for an emitter: name, on/off, what it is doing over its range, timing, and its parameter groups.
    Groups that don't matter for this emitter start collapsed and show a one-line summary instead. */
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useStudio, useProject } from '../../store.ts';
 import { Section } from '../controls/Section.tsx';
 import { ParamRow } from '../controls/ParamRow.tsx';
@@ -16,6 +16,7 @@ import { BAR_END } from '../../model/song.ts';
 import type { Emitter, SelectSpec } from '../../model/types.ts';
 import { NumRow } from './NumRow.tsx';
 import { Activity, ColorRamp, SizeRamp, SpeedTrigger } from './EmitterExtras.tsx';
+import { SettingSearch, matches } from './ParamGroups.tsx';
 
 const RAMP_COLOUR = ['colStops', 'color2', 'colEase'],
   SIZE_RAMP = ['sizeA', 'sizeM', 'sizeB', 'sizeMid', 'sizeEase'];
@@ -44,37 +45,31 @@ const optionLabel = (e: Emitter, key: keyof Emitter) => {
 };
 const n2 = (v: number) => (Math.round(v * 100) / 100).toString();
 interface GroupUi {
-  /** open when the emitter is first shown */
-  open: (e: Emitter) => boolean;
   /** one-line summary in the header (shown while collapsed, too) */
   summary?: (e: Emitter) => string;
   /** live readouts and quick picks under the rows */
   extra?: (e: Emitter) => ReactNode;
 }
 const GROUP_UI: Record<string, GroupUi> = {
-  Emission: { open: () => true, summary: e => optionLabel(e, 'type') },
+  Emission: { summary: e => optionLabel(e, 'type') },
   'Position & shape': {
-    open: e => !isLayer(e),
     summary: e => (isLayer(e) ? 'moves with the layer' : `${n2(e.posX)}, ${n2(e.posY)}, ${n2(e.posZ)}`),
   },
-  'Direction & speed': { open: () => true, summary: e => `${optionLabel(e, 'dir')} · ${n2(e.vel)} u/s` },
+  'Direction & speed': { summary: e => `${optionLabel(e, 'dir')} · ${n2(e.vel)} u/s` },
   'Speed trigger': {
-    open: e => e.trigger === 'speed',
     summary: e => (e.trigger === 'speed' ? `above ${e.trigMph} mph` : 'always on'),
     extra: e => <SpeedTrigger e={e} />,
   },
-  Particle: { open: () => true, summary: e => `${n2(e.life)} s · size ${n2(e.psize)}` },
+  Particle: { summary: e => `${n2(e.life)} s · size ${n2(e.psize)}` },
   'Size over life': {
-    open: e => e.sizeLife === 'ramp',
     summary: e => optionLabel(e, 'sizeLife'),
     extra: e => <SizeRamp e={e} />,
   },
   'Colour over life': {
-    open: () => true,
     summary: e => optionLabel(e, 'colorMode'),
     extra: e => (e.colorMode === 'single' || e.colorMode === 'layer' ? null : <ColorRamp e={e} />),
   },
-  Physics: { open: () => false, summary: e => `gravity ${n2(e.gravity)} · turbulence ${n2(e.turb)}` },
+  Physics: { summary: e => `gravity ${n2(e.gravity)} · turbulence ${n2(e.turb)}` },
 };
 /** what "Restyle as…" keeps: the emitter's identity, timing and placement */
 const KEEP: (keyof Emitter)[] = ['id', 'name', 'enabled', 'start', 'end', 'burstAt', 'posX', 'posY', 'posZ'];
@@ -85,6 +80,11 @@ export function EmitterPanel({ id }: { id: string }) {
     setEmitter = useStudio(s => s.setEmitter),
     deleteEmitter = useStudio(s => s.deleteEmitter),
     duplicateEmitter = useStudio(s => s.duplicateEmitter);
+  /* one group open at a time (Emission first); a search opens every group with a match */
+  const [query, setQuery] = useState(''),
+    [open, setOpen] = useState<string | null>(EMITTER_GROUPS[0]?.[0] ?? null),
+    [all, setAll] = useState(false);
+  const q = query.trim().toLowerCase();
   if (!emitter) return <div className="empty">Select an emitter in the timeline, or add one from the Library.</div>;
   const { start, end } = emitter;
   const restyle = (preset: EmitterPreset) => {
@@ -149,14 +149,21 @@ export function EmitterPanel({ id }: { id: string }) {
           </button>
         </div>
       </Section>
+      <SettingSearch query={query} setQuery={setQuery} all={all} setAll={setAll} />
       {EMITTER_GROUPS.map(([title, params]) => {
         const ui = GROUP_UI[title],
-          rows = params.filter(p => !isHidden(emitter, p.key));
+          rows = params.filter(p => !isHidden(emitter, p.key) && matches(q, title, p));
+        if (q && !rows.length) return null;
         return (
           <Section
             key={title + id}
             title={title}
-            initiallyOpen={ui ? ui.open(emitter) : true}
+            open={!!q || all || open === title}
+            onOpenChange={o => {
+              if (q) return;
+              if (all) setAll(false);
+              setOpen(o ? title : null);
+            }}
             right={ui?.summary ? <span className="sh-sum">{ui.summary(emitter)}</span> : null}
           >
             {rows.map(p =>
@@ -181,7 +188,7 @@ export function EmitterPanel({ id }: { id: string }) {
                 <ParamRow key={p.key} path={`em:${id}.${p.key}`} />
               ),
             )}
-            {ui?.extra?.(emitter)}
+            {!q && ui?.extra?.(emitter)}
           </Section>
         );
       })}

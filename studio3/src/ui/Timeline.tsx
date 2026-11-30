@@ -5,7 +5,7 @@ import { ContextMenu, type MenuEntry } from './controls/ContextMenu.tsx';
 import { BAR_START, BAR_END, snapBar } from '../model/song.ts';
 import { paramSpec } from '../model/project.ts';
 import { PAD, LEFT, LANE, NO_KEYS, timeAxis, type OpenKeyMenu, type OpenMenu } from './timeline/layout.ts';
-import { animatedPaths } from './timeline/labels.ts';
+import { animatedPaths, paramLabel } from './timeline/labels.ts';
 import { keyMenu } from './timeline/keyMenu.ts';
 import { useElementWidth } from './timeline/useElementWidth.ts';
 import { usePlayhead } from './timeline/usePlayhead.ts';
@@ -27,6 +27,7 @@ export default function Timeline() {
   const project = useProject(p => p),
     media = useStudio(s => s.media),
     view = useStudio(s => s.view),
+    setView = useStudio(s => s.setView),
     selection = useStudio(s => s.selection),
     select = useStudio(s => s.select),
     focusParam = useStudio(s => s.focusParam);
@@ -80,36 +81,59 @@ export default function Timeline() {
             emitters={project.emitters}
             paths={animated}
             toX={toX}
+            toBar={toBar}
             width={width}
             selectedKeyIds={selectedKeyIds}
             graphPath={graphPath}
             openKeyMenu={openKeyMenu}
           />
-          <GraphLane
-            key={graphPath}
-            keys={project.anim[graphPath]}
-            emitters={project.emitters}
-            path={graphPath}
-            toX={toX}
-            toBar={toBar}
-            width={width}
-            selectedKeyIds={selectedKeyIds}
-            openKeyMenu={openKeyMenu}
-          />
-          <AirLane
-            anim={project.anim}
-            clips={project.clips}
-            grip={project.scene.grip}
-            wind={project.scene.wind}
-            faceCam={project.scene.faceCam}
-            windDir={project.scene.windDir}
-            windElev={project.scene.windElev}
-            toX={toX}
-            toBar={toBar}
-            width={width}
-            selectedKeyIds={selectedKeyIds}
-            openKeyMenu={openKeyMenu}
-          />
+          {view.graphOpen ? (
+            <GraphLane
+              key={graphPath}
+              keys={project.anim[graphPath]}
+              emitters={project.emitters}
+              path={graphPath}
+              toX={toX}
+              toBar={toBar}
+              width={width}
+              selectedKeyIds={selectedKeyIds}
+              openKeyMenu={openKeyMenu}
+              onCollapse={() => setView({ graphOpen: false })}
+            />
+          ) : (
+            <FoldedLane
+              title={paramLabel(project, graphPath)}
+              tone="graph"
+              meta={project.anim[graphPath] ? `graph · ${project.anim[graphPath].length} keys` : 'graph'}
+              hint="The keyframe graph of the setting chosen under Graph · click to open"
+              onOpen={() => setView({ graphOpen: true })}
+            />
+          )}
+          {view.airOpen ? (
+            <AirLane
+              anim={project.anim}
+              clips={project.clips}
+              grip={project.scene.grip}
+              wind={project.scene.wind}
+              faceCam={project.scene.faceCam}
+              windDir={project.scene.windDir}
+              windElev={project.scene.windElev}
+              toX={toX}
+              toBar={toBar}
+              width={width}
+              selectedKeyIds={selectedKeyIds}
+              openKeyMenu={openKeyMenu}
+              onCollapse={() => setView({ airOpen: false })}
+            />
+          ) : (
+            <FoldedLane
+              title="Air"
+              tone="air"
+              meta="speed · fall-off · wind"
+              hint="Air speed against the fall-off speed, and the wind · click to open"
+              onOpen={() => setView({ airOpen: true })}
+            />
+          )}
           {project.emitters.map(emitter => (
             <EmitterLane
               key={emitter.id}
@@ -126,11 +150,39 @@ export default function Timeline() {
               <div className="lane-empty">Add an emitter from the Library or with “Add emitter”</div>
             </div>
           )}
+          {view.loop && (
+            <div
+              className="loop-band"
+              style={{ left: toX(view.loop.a), width: toX(view.loop.b) - toX(view.loop.a) }}
+              title="Looping this span (L stops)"
+            />
+          )}
           <div className="playhead" ref={playheadRef} />
         </div>
       </div>
       <DragTip />
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
+    </div>
+  );
+}
+
+/* an expert lane folded to one line: its name and what it holds; a click opens it */
+function FoldedLane({
+  title,
+  tone,
+  meta,
+  hint,
+  onOpen,
+}: {
+  title: string;
+  tone: string;
+  meta: string;
+  hint: string;
+  onOpen: () => void;
+}) {
+  return (
+    <div className="lane folded" style={{ height: LANE.folded }} onClick={onOpen} title={hint}>
+      <LaneHead title={title} tone={tone} meta={meta} hint={hint} open={false} onToggle={onOpen} />
     </div>
   );
 }

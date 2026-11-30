@@ -87,6 +87,10 @@ export function MediaTab() {
           <>
             Drop photos or videos here
             <br />
+            <small className="drop-hint">
+              Then click one to use it in the selected clip, or drag it onto any clip.
+            </small>
+            <br />
             <button className="pill" style={{ marginTop: 8 }} onClick={() => fileInput.current?.click()}>
               <Icon d={I.plus} size={12} style={{ display: 'inline', verticalAlign: -2 }} /> Import…
             </button>

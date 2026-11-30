@@ -2,7 +2,7 @@
 import type { PlayState, StudioState } from '../store.ts';
 import type { Project } from '../model/types.ts';
 import { setPlaying, seek } from '../runtime.ts';
-import { BEAT, BAR, DUR, barT } from '../model/song.ts';
+import { BEAT, BAR, DUR, barT, tBar } from '../model/song.ts';
 
 export type ShortcutAction = () => void;
 
@@ -68,6 +68,7 @@ function plainShortcut({ e, k, S, P, proj, keyIds }: Press): ShortcutAction | nu
       const t = S.keyNav(S.focusParam, P.t, e.key === '[' ? -1 : 1);
       if (t != null) seek(t);
     };
+  if (e.code === 'Escape' && S.view.cinema) return () => S.setView({ cinema: false });
   if (e.code === 'Escape' && S.view.blade) return () => S.setView({ blade: false });
   if (e.code === 'Escape' && keyIds.length) return () => S.selectKeys([], null);
   if (e.code === 'Space') return () => setPlaying(!P.playing);
@@ -77,11 +78,40 @@ function plainShortcut({ e, k, S, P, proj, keyIds }: Press): ShortcutAction | nu
   if (e.code === 'ArrowDown') return () => seek(cutTimes(proj).find(c => c > P.t + 0.05) ?? DUR - 0.01);
   if (e.code === 'Home') return () => seek(0);
   if (e.code === 'End') return () => seek(DUR - 0.05);
+  if (e.key === '?') return () => S.setView({ help: true });
+  if (k === 'f') return () => S.setView({ cinema: !S.view.cinema });
+  if (k === 'l') return () => toggleLoop(S, P.t);
+  if (k === 'g') return () => S.setView({ safe: !S.view.safe });
+  if (k === 'n') return () => toggleSnap(S);
+  if (k === 'z' && e.shiftKey) return () => S.setView({ pxPerBar: 0 });
+  if (k === 'h' && !e.altKey) return () => S.setView({ hud: !S.view.hud });
   if (k === 'b') return () => S.splitAt(P.t);
   if (k === 'c') return () => S.setView({ blade: !S.view.blade }); // cut tool: click a clip to split it there
   if (e.code === 'Delete' || e.code === 'Backspace') return deleteSelection(S);
   if (k === 'k') return () => S.toggleKey(S.focusParam, P.t);
   return null;
+}
+
+/** loop the selected clip (or the one under the playhead); again: play through */
+export function toggleLoop(S: StudioState, t: number) {
+  if (S.view.loop) {
+    S.setView({ loop: null });
+    return;
+  }
+  const clips = S.project?.clips ?? [],
+    selection = S.selection,
+    sel = selection.kind === 'clip' ? clips.find(c => c.id === selection.id) : undefined,
+    bar = tBar(t),
+    clip = sel ?? clips.find(c => bar < c.end) ?? clips[clips.length - 1];
+  if (!clip) return;
+  S.setView({ loop: { a: clip.start, b: clip.end } });
+  if (bar < clip.start || bar >= clip.end) seek(barT(Math.max(clip.start, tBar(0))) + 0.01);
+}
+/** the magnet: snapping off, or back on to the grid it had */
+export function toggleSnap(S: StudioState) {
+  const { snap, snapGrid } = S.view;
+  if (snap === 'off') S.setView({ snap: snapGrid ?? 'beat' });
+  else S.setView({ snap: 'off', snapGrid: snap });
 }
 
 /** seconds of every cut between clips */

@@ -36,6 +36,21 @@ export interface View {
   tlh?: number;
   /** timeline cut tool: clicking a clip splits it there */
   blade?: boolean;
+  /** the viewer's physics overlay (air speed, fall-off, tearing); off by default */
+  hud?: boolean;
+  /** the timeline's expert lanes, collapsed to one line until opened */
+  graphOpen?: boolean;
+  airOpen?: boolean;
+  /** the keyboard shortcut sheet */
+  help?: boolean;
+  /** cinema mode: the picture fills the window, every panel hidden */
+  cinema?: boolean;
+  /** play the span [a, b) in bars over and over (null: play through) */
+  loop?: { a: number; b: number } | null;
+  /** safe-zone guides over the picture */
+  safe?: boolean;
+  /** the snapping grid to go back to when the magnet is switched on again */
+  snapGrid?: 'beat' | 'bar';
 }
 export interface FoundKey {
   path: string;
@@ -143,6 +158,8 @@ export interface KeyframesSlice {
     tag: string | null,
     snapMode?: SnapMode | null,
   ): void;
+  /** time-stretch keys around `anchor` (bars): each key lands at anchor + (t − anchor) × factor */
+  stretchKeys(base: KeyDragBase[], anchor: number, factor: number, tag: string | null): void;
   setKeyFields(id: string, patch: Partial<Omit<Key, 'id'>>, tag?: string | null): void;
   setKeysEase(ids: string[], preset: EasePreset | 'hold'): void;
   deleteKeys(ids: string[]): void;

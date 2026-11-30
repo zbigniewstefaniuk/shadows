@@ -7,7 +7,8 @@ import { ParamRow } from '../controls/ParamRow.tsx';
 import { WindDirRow } from './WindDirRow.tsx';
 import type { ParamGroup, ParamSpec } from '../../model/types.ts';
 
-const matches = (q: string, title: string, p: ParamSpec) =>
+/** does a setting match the search (its label, its group's title or its help text)? */
+export const matches = (q: string, title: string, p: ParamSpec) =>
   !q ||
   p.label.toLowerCase().includes(q) ||
   title.toLowerCase().includes(q) ||
@@ -39,36 +40,7 @@ export function ParamGroups({ groups, tab }: { groups: ParamGroup[]; tab: string
   };
   return (
     <>
-      <div className="ins-tools">
-        <label className="search">
-          <svg viewBox="0 0 16 16" aria-hidden>
-            <circle cx="7" cy="7" r="4.5" />
-            <path d="M10.5 10.5L14 14" />
-          </svg>
-          <input
-            placeholder="Find a setting"
-            value={query}
-            onChange={e => setQuery(e.target.value)}
-            onKeyDown={e => {
-              if (e.key === 'Escape') setQuery('');
-            }}
-          />
-          {query && (
-            <button className="search-x" title="Clear" onClick={() => setQuery('')}>
-              ×
-            </button>
-          )}
-        </label>
-        <button
-          className={'tb icon small' + (all ? ' on' : '')}
-          title={all ? 'Open one group at a time' : 'Open every group'}
-          onClick={() => setAll(!all)}
-        >
-          <svg viewBox="0 0 16 16" aria-hidden>
-            {all ? <path d="M4 6l4-3 4 3M4 10l4 3 4-3" /> : <path d="M4 3l4 3 4-3M4 13l4-3 4 3" />}
-          </svg>
-        </button>
-      </div>
+      <SettingSearch query={query} setQuery={setQuery} all={all} setAll={setAll} />
       {!q && (
         <div className="chips">
           {groups.map(([title, params]) => (
@@ -110,5 +82,51 @@ export function ParamGroups({ groups, tab }: { groups: ParamGroup[]; tab: string
       })}
       {!shown.length && <div className="empty">No setting matches “{query}”.</div>}
     </>
+  );
+}
+
+/* the search field and the open-every-group toggle at the top of a settings tab */
+export function SettingSearch({
+  query,
+  setQuery,
+  all,
+  setAll,
+}: {
+  query: string;
+  setQuery: (q: string) => void;
+  all: boolean;
+  setAll: (all: boolean) => void;
+}) {
+  return (
+    <div className="ins-tools">
+      <label className="search">
+        <svg viewBox="0 0 16 16" aria-hidden>
+          <circle cx="7" cy="7" r="4.5" />
+          <path d="M10.5 10.5L14 14" />
+        </svg>
+        <input
+          placeholder="Find a setting"
+          value={query}
+          onChange={e => setQuery(e.target.value)}
+          onKeyDown={e => {
+            if (e.key === 'Escape') setQuery('');
+          }}
+        />
+        {query && (
+          <button className="search-x" title="Clear" onClick={() => setQuery('')}>
+            ×
+          </button>
+        )}
+      </label>
+      <button
+        className={'tb icon small' + (all ? ' on' : '')}
+        title={all ? 'Open one group at a time' : 'Open every group'}
+        onClick={() => setAll(!all)}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden>
+          {all ? <path d="M4 6l4-3 4 3M4 10l4 3 4-3" /> : <path d="M4 3l4 3 4-3M4 13l4-3 4 3" />}
+        </svg>
+      </button>
+    </div>
   );
 }

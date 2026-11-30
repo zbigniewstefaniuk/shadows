@@ -78,6 +78,7 @@ export function AirLane({
   width,
   selectedKeyIds,
   openKeyMenu,
+  onCollapse,
 }: {
   anim: Anim;
   clips: Clip[];
@@ -91,6 +92,8 @@ export function AirLane({
   width: number;
   selectedKeyIds: string[];
   openKeyMenu: OpenKeyMenu;
+  /** fold the lane back to one line */
+  onCollapse: () => void;
 }) {
   const keys = anim.wind || NO_KEYS;
   const selectKeys = useStudio(s => s.selectKeys),
@@ -204,7 +207,9 @@ export function AirLane({
             wind
           </span>
         }
-        hint="Air speed (white) · fall-off (red, drag it) · wind (blue, double-click to add a key) · red fill = particles tearing off"
+        hint="Air speed (white) · fall-off (red, drag it) · wind (blue, double-click to add a key) · red fill = particles tearing off · click the name to fold the lane"
+        open
+        onToggle={onCollapse}
       />
       <canvas className="curve" ref={canvasRef} />
       {keys.map(k => {

@@ -2,6 +2,7 @@
 import { Icon, I } from '../controls/icons.tsx';
 import { ELEMENTS } from '../../model/project.ts';
 import { useAssign } from './useAssign.ts';
+import { subjectDrag } from './subjectDrag.ts';
 
 const describeElement = (key: string) =>
   key === 'nebula'
@@ -18,8 +19,7 @@ export function ElementsTab() {
         <div
           key={key}
           className="li"
-          draggable
-          onDragStart={e => e.dataTransfer.setData('text/x-subject', key)}
+          {...subjectDrag(key)}
           onClick={() => assign(key)}
           title="Click: put on screen in the selected clip · or drag onto a clip"
         >

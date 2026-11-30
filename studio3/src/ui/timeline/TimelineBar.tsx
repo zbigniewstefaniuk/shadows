@@ -6,6 +6,7 @@ import { AddEmitter } from './AddEmitter.tsx';
 import { KeyBar } from './KeyBar.tsx';
 import { paramLabel } from './labels.ts';
 import { MAX_PX_PER_BAR } from './layout.ts';
+import { toggleSnap } from '../../app/shortcuts.ts';
 
 export function TimelineBar({
   selectedKeyIds,
@@ -30,11 +31,25 @@ export function TimelineBar({
   const zoomRange = MAX_PX_PER_BAR / fitPxPerBar;
   return (
     <div className="tl-bar">
+      <button
+        className={'tb magnet' + (view.snap !== 'off' ? ' on' : '')}
+        title={
+          view.snap !== 'off'
+            ? `Snapping to the ${view.snap} · click to drag freely (N)`
+            : 'Snapping off · click to snap (N)'
+        }
+        onClick={() => toggleSnap(studio())}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden>
+          <path d="M4 2v6a4 4 0 0 0 8 0V2M4 5h2.5M9.5 5H12M6.5 2v6a1.5 1.5 0 0 0 3 0V2" />
+        </svg>
+        Snap
+      </button>
       <Segmented
         small
-        value={view.snap}
-        options={{ beat: 'Snap beat', bar: 'Snap bar', off: 'Free' }}
-        onChange={v => setView({ snap: v })}
+        value={view.snap === 'off' ? (view.snapGrid ?? 'beat') : view.snap}
+        options={{ beat: 'Beat', bar: 'Bar' }}
+        onChange={v => setView(view.snap === 'off' ? { snapGrid: v } : { snap: v })}
       />
       <span className="tl-div" />
       <button className="tb" title="Split the clip at the playhead (B)" onClick={() => studio().splitAt(playState().t)}>
@@ -68,11 +83,16 @@ export function TimelineBar({
               paramLabel({ emitters }, path) + (anim[path] ? ` · ${anim[path].length} keys` : ''),
             ]),
           )}
-          onChange={setFocusParam}
+          onChange={path => {
+            setFocusParam(path);
+            setView({ graphOpen: true });
+          }}
         />
       </div>
       <span className="tl-div" />
-      <span className="dim">Zoom</span>
+      <button className="tb" title="Show the whole song (Shift+Z)" onClick={() => setView({ pxPerBar: 0 })}>
+        Fit
+      </button>
       <input
         type="range"
         min="0"

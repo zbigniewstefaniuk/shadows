@@ -191,7 +191,7 @@ export function SongTab() {
         )}
       </Section>
 
-      <Section title="Tempo & downbeat">
+      <Section title="Adjust timing" initiallyOpen={false}>
         <div className="row">
           <div className="lab static">Tempo</div>
           <div className="ctl">
@@ -214,9 +214,9 @@ export function SongTab() {
             <span className="unit">s</span>
           </div>
         </div>
-        <div className="row">
-          <div className="lab static">Nudge</div>
-          <div className="ctl song-nudge">
+        <div className="song-nudge-row">
+          <div className="lab static">Nudge the grid</div>
+          <div className="seg song-nudge">
             <button className="tb" onClick={() => nudge(-(60 / draft.bpm))} title="One beat earlier">
               −1 beat
             </button>
@@ -235,6 +235,11 @@ export function SongTab() {
           <button className="tb" onClick={downbeatAtPlayhead} title="Scrub to a bar's first beat, then click">
             Downbeat at playhead
           </button>
+          {SONG.id !== WYHI_SONG.id && (
+            <button className="tb" disabled={!!busy} onClick={redetect} title="Find tempo and sections again">
+              Detect again
+            </button>
+          )}
         </div>
         <p className="help">
           Cuts and keys are placed in bars, so they move with the grid. Now: {BAR.toFixed(3)} s a bar, {BEAT.toFixed(3)}{' '}
@@ -242,7 +247,7 @@ export function SongTab() {
         </p>
       </Section>
 
-      <Section title="Sections">
+      <Section title={`Edit sections · ${draft.sections.length}`} initiallyOpen={false}>
         {draft.sections.map((s, i) => (
           <div key={i} className="row song-section">
             <div className="ctl">
@@ -276,22 +281,17 @@ export function SongTab() {
         </p>
       </Section>
 
-      <div className="actions song-actions song-apply">
-        <button className="tb" disabled={!changed || !!busy} onClick={() => setDraft(draftOf(SONG))}>
-          Revert
-        </button>
-        <button
-          className="tb"
-          disabled={!!busy || SONG.id === WYHI_SONG.id}
-          onClick={redetect}
-          title="Find tempo and sections again"
-        >
-          Detect again
-        </button>
-        <button className="tb prominent" disabled={!changed || !!busy} onClick={apply}>
-          Apply
-        </button>
-      </div>
+      {changed && (
+        <div className="actions song-actions song-apply">
+          <span className="song-changed">Unsaved timing changes</span>
+          <button className="tb" disabled={!!busy} onClick={() => setDraft(draftOf(SONG))}>
+            Revert
+          </button>
+          <button className="tb prominent" disabled={!!busy} onClick={apply}>
+            Apply
+          </button>
+        </div>
+      )}
     </div>
   );
 }

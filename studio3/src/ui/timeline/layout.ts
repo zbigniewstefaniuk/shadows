@@ -24,11 +24,11 @@ export interface Box {
 /** room left of the first bar and right of the last one */
 export const PAD = 12;
 /** the track-header column (lane names), pinned at the left while the lanes scroll under it */
-export const HEAD = 156;
+export const HEAD = 188; // = --head in styles.css
 /** where bar 1 starts: after the header column and the pad */
 export const LEFT = HEAD + PAD;
 /** lane heights in px (ovRow: one row of the overview lane, em: one emitter lane) */
-export const LANE = { ruler: 28, clips: 70, audio: 52, ovRow: 17, graph: 132, air: 108, em: 26 };
+export const LANE = { ruler: 28, clips: 92, audio: 52, ovRow: 28, graph: 132, air: 108, em: 26, folded: 30 };
 /** the furthest you can zoom in */
 export const MAX_PX_PER_BAR = 220;
 /* one shared empty list (stable for effects): no selected key ids, no keys */
