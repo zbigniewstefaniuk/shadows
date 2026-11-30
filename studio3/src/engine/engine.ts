@@ -505,6 +505,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         ['uLo', frameState.lo || 0.28],
         ['uHand', frameState.hand ?? 0.14],
         ['uCrest', frameState.crest || 0],
+        ['uDepthOrder', frameState.depthOrder || 0],
         ['uWave', frameState.wave || 0],
         ['uCurl', frameState.curl ?? 1],
         ['uFz', frameState.fz || 0],

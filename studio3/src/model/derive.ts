@@ -75,6 +75,7 @@ export interface FrameState {
   wave: number;
   curl: number;
   fz: number;
+  depthOrder: number;
   aTurb: number;
   aSwirl: number;
   aLift: number;
@@ -378,6 +379,7 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
       wave: 0,
       curl: 1,
       fz: 0,
+      depthOrder: 0,
       defocus: 0,
       fshift: 0,
       dustK: 1,

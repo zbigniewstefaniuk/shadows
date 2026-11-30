@@ -62,7 +62,7 @@ uniform sampler2D uPA,uCA,uPB,uCB,uVA,uVB,uMaskA,uMaskB;
 uniform float uMix,uStagger,uBurst,uTurb,uSwirl,uLift,uCollapse,uW,uT,uGlow,uRing,uRingR,uGA,uGB,uBg,uMono,uGain,uBell,uDebris;
 uniform float uDepth,uThick,uOpacity,uSizeVar,uGrip,uGripVar,uTearMax,uInherit,uLife,uLifeVar,uReform,uTurbT,uNST;
 uniform vec3 uC,uTint,uAcc; uniform vec2 uZsA,uZsB; uniform vec3 uEye; uniform float uDref;
-uniform int uMode; uniform float uLocal,uIgn,uFo,uSeed,uLo,uHand,uCrest,uWave,uCurl,uFz; uniform vec4 uSw,uFl; uniform vec2 uSwC;
+uniform int uMode; uniform float uLocal,uIgn,uFo,uSeed,uLo,uHand,uCrest,uWave,uCurl,uFz,uDepthOrder; uniform vec4 uSw,uFl; uniform vec2 uSwC;
 uniform vec2 uJit;
 uniform float uTurbA,uSwirlA,uLiftA,uGlowA,uDustK;
 uniform float uPush,uPushSwirl,uPushFade;
@@ -167,7 +167,8 @@ void main(){
   if(needO||needLift) nA=clamp(0.5+0.9*snoiseGrad(A.xyz*1.1+vec3(3.1,1.7,0.0)).w,0.0,1.0);
   if(needO){
     float nAs=uSeed==0.0?nA:clamp(0.5+0.9*snoiseGrad(A.xyz*1.1+vec3(3.1,1.7,uSeed)).w,0.0,1.0);
-    oA=clamp(mix(0.9*nAs+0.1*r1,sweepK(A.xyz),uSw.w),0.0,1.0); }
+    oA=clamp(mix(0.9*nAs+0.1*r1,sweepK(A.xyz),uSw.w),0.0,1.0);
+    if(uDepthOrder>0.0) oA=mix(oA,0.3*oA+0.7*clamp((qa.z+1.0)/1.6,0.0,1.0),uDepthOrder); }
   float deb=step(r8,uDebris), m, fl, ign, side=1.0, gsel, vis, flag, smul, cr=0.0;
   vec3 p, col, rest;
   if(uMode==0){
@@ -178,6 +179,7 @@ void main(){
   } else {
     float nBo=clamp(0.5+0.9*snoiseGrad(B.xyz*1.1+vec3(3.1,1.7,uSeed)).w,0.0,1.0);
     float oB=clamp(mix(0.9*nBo+0.1*r1,sweepK(B.xyz),uSw.w),0.0,1.0);
+    if(uDepthOrder>0.0) oB=mix(oB,0.3*oB+0.7*(1.0-clamp((qb.z+1.0)/1.6,0.0,1.0)),uDepthOrder);
 
     float Lo=uLo, sO=max(1.0-Lo-uHand-0.02,0.05), aO=oA*sO, mo=clamp((uMix-aO)/Lo,0.0,1.0);
     float aIn=oB*sO+uHand, aG=aO+0.6*Lo; bool onTime=hh(fi*0.2617+19.3)<0.5;

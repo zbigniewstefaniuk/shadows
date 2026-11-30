@@ -53,6 +53,7 @@ interface BurnStyle {
   curl?: number;
   fz?: number;
   swirl?: number;
+  depthOrder?: number;
 }
 const rot = (x: number, y: number, a: number): [number, number] => {
   const c = Math.cos(a);
@@ -77,6 +78,7 @@ function burn(frameState: FrameState, c: TransitionContext, st: BurnStyle) {
   frameState.wave = st.wave ?? 0;
   frameState.curl = st.curl ?? 1;
   frameState.fz = st.fz ?? 0;
+  frameState.depthOrder = st.depthOrder ?? 0;
   frameState.turb = 0.12 * c.bell;
   frameState.lift *= 0.3;
   frameState.swirl *= st.swirl ?? 0.3;
@@ -100,8 +102,20 @@ export function applyTransition(frameState: FrameState, r: TransitionSpan, c: Tr
       frameState.stagger = 0.7;
       frameState.turb += 0.18 * bell;
       frameState.glow = 0.12 * bell;
-      if (photo)
-        burn(frameState, c, { sw: [0, 0, 0, 0], fl: [0, 0.15, 0.1, 0.25], fo: 0.05, ign: 0.25, lo: 0.4, crest: 0.15 });
+      if (photo) {
+        burn(frameState, c, {
+          sw: [0, 0, 0, 0],
+          fl: [0, 0.08, 0.35, 0.5],
+          fo: 0.12,
+          ign: 0.12,
+          lo: 0.42,
+          hand: 0.3,
+          crest: 0.1,
+          curl: 0.6,
+          depthOrder: 1,
+        });
+        frameState.defocus = 2.5 * bell;
+      }
       break;
     }
     case 'gather': {
