@@ -3,22 +3,31 @@
 A fan motion-graphics film for John Summit's "Where Your Heart Is". **studio3** is the editor and renderer: Vite 8, React 19 with React Compiler (oxc, no Babel), Zustand + immer, and a WebGL2 particle engine. A local Python server (`tools/studio_server.py`, port 8771) serves it and does all file, ffmpeg and AI work. Git repo: `main` branch, pushed to GitHub `shadows`.
 
 ## STRICT code rules (the user's; they override the existing code's style)
-- No `useMemo` / `useCallback` / `React.memo`: React Compiler handles memoization. Today: 0 uses. Keep it that way.
-- No comments in code, docstrings included. Self-documenting names. Delete comments in every file you touch (today: about 720 comment lines in `src`).
-- One constants file, `src/constants.ts`, is the single source of truth for shared literals: formats (1080×1920…), default BPM 133.92 and downbeat 0.36 s, particle counts, limits, server endpoints and storage keys. Python keeps its constants at the top of the module. When you touch a magic number, move it there.
+- No `useMemo` / `useCallback` / `React.memo`: React Compiler handles memoization.
+- No comments in code: no docstrings, no CSS or GLSL comments either. Self-documenting names. The only exception is an `oxlint-disable-next-line <rule>` directive.
+- One constants file, `src/constants.ts`, is the single source of truth. It holds:
+  - formats (`PHONE_FORMAT`, `FORMAT_PRESETS`);
+  - the film song (`FILM_SONG_BPM`, `FILM_SONG_FIRST_DOWNBEAT`);
+  - particle counts (`MAX_PARTICLES`, `PARTICLES_PER_QUALITY`);
+  - timeline layout, timings and limits;
+  - server endpoints (`SERVER.*`, `ASSETS.*`) and storage keys;
+  - target-building tuning.
+
+  Domain tables stay in the model: param groups, presets, shaders, shader enum codes. Python keeps its constants at the top of the module. Put any new literal in `src/constants.ts`.
 - YAGNI: only what the request needs. Delete dead code.
-- TypeScript strict (`strict`, plus `noUnusedLocals`/`noUnusedParameters`, which are clean today), written as TypeScript:
-  - one declaration per `const` (today: about 270 comma-chained declarations);
-  - descriptive names instead of the runtime handles `R`/`E`/`C`/`T`/`P`;
-  - named object types instead of tuples;
-  - no `any`.
+- TypeScript strict (`strict` + `noUnusedLocals` + `noUnusedParameters`, all enforced in tsconfig), written as TypeScript:
+  - one declaration per `const`;
+  - descriptive names;
+  - named object types instead of data tuples (`ParamGroup` is `{ title, params }`), while vectors and matrices stay numeric tuples;
+  - no `any`;
+  - export only what another file imports.
 - `noUncheckedIndexedAccess` would raise 726 errors today: a separate decision, so don't turn it on as a side effect.
 
 ## Where to change what (go straight there; Grep with -n, then Read with offset)
 
 | You want to change… | File(s) |
 |---|---|
-| A **scene/look/emitter parameter** (new slider, default, range) | `src/model/project.ts` (`SCENE_GROUPS` ~218, `LOOK_GROUPS` ~385, `EMITTER_GROUPS` ~536, `EMITTER_PRESETS` ~800) → type in `src/model/types.ts` → value into the frame in `src/model/derive.ts` (`compile()` ~167) → uniform in `src/engine/engine.ts` (`['uName', val('x')]` ~495) → used in `src/engine/glsl.ts` |
+| A **scene/look/emitter parameter** (new slider, default, range) | `src/model/project.ts` (`SCENE_GROUPS`, `LOOK_GROUPS`, `EMITTER_GROUPS`, `EMITTER_PRESETS`) → type in `src/model/types.ts` → value into the frame in `src/model/derive.ts` (`compile()`) → uniform in `src/engine/engine.ts` (`['uName', val('x')]`) → used in `src/engine/glsl.ts` |
 | Particle physics / shading / depth relief / edges | `src/engine/glsl.ts` (shaders), `src/engine/engine.ts` (uniforms, passes, targets) |
 | Frame drawing, passes, motion blur, 16-bit output | `src/engine/frame.ts` |
 | Transitions, camera moves, looks | `src/model/transitions.ts`, `project.ts` (`TRANS`, `CAMP`, `LOOKS`) |
@@ -26,7 +35,7 @@ A fan motion-graphics film for John Summit's "Where Your Heart Is". **studio3** 
 | Song tempo / bars / sections (133.92 BPM, bar 0 at 0.36 s) | `src/model/song.ts`, beat pulse `src/model/pulse.ts` |
 | Keyframes, interpolation, easing | `src/store/slices/keyframes.ts`, `src/model/ease.ts` |
 | Editor state (clips, emitters, params, undo) | `src/store/slices/*.ts`, `src/store/types.ts`, persistence `src/store/persistence.ts` |
-| Render presets (draft/final/master), render loop, `window.__studio3` | `src/runtime.ts` (`renderPresets` ~393, `renderRange` ~472) |
+| Render presets (draft/final/master), render loop, `window.__studio3` | `src/runtime.ts` (`renderPresets`, `renderRange`) |
 | Timeline lanes (clips, air speed, emitters, audio, graph) | `src/ui/timeline/*Lane.tsx`, shell `src/ui/Timeline.tsx` |
 | Inspector panels | `src/ui/inspector/*.tsx` (ClipPanel, EmitterPanel, EmitterExtras, KeyPanel, ParamGroups) |
 | Library (media, songs, emitters, elements) | `src/ui/library/*.tsx`, import `mediaImport.ts` |
@@ -34,11 +43,11 @@ A fan motion-graphics film for John Summit's "Where Your Heart Is". **studio3** 
 | Render dialog / output formats | `src/ui/RenderSheet.tsx`, `src/ui/FormatPicker.tsx` |
 | Boot, depth-job polling, shortcuts | `src/app/*.ts` |
 | Photo/video → particle targets (depth layers, real-scale depth, portrait sampling, logo/titles, video planes) | `src/targets/*.ts` (`index.ts` buildTarget), used by `src/engine/bridge.ts` |
-| HTTP API, encode, ProRes master, media library, depth jobs | `tools/studio_server.py` (route list in its docstring) |
+| HTTP API, encode, ProRes master, media library, depth jobs | `tools/studio_server.py` (every route is in the `ROUTES` table at the bottom) |
 | AI depth (Depth Anything V2) / real scale (Depth Pro → `<id>_geo.json`) / optical-flow push / fg-bg bake (unused by the studio) | `tools/make_depth.py`, `tools/make_geo.py`, `tools/make_flow.py`, `tools/bake_layers.py`; they run in the `D:\depth-ai\venv` Python |
 | Song analysis / bar-exact edits (repeat bars, restore) | `tools/song_analyse.py`, `tools/song_edit.py` |
 
-The biggest files are `project.ts` (1300 lines), `engine.ts` (860), `derive.ts` (740), `runtime.ts` (550) and `glsl.ts` (500). **Do not read them whole.**
+The biggest files are `project.ts`, `engine.ts`, `derive.ts`, `runtime.ts` and `glsl.ts`. **Do not read them whole.**
 
 ## Commands (run from `studio3/`, in Bash)
 ```bash
@@ -62,11 +71,16 @@ REACT_COMPILER_LOG=1 npx vite build         # show components React Compiler ski
 Use `~/.claude/skills/wyhi-studio/scripts/restart-server.ps1`. It refuses to run while a render is writing frames or a depth job is running, kills only `studio_server.py`, restarts it hidden and prints the media count. Run `python -I -m py_compile tools/studio_server.py` first.
 
 ## Verify in the browser (no screenshots needed for logic)
-`window.__studio3` (`RT` in runtime.ts) exposes `E` engine, `T` targets, `C` compiled project, `store` (Zustand), `play`, `drawAt(t)`, `still(t, n, {w,h})` and `renderApi.{renderRange, measureRender, presets}`.
-- Wait for boot: `await R.T.ensureAll([...new Set(['nebula', ...R.C.P.clips.map(c => c.subject)])])`.
-- A still at time t: `await R.still(t, 90001, {w:540,h:960})` writes `frames/90001.jpg`. Read that file to look at it. Use numbers ≥ 90000 for test frames and delete them afterwards.
-- Timing: `await R.renderApi.measureRender(R.renderApi.presets(fmt).final, t)`.
-- "studio is busy": a render or playback is running. Stop it (`R.render.stop = true`) or wait. Don't fight it.
+`window.__studio3` (`runtime` in runtime.ts) exposes:
+- `engine`, `targets`, `compiled` (its `project`);
+- `store` (Zustand) and `play`;
+- `drawAt(t)`, `still(t, n, {w,h})` and `renderApi.{renderRange, measureRender, presets}`.
+
+In the snippets below, `const studio = window.__studio3`.
+- Wait for boot: `await studio.targets.ensureAll([...new Set(['nebula', ...studio.compiled.project.clips.map(c => c.subject)])])`.
+- A still at time t: `await studio.still(t, 90001, {w:540,h:960})` writes `frames/90001.jpg`. Read that file to look at it. Use numbers ≥ 90000 for test frames and delete them afterwards.
+- Timing: `await studio.renderApi.measureRender(studio.renderApi.presets(fmt).final, t)`.
+- "studio is busy": a render or playback is running. Stop it (`studio.render.stop = true`) or wait. Don't fight it.
 - Pane hidden means throttled rendering and 45 s JS timeouts (see the global rules).
 
 ## A/B before claiming "better" (visual changes)
