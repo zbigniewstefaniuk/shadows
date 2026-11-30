@@ -14,7 +14,7 @@ import {
 import { clamp } from '../model/song.ts';
 import type { Compiled, CompiledEmitter, FrameState } from '../model/derive.ts';
 import type { EmitterType, Emitter, Scene } from '../model/types.ts';
-import { sortedStops } from '../model/lifeCurves.ts';
+import { hexToLinear } from '../model/lifeCurves.ts';
 import type { CamMats } from './frame.ts';
 import {
   DEPTH_REFERENCE_DISTANCE,
@@ -48,11 +48,6 @@ const sprayThreshold = (sensitivityPct: number) => {
   return SPRAY_MOTION_LOOSEST + (SPRAY_MOTION_STRICTEST - SPRAY_MOTION_LOOSEST) * strictness * strictness;
 };
 
-const hexLin = (hex: string): [number, number, number] => {
-  const n = parseInt(String(hex).slice(1), 16) || 0;
-  const lin = (c: number) => Math.pow(c / 255, 2.2);
-  return [lin((n >> 16) & 255), lin((n >> 8) & 255), lin(n & 255)];
-};
 export interface ScreenShaft {
   from: [number, number];
   to: [number, number];
@@ -182,7 +177,7 @@ export interface Engine {
 export function createEngine(canvas: HTMLCanvasElement): Engine {
   const gl = canvas.getContext('webgl2', {
     antialias: false,
-    preserveDrawingBuffer: true,
+    preserveDrawingBuffer: false,
     alpha: false,
     powerPreference: 'high-performance',
   });
@@ -201,9 +196,13 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       return o;
     };
     const p = gl.createProgram();
-    gl.attachShader(p, sh(gl.VERTEX_SHADER, vs));
-    gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs));
+    const vertexShader = sh(gl.VERTEX_SHADER, vs);
+    const fragmentShader = sh(gl.FRAGMENT_SHADER, fs);
+    gl.attachShader(p, vertexShader);
+    gl.attachShader(p, fragmentShader);
     gl.linkProgram(p);
+    gl.deleteShader(vertexShader);
+    gl.deleteShader(fragmentShader);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(name + ': ' + gl.getProgramInfoLog(p));
     const u = new Map<string, WebGLUniformLocation | null>();
     return {
@@ -403,6 +402,10 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       gl.deleteTexture(g.p);
       gl.deleteTexture(g.c);
       if (g.mask && g.mask !== zeroMask) gl.deleteTexture(g.mask);
+      if (g.video?.tex) {
+        gl.deleteTexture(g.video.tex);
+        g.video.tex = null;
+      }
     },
     updateVideo(g) {
       if (!g || !g.video || g.video.el.readyState < 2) return;
@@ -410,10 +413,10 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, g.video.el);
     },
     prepare(compiled) {
-      if (compiled.stamp !== motStamp) {
+      if (compiled.motStamp !== motStamp) {
         if (motTex) gl.deleteTexture(motTex);
         motTex = mkTex(compiled.tableLength, 4, gl.RGBA32F, gl.RGBA, gl.FLOAT, compiled.mot, gl.NEAREST);
-        motStamp = compiled.stamp;
+        motStamp = compiled.motStamp;
         motN = compiled.tableLength;
       }
       const keep = new Set<string>();
@@ -510,7 +513,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       const fallOff = compiled.fallOff;
       gl.uniform3fv(pr.u('uFallCurves'), fallOff.curves);
       gl.uniform3fv(pr.u('uFallOtherStops'), fallOff.otherStops);
-      gl.uniform3f(pr.u('uFallFirstColor'), ...hexLin(fallOff.firstStopColor));
+      gl.uniform3f(pr.u('uFallFirstColor'), ...fallOff.firstStopColor);
       gl.uniform1i(pr.u('uFallColor'), fallOff.colorCode);
       gl.uniform1f(pr.u('uFallColorShare'), fallOff.colorShare);
       const za = targetA.zs || [0, 0];
@@ -574,7 +577,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         Math.sin(lightElevation),
         Math.cos(lightAzimuth) * Math.cos(lightElevation),
       );
-      gl.uniform3f(pr.u('uGlintColor'), ...hexLin(sc.glintColor));
+      gl.uniform3f(pr.u('uGlintColor'), ...hexToLinear(sc.glintColor));
       gl.uniform2f(pr.u('uEdge'), edge(targetA), edge(targetB));
       gl.uniform4f(pr.u('uSw'), sw[0], sw[1], sw[2], sw[3]);
       gl.uniform4f(pr.u('uFl'), fl[0], fl[1], fl[2], fl[3]);
@@ -629,8 +632,8 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         ['uSeed', (parseInt(e.id.slice(-4), 36) % 997) * 3.17],
       ]);
       gl.uniform3f(pr.u('uSizeXYZ'), e.sizeX, e.sizeY, e.sizeZ);
-      gl.uniform3f(pr.u('uColA'), ...hexLin(e.color));
-      gl.uniform3f(pr.u('uFirstStopColor'), ...hexLin(sortedStops(e.colorStops)[0].color));
+      gl.uniform3f(pr.u('uColA'), ...hexToLinear(e.color));
+      gl.uniform3f(pr.u('uFirstStopColor'), ...e.colors.firstStopColor);
       gl.uniform1fv(pr.u('uSizeCurve'), e.sizeTable);
       gl.uniform1fv(pr.u('uFirstStopWeight'), e.colors.firstStopWeight);
       gl.uniform3fv(pr.u('uOtherStops'), e.colors.otherStops);
@@ -658,7 +661,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       gl.depthFunc(gl.LESS);
       gl.clearDepth(1);
       gl.clear(gl.DEPTH_BUFFER_BIT);
-      let pr = bindProgram(programs.front);
+      const pr = bindProgram(programs.front);
       bindT(pr, 'uP1', set.p, 0);
       bindT(pr, 'uC1', set.c, 1);
       gl.uniformMatrix4fv(pr.u('uVP1'), false, c1.viewProjection);
@@ -670,20 +673,18 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       ]);
       drawQuads(count);
       gl.depthFunc(gl.ALWAYS);
-      pr = bindProgram(programs.close);
-      const erodePasses = Array.from(
-        { length: FRONT_SURFACE_ERODE_PAIRS },
-        () =>
-          [
-            [z, zTmp, 1],
-            [zTmp, z, 1],
-          ] as const,
-      ).flat();
-      for (const [src, dst, max] of [[z, zTmp, 0] as const, [zTmp, z, 1] as const, ...erodePasses]) {
+      const closeProgram = bindProgram(programs.close);
+      const closePass = (src: RenderTarget, dst: RenderTarget, max: number) => {
         gl.bindFramebuffer(gl.FRAMEBUFFER, dst.f);
-        bindT(pr, 'uSrc', src.t, 0);
-        gl.uniform1f(pr.u('uMax'), max);
+        bindT(closeProgram, 'uSrc', src.t, 0);
+        gl.uniform1f(closeProgram.u('uMax'), max);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
+      };
+      closePass(z, zTmp, 0);
+      closePass(zTmp, z, 1);
+      for (let pair = 0; pair < FRONT_SURFACE_ERODE_PAIRS; pair++) {
+        closePass(z, zTmp, 1);
+        closePass(zTmp, z, 1);
       }
       gl.depthFunc(gl.LESS);
       gl.disable(gl.DEPTH_TEST);
@@ -722,7 +723,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       bindT(pr, 'uP1', sets[cur].p, 0);
       bindT(pr, 'uP0', sets[prev].p, 1);
       bindT(pr, 'uC1', sets[cur].c, 2);
-      const sp = hexLin(sc.spdcol);
+      const sp = hexToLinear(sc.spdcol);
       gl.uniform3f(pr.u('uSpdCol'), sp[0], sp[1], sp[2]);
       const ln = isForm ? 1 / (sc.size * sc.size) : 1;
       f1(pr, [
@@ -781,7 +782,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       pr = bindProgram(programs.comp);
       bindT(pr, 'uH', hdr.t, 0);
       bindT(pr, 'uB', chain[0].t, 1);
-      const cv = hexLin(sc.cvcol);
+      const cv = hexToLinear(sc.cvcol);
       const blend = clamp(compiled.val('cvblend', t) / 100 + 0.85 * frameState.cv, 0, 1);
       f1(pr, [
         ['uBI', 0.42 * sc.bloom],

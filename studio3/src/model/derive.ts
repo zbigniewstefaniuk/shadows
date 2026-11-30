@@ -6,7 +6,15 @@ import type { Clip, Emitter, Project, TransKind, Vec3 } from './types.ts';
 import { applyTransition, variationFor, type Variation } from './transitions.ts';
 import { bakeColors, compileFallOff, type BakedColors, type CompiledFallOff } from './lifeCurves.ts';
 import { buildCameraPath, cameraInImage, type CameraPose } from './camera.ts';
-import { AIR_RADIUS, EMITTER_MIN_LIFE, MOTION_SAMPLE_POINTS, MPH, TABLE_HZ } from '../constants.ts';
+import {
+  AIR_RADIUS,
+  EMITTER_MIN_LIFE,
+  EMITTER_POOL_MAX,
+  MOTION_SAMPLE_POINTS,
+  MPH,
+  TABLE_HZ,
+  TARGET_WIDTH,
+} from '../constants.ts';
 
 let lastStamp = 0;
 const nextStamp = (): number => ++lastStamp;
@@ -128,7 +136,6 @@ export interface Compiled {
   variant: VariantInfo;
   motionSig: string;
   motStamp: number;
-  stamp: number;
   windAtVec(t: number): number[];
   worldAt(t: number): number;
 }
@@ -588,7 +595,7 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
       }
       const maxLife = Math.max(EMITTER_MIN_LIFE, e.life * (1 + e.lifeVar / 100));
       let pool = e.mode === 'explode' ? e.burst : Math.ceil(rateMax * maxLife * 1.05);
-      pool = clamp(Math.ceil(pool / 1024) * 1024, 1024, 262144);
+      pool = clamp(Math.ceil(pool / TARGET_WIDTH) * TARGET_WIDTH, TARGET_WIDTH, EMITTER_POOL_MAX);
       const t0 = barT(e.start);
       const t1 = barT(e.end);
       let tBurst = barT(e.burstAt);
@@ -658,7 +665,6 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
     variant: VARIANTS[project.variant],
     motionSig,
     motStamp,
-    stamp: motStamp,
     windAtVec: windVec,
     worldAt: worldTime,
   };

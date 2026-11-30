@@ -1,6 +1,7 @@
 import {
   DEFAULT_ACCENT,
   DEFAULT_PALETTE,
+  EMITTER_POOL_MAX,
   FORMAT_MAX,
   FORMAT_MIN,
   FORMAT_PRESETS,
@@ -827,7 +828,7 @@ export const EMITTER_GROUPS: ParamGroup[] = [
         'continuous',
       ),
       numberParam('rate', 'Particles / second', 0, 60000, 10, '', 3000, true),
-      numberParam('burst', 'Burst particles', 1000, 262144, 1000, '', 40000),
+      numberParam('burst', 'Burst particles', 1000, EMITTER_POOL_MAX, 1000, '', 40000),
       numberParam('burstAt', 'Burst at bar', -1, 100, 0.25, 'bar', 22),
     ],
   },
