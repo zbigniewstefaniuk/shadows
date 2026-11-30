@@ -1,0 +1,64 @@
+# Where Your Heart Is: particle film studio
+
+A fan motion-graphics film for John Summit's "Where Your Heart Is". **studio3** is the editor and renderer: Vite 8, React 19 with React Compiler (oxc, no Babel), Zustand + immer, and a WebGL2 particle engine. A local Python server (`tools/studio_server.py`, port 8771) serves it and does all file, ffmpeg and AI work. Git repo: `main` branch, pushed to GitHub `shadows`.
+
+## Where to change what (go straight there; Grep with -n, then Read with offset)
+
+| You want to change… | File(s) |
+|---|---|
+| A **scene/look/emitter parameter** (new slider, default, range) | `src/model/project.ts` (`SCENE_GROUPS` ~218, `LOOK_GROUPS` ~385, `EMITTER_GROUPS` ~536, `EMITTER_PRESETS` ~800) → type in `src/model/types.ts` → value into the frame in `src/model/derive.ts` (`compile()` ~167) → uniform in `src/engine/engine.ts` (`['uName', val('x')]` ~495) → used in `src/engine/glsl.ts` |
+| Particle physics / shading / depth relief / edges | `src/engine/glsl.ts` (shaders), `src/engine/engine.ts` (uniforms, passes, targets) |
+| Frame drawing, passes, motion blur, 16-bit output | `src/engine/frame.ts` |
+| Transitions, camera moves, looks | `src/model/transitions.ts`, `project.ts` (`TRANS`, `CAMP`, `LOOKS`) |
+| Song tempo / bars / sections (133.92 BPM, bar 0 at 0.36 s) | `src/model/song.ts`, beat pulse `src/model/pulse.ts` |
+| Keyframes, interpolation, easing | `src/store/slices/keyframes.ts`, `src/model/ease.ts` |
+| Editor state (clips, emitters, params, undo) | `src/store/slices/*.ts`, `src/store/types.ts`, persistence `src/store/persistence.ts` |
+| Render presets (draft/final/master), render loop, `window.__studio3` | `src/runtime.ts` (`renderPresets` ~393, `renderRange` ~472) |
+| Timeline lanes (clips, air speed, emitters, audio, graph) | `src/ui/timeline/*Lane.tsx`, shell `src/ui/Timeline.tsx` |
+| Inspector panels | `src/ui/inspector/*.tsx` (ClipPanel, EmitterPanel, EmitterExtras, KeyPanel, ParamGroups) |
+| Library (media, songs, emitters, elements) | `src/ui/library/*.tsx`, import `mediaImport.ts` |
+| Reusable controls (Slider, NumField, ParamRow, Popup, ContextMenu) | `src/ui/controls/` |
+| Render dialog / output formats | `src/ui/RenderSheet.tsx`, `src/ui/FormatPicker.tsx` |
+| Boot, depth-job polling, shortcuts | `src/app/*.ts` |
+| Photo/video → particle targets (classic script, not TS) | `js/targets.js`, loaded by `src/engine/bridge.ts` |
+| HTTP API, encode, ProRes master, media library, depth jobs | `tools/studio_server.py` (route list in its docstring) |
+| AI depth (Depth Anything V2) / optical-flow push / fg-bg bake | `tools/make_depth.py`, `tools/make_flow.py`, `tools/bake_layers.py`; they run in the `D:\depth-ai\venv` Python |
+| Song analysis / bar-exact edits (repeat bars, restore) | `tools/song_analyse.py`, `tools/song_edit.py` |
+
+The biggest files are `project.ts` (1300 lines), `engine.ts` (860), `derive.ts` (740), `runtime.ts` (550) and `glsl.ts` (500). **Do not read them whole.**
+
+## Commands (run from `studio3/`, in Bash)
+```bash
+npx oxfmt <only the files you changed>      # never bare `npx oxfmt` while another session is working
+npx tsc -p tsconfig.json                    # quick type-check (~5 s)
+npm run check                               # oxlint + oxfmt --check + typecheck + vite build (what "done" means)
+npm run build                               # rebuild dist/ (the served app)
+REACT_COMPILER_LOG=1 npx vite build         # show components React Compiler skipped
+```
+**The user sees `dist/`, not `src/`.** The studio at `http://127.0.0.1:8771/studio3/dist/index.html` serves the built bundle. After any `src` change, run `npm run build` (or keep `npm run watch` in the background) and tell the user to **reload (F5)**. "I don't see the changes" almost always means the build or the reload was missed. Server (`studio_server.py`) changes need a **server restart**.
+
+## Restart the studio server safely
+Use `~/.claude/skills/wyhi-studio/scripts/restart-server.ps1`. It refuses to run while a render is writing frames or a depth job is running, kills only `studio_server.py`, restarts it hidden and prints the media count. Run `python -I -m py_compile tools/studio_server.py` first.
+
+## Verify in the browser (no screenshots needed for logic)
+`window.__studio3` (`RT` in runtime.ts) exposes `E` engine, `T` targets, `C` compiled project, `store` (Zustand), `play`, `drawAt(t)`, `still(t, n, {w,h})` and `renderApi.{renderRange, measureRender, presets}`.
+- Wait for boot: `await R.T.ensureAll([...new Set(['nebula', ...R.C.P.clips.map(c => c.subject)])])`.
+- A still at time t: `await R.still(t, 90001, {w:540,h:960})` writes `frames/90001.jpg`. Read that file to look at it. Use numbers ≥ 90000 for test frames and delete them afterwards.
+- Timing: `await R.renderApi.measureRender(R.renderApi.presets(fmt).final, t)`.
+- "studio is busy": a render or playback is running. Stop it (`R.render.stop = true`) or wait. Don't fight it.
+- Pane hidden means throttled rendering and 45 s JS timeouts (see the global rules).
+
+## A/B before claiming "better" (visual changes)
+1. Before editing, take stills at 3 fixed timestamps (an intro moment, drop 1 at 0:39.79, a video clip) into the scratchpad.
+2. Make the change, rebuild, take the same stills.
+3. Stack them with `ffmpeg -i before.jpg -i after.jpg -filter_complex hstack ab.jpg`, look at the result, and send the user `ab.jpg`.
+4. If the user says it is worse: revert first (`git diff`/`git checkout -- file`), ask what to keep, then iterate.
+
+## Renders
+- Draft (half res, 30 fps) is fast, about 50 fps. Final (1080×1920, 60 fps, 4 passes) and Master (ProRes 10-bit, 8 passes, about 0.21 s/frame, about 38 min for the song) must run in the **background**. Measure the first frames before you give an ETA.
+- Output goes to `renders/<name>.mp4|.mov`. Frames go to `frames/` (git-ignored). Media goes to `assets/media/` (git-ignored, large).
+
+## Data rules
+- `assets/media.json` and `assets/songs/<id>/` hold the user's library and songs. Removing an item moves its files to `_removed/`. Never hard-delete.
+- The user's own project saves (for example `Downloads\wyhi-project.json`) belong to the user. Read them, don't overwrite them.
+- Commit only when asked. The user usually says "commit" then "push main".
