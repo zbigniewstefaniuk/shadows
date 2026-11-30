@@ -1274,6 +1274,71 @@ canvas.curve {
   color: var(--t3);
   margin-top: 5px;
 }
+/* emitter speed checker: layer speed graph over the emitter's range */
+.speedcheck {
+  border-bottom: 0;
+  padding: 8px 0 4px;
+}
+.sc-graph {
+  display: block;
+  width: 100%;
+  height: 44px;
+  margin-top: 8px;
+  background: var(--field);
+  border: 1px solid var(--sep2);
+  border-radius: 6px;
+}
+.sc-graph polyline {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.4;
+  vector-effect: non-scaling-stroke;
+}
+.sc-graph .sc-zone {
+  fill: rgba(255, 69, 58, 0.14);
+}
+.sc-graph .sc-thr {
+  stroke: rgba(255, 105, 97, 0.9);
+  stroke-dasharray: 3 3;
+  vector-effect: non-scaling-stroke;
+}
+.sc-graph .sc-head {
+  stroke: var(--yellow);
+  vector-effect: non-scaling-stroke;
+}
+/* life ramps: preview + quick picks */
+.ramp {
+  padding: 6px 0 4px;
+}
+.ramp .easeprev {
+  display: block;
+  width: 100%;
+  height: 40px;
+}
+.ramp .easeprev polyline {
+  vector-effect: non-scaling-stroke;
+}
+.ramp-bar {
+  height: 14px;
+  border-radius: 4px;
+  border: 1px solid var(--sep2);
+}
+.ramp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+.ramp-chips .swatch {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.ramp-chips .swatch i {
+  width: 18px;
+  height: 8px;
+  border-radius: 2px;
+}
 .easeprev {
   background: var(--field);
   border: 1px solid var(--sep2);
@@ -1317,6 +1382,62 @@ canvas.curve {
 }
 .sh-title {
   flex: 1;
+}
+/* a collapsed group's one-line summary (emitter inspector) */
+.sh-sum {
+  font-weight: 400;
+  font-size: 11px;
+  color: var(--t3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 55%;
+  text-transform: none;
+  letter-spacing: 0;
+}
+/* emitter activity: the bar range, with the spans where particles are alive */
+.activity {
+  padding: 8px 12px 10px;
+  border-bottom: 1px solid var(--sep);
+  font-size: 11px;
+  color: var(--t2);
+}
+.activity.off {
+  color: var(--t3);
+}
+.act-bar {
+  position: relative;
+  height: 10px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+}
+.act-bar i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 2px;
+  background: rgba(255, 105, 97, 0.75);
+}
+.activity.live .act-bar i {
+  background: #ff6961;
+}
+.act-bar b {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--yellow);
+}
+.act-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 6px;
+}
+.act-text .warn {
+  color: #ffb340;
 }
 /* slider */
 .slider {

@@ -73,9 +73,15 @@ uniform vec3 uC,uTint,uAcc; uniform vec2 uZsA,uZsB; uniform vec3 uEye; uniform f
 uniform int uMode; uniform float uLocal,uIgn,uFo,uSeed,uLo,uHand,uCrest,uWave,uCurl,uFz; uniform vec4 uSw,uFl; uniform vec2 uSwC;   // transition style (see main)
 uniform vec2 uJit;   // supersampling: x = particle spacing at size byte 64 (0 = off), y = pass seed
 uniform float uTurbA,uSwirlA,uLiftA,uGlowA,uDustK;   // ambient forces: always on, in and out of transitions (never gated by uLocal)
+uniform float uPush,uPushSwirl,uPushFade;   // motion push (video clips with a push panel): strength, swirl, fade of thrown particles
 uniform float uFeather; uniform vec2 uEdge;   // edge feather width; per target 0 = shape, 1 = photo (ray-corrected), 2 = video
 uniform float uMaskOcc;   // 1 = 2.5D mask occlusion (only when depth compositing is off)
 uniform vec2 uHasMask;   // x / y: target A / B has a subject mask (photos with a cut-out subject)
+/* exact shortcuts set per evaluation by the engine (the output is the same, the work is not):
+   uSame 1 = A and B are the same target (no transition): B is A, computed once.
+   uCalm 1 = the air-speed bound over every particle's current and previous life cycle is under the lowest grip, so no
+             particle can be torn off: skip the per-particle air-speed tests. */
+uniform float uSame,uCalm;
 // oP.w = alpha + 4 * (solid + 2 * test): solid = rests on the image surface (writes the front depth),
 // test = can be hidden behind it (0 never, 1 as subject volume, 2 as background plate)
 layout(location=0) out vec4 oP; layout(location=1) out vec4 oC;
@@ -87,15 +93,29 @@ float occl(vec3 q,sampler2D M,vec2 zs){ float vis=1.0;
     vec2 xy=(uEye.xy+(q.xy-uEye.xy)*t)*uDref/(uDref-z), uv=vec2((xy.x/0.75+1.0)*0.5,(1.0-xy.y)*0.5);
     if(uv.x>0.0&&uv.x<1.0&&uv.y>0.0&&uv.y<1.0) vis=min(vis,1.0-textureLod(M,uv,0.0).r); }
   return vis; }
-void unpack(inout vec4 P,inout vec3 c,sampler2D vid){
- if(P.w>9.5){ float asp=P.w-10.0; vec2 uv=P.xy,vu=uv;   // RGB-D stacked video: colour top half, AI depth bottom half
+// video (u, v) runs a little past 0..1 (overscan): real frame content where the crop left some, mirrored beyond the frame
+vec2 mirror01(vec2 x){ return clamp(1.0-abs(1.0-abs(x)),0.0,1.0); }
+/* Motion push (tools/make_flow.py): the clip's own motion, above a speed threshold, as a displacement field D (uv units)
+   advected with the content and relaxing back (water drag). Stored sqrt-encoded around grey 0.5, full scale PUSH_DMAX. */
+const float PUSH_DMAX=0.35;
+float pushDec(float q){ float e=q*2.0-1.0; return sign(e)*e*e*PUSH_DMAX; }
+void unpack(inout vec4 P,inout vec3 c,sampler2D vid,out vec2 push){
+ push=vec2(0.0);
+ if(P.w>19.5){ float asp=P.w-20.0; vec2 uv=P.xy,vu=uv;   // RGB-D + push: colour (0.4 of the height), depth (0.4), push Dx|Dy (0.2)
   if(asp>0.75) vu.x=0.5+(uv.x-0.5)*0.75/asp; else vu.y=0.5+(uv.y-0.5)*asp/0.75;
-  float y=clamp(vu.y,0.002,0.998)*0.5;
+  vu=mirror01(vu); float y=clamp(vu.y,0.003,0.997);
+  c=texture(vid,vec2(vu.x,y*0.4)).rgb; float d=texture(vid,vec2(vu.x,0.4+y*0.4)).r;
+  float py=0.8+clamp(y,0.01,0.99)*0.2, px=clamp(vu.x,0.004,0.996)*0.5;
+  if(uPush>0.001) push=vec2(pushDec(texture(vid,vec2(px,py)).r),pushDec(texture(vid,vec2(0.5+px,py)).r));   // only read when used
+  P=vec4((uv.x*2.0-1.0)*0.75,1.0-2.0*uv.y,(d-0.45)*0.6,1.0); }
+ else if(P.w>9.5){ float asp=P.w-10.0; vec2 uv=P.xy,vu=uv;   // RGB-D stacked video: colour top half, AI depth bottom half
+  if(asp>0.75) vu.x=0.5+(uv.x-0.5)*0.75/asp; else vu.y=0.5+(uv.y-0.5)*asp/0.75;
+  vu=mirror01(vu); float y=clamp(vu.y,0.002,0.998)*0.5;
   c=texture(vid,vec2(vu.x,y)).rgb; float d=texture(vid,vec2(vu.x,0.5+y)).r;
   P=vec4((uv.x*2.0-1.0)*0.75,1.0-2.0*uv.y,(d-0.45)*0.6,1.0); }
  else if(P.w>1.5){ float asp=P.w-2.0; vec2 uv=P.xy,vu=uv;   // plain video: depth from luminance
   if(asp>0.75) vu.x=0.5+(uv.x-0.5)*0.75/asp; else vu.y=0.5+(uv.y-0.5)*asp/0.75;
-  c=texture(vid,vu).rgb; float l=dot(c,vec3(0.3,0.59,0.11));
+  c=texture(vid,mirror01(vu)).rgb; float l=dot(c,vec3(0.3,0.59,0.11));
   P=vec4((uv.x*2.0-1.0)*0.75,1.0-2.0*uv.y,(l-0.4)*0.3,1.0); } }
 float airspeedAt(float tb,vec3 rest){ vec3 a=motApply(tb,rest),b=motApply(tb-1.0/30.0,rest); vec3 v=(a-b)*30.0; return length(v-windField(a,motRow(3,tb).xyz,centreAt(tb))); }
 /* 1 inside the subject, 0 on its outline (soft 1/3-res mask at the particle's rest position). Volume thickness tapers
@@ -122,10 +142,15 @@ vec3 relief(vec3 q,float sm,float fl,float r,float body,float kind){
   vec3 ray=uEye-q; float rz=abs(ray.z)<0.2?(ray.z<0.0?-0.2:0.2):ray.z;   // grazing views: cap the sideways slope
   vec3 dir=mix(ray/rz,vec3(0.0,0.0,1.0),VOL_PARALLAX);   // z component 1: the depth change is exactly off
   return q+dir*off; }
-float edgeF(vec4 P,float kind){   // photos and videos fade into the dark at their borders (light only: depth still writes)
-  if(kind<0.5||uFeather<=0.0) return 1.0;
-  vec2 xy=kind<1.5?P.xy*uDref/(uDref-P.z):P.xy, d=vec2(0.75,1.0)-abs(xy);   // photos: undo the ray-correct scaling
-  return smoothstep(0.0,uFeather,d.x)*smoothstep(0.0,uFeather*1.15,d.y); }
+/* Photos and videos end softly (light only: depth still writes). The fade runs OUTSIDE the image, across its overscan margin
+   (photos 8%, videos 7%: mirrored content), so the picture keeps full brightness right up to its border. It used to fade
+   inward over uFeather units (0.24 = 16% of the width per side), which darkened every edge and rounded the corners black. */
+float edgeF(vec4 P,float kind){
+  if(kind<0.5) return 1.0;
+  vec2 xy=kind<1.5?P.xy*uDref/(uDref-P.z):P.xy, d=vec2(0.75,1.0)-abs(xy);   // photos: undo the ray-correct scaling; d<0 = margin
+  vec2 f=min(vec2(uFeather,uFeather*1.15),vec2(0.105,0.14));   // fade width, kept inside the overscan margin
+  if(f.x<=0.0) return kind<1.5?1.0:step(0.0,min(d.x,d.y));   // no feather: photos keep their baked margin fade, videos a hard edge
+  return smoothstep(-f.x,0.0,d.x)*smoothstep(-f.y,0.0,d.y); }
 float sweepK(vec3 q){   // wavefront order: linear along uSw.xy, radial from uSwC when |uSw.z|=1 (negative = edges first)
   float ln=0.5+0.5*dot(q.xy,uSw.xy), rd=clamp(length((q.xy-uSwC)*vec2(1.0,0.8))/(1.0+0.6*length(uSwC)),0.0,1.0); if(uSw.z<0.0) rd=1.0-rd;
   return clamp(mix(ln,rd,abs(uSw.z)),0.0,1.0); }
@@ -135,10 +160,13 @@ vec3 flowD(vec3 q,float r,float deb){   // where the transition flow carries a p
   return d*uFl.w*(0.6+1.4*r)*mix(0.45,1.0,deb)*exp(uFz*q.z*2.0); }   // uFz: near layers travel further, deep ones less (parallax), none stand still
 void main(){
   ivec2 tc=ivec2(gl_FragCoord.xy); int i=tc.y*1024+tc.x;
-  vec4 A=texelFetch(uPA,tc,0),B=texelFetch(uPB,tc,0),CA=texelFetch(uCA,tc,0),CB=texelFetch(uCB,tc,0);
-  vec3 ca=CA.rgb,cb=CB.rgb; unpack(A,ca,uVA); unpack(B,cb,uVB);
+  bool same=uSame>0.5;
+  vec4 A=texelFetch(uPA,tc,0),CA=texelFetch(uCA,tc,0),B,CB;
+  vec3 ca=CA.rgb,cb; vec2 puA,puB; unpack(A,ca,uVA,puA);
+  if(same){ B=A; CB=CA; cb=ca; puB=puA; }
+  else { B=texelFetch(uPB,tc,0); CB=texelFetch(uCB,tc,0); cb=CB.rgb; unpack(B,cb,uVB,puB); }
   float fa=clamp((A.w-0.25)/0.75,0.0,1.0),fb=clamp((B.w-0.25)/0.75,0.0,1.0);
-  float va=fa<0.98&&uMaskOcc>0.5?mix(occl(A.xyz,uMaskA,uZsA),1.0,fa):1.0, vb=fb<0.98&&uMaskOcc>0.5?mix(occl(B.xyz,uMaskB,uZsB),1.0,fb):1.0;
+  float va=fa<0.98&&uMaskOcc>0.5?mix(occl(A.xyz,uMaskA,uZsA),1.0,fa):1.0, vb=same?va:fb<0.98&&uMaskOcc>0.5?mix(occl(B.xyz,uMaskB,uZsB),1.0,fb):1.0;
   float fi=float(i),r1=hh(fi*0.1031+1.7),r2=hh(fi*0.1173+3.1),r3=hh(fi*0.1379+5.3),r4=hh(fi*0.1559+7.9),r5=hh(fi*0.1733+9.1),r6=hh(fi*0.1913+11.3),r7=hh(fi*0.2087+13.1),r8=hh(fi*0.2269+15.7),r9=hh(fi*0.2441+17.9);
   /* ---- transitions ----
      uMode 0 = morph: every particle travels from its place in A to its place in B on an arc (shapes rearranging).
@@ -146,13 +174,19 @@ void main(){
                out of the same flow and settles; two photos never smear into one another.
      uLocal 1 = the transition forces (turbulence, swirl, lift, glow) act only on particles that are in flight. */
   float smA=CA.a*4.0, smB=CB.a*4.0;
-  vec3 qa=relief(A.xyz,smA,A.w,r9,bodyK(A.xyz,uMaskA,uHasMask.x),uEdge.x), qb=relief(B.xyz,smB,B.w,r9,bodyK(B.xyz,uMaskB,uHasMask.y),uEdge.y);
+  vec3 qa=relief(A.xyz,smA,A.w,r9,bodyK(A.xyz,uMaskA,uHasMask.x),uEdge.x), qb=same?qa:relief(B.xyz,smB,B.w,r9,bodyK(B.xyz,uMaskB,uHasMask.y),uEdge.y);
   if(uJit.x>0.0){   // each render pass samples the surface at other points: the dot pattern (grain) averages out
     vec2 jt=(vec2(hh(fi*0.0713+uJit.y*1.37),hh(fi*0.0917+uJit.y*2.11))-0.5)*uJit.x;
-    if(smoothstep(1.6,2.2,smA)*step(0.99,A.w)<0.5) qa.xy+=jt*smA; if(smoothstep(1.6,2.2,smB)*step(0.99,B.w)<0.5) qb.xy+=jt*smB; }
-  float nA=clamp(0.5+0.9*snoiseGrad(A.xyz*1.1+vec3(3.1,1.7,0.0)).w,0.0,1.0);   // drives lift: never reseeded (no jump at a cut)
-  float nAs=uSeed==0.0?nA:clamp(0.5+0.9*snoiseGrad(A.xyz*1.1+vec3(3.1,1.7,uSeed)).w,0.0,1.0);   // burn order: each cut its own pattern
-  float oA=clamp(mix(0.9*nAs+0.1*r1,sweepK(A.xyz),uSw.w),0.0,1.0);
+    if(smoothstep(1.6,2.2,smA)*step(0.99,A.w)<0.5) qa.xy+=jt*smA;
+    if(same) qb=qa; else if(smoothstep(1.6,2.2,smB)*step(0.99,B.w)<0.5) qb.xy+=jt*smB; }
+  /* the burn order oA matters only inside a transition (a morph at mix 0 or 1 rests at m = 0 or 1 whatever oA is),
+     nA only there and for lift: outside transitions without lift both noise lookups are skipped */
+  bool needO=uMode==1||(uMix>0.0&&uMix<1.0), needLift=uLift!=0.0||uLiftA!=0.0;
+  float nA=0.5,oA=0.0;
+  if(needO||needLift) nA=clamp(0.5+0.9*snoiseGrad(A.xyz*1.1+vec3(3.1,1.7,0.0)).w,0.0,1.0);   // drives lift: never reseeded (no jump at a cut)
+  if(needO){
+    float nAs=uSeed==0.0?nA:clamp(0.5+0.9*snoiseGrad(A.xyz*1.1+vec3(3.1,1.7,uSeed)).w,0.0,1.0);   // burn order: each cut its own pattern
+    oA=clamp(mix(0.9*nAs+0.1*r1,sweepK(A.xyz),uSw.w),0.0,1.0); }
   float deb=step(r8,uDebris), m, fl, ign, side=1.0, gsel, vis, flag, smul, cr=0.0;   // cr: on the wavefront crest
   vec3 p, col, rest;
   if(uMode==0){
@@ -187,15 +221,29 @@ void main(){
   }
   float dustW=smoothstep(1.6,2.2,smul)*step(0.99,flag), photoW=clamp((flag-0.25)/0.75,0.0,1.0);
   vec3 base=rest;
-  float nB=clamp(0.5+0.9*snoiseGrad(base*0.7+vec3(-5.3,2.9,1.3)).w,0.0,1.0);
+  /* motion push: where the footage itself moves fast, a LOOSE SHARE of its particles is thrown along the motion, swirls,
+     thins out and settles back, while the rest of the surface holds (it only bends a little), so the picture sheds
+     particles instead of tearing open. The share grows with the push (at most 45%); r7 = grip, r4 = reach, r2 = depth splash.
+     (First cut displaced every particle in a moving area: arms and sky tore into dark streaky holes.) */
+  float pushed=0.0;
+  { vec2 D=mix(puA,puB,gsel)*vec2(1.5,-2.0); float dm=length(D)*uPush;
+    if(dm>0.0005&&dustW<0.5){
+      float hold=1.0-fl, share=min(dm*5.0,0.45), loose=smoothstep(0.0,0.06,share-r7)*hold;   // transitions own particles in flight
+      pushed=loose;
+      vec2 bend=D*uPush*0.1*hold; rest.xy+=bend;   // the surface bends 10% (still the surface: it stays solid, not "moved")
+      p.xy+=bend+D*uPush*loose*(0.6+1.8*r4);        // loose particles fly 0.6-2.4x the push
+      p.z+=dm*(r2-0.3)*1.2*loose;
+      if(uPushSwirl>0.001) p+=curl(base*2.2+vec3(0.0,0.0,uW*0.6),1)*dm*uPushSwirl*loose; } }
   // a share of particles fly as debris; the rest move quietly. Global transitions dim the quiet ones a little.
   float loc=mix(1.0,fl,uLocal), ampA=mix(0.08,1.0,deb);   // ampA: ambient forces, identical to every non-transition frame
   float amp=mix(ampA,mix(0.4,1.0,deb)*fl,uLocal), alpha=uOpacity*side*(1.0-(1.0-deb)*0.85*uBell*(1.0-uLocal));
   vec3 rd=normalize(p-uC+(vec3(r2,r3,r4)-0.5)*0.9+vec3(0.0,0.0,0.001)), rb=normalize(vec3(rd.xy,rd.z*0.35-0.18));
   float bd=uBurst*(0.35+1.65*r4*r4)*amp; p+=rb*bd; float burstFade=1.0/(1.0+0.9*bd*bd);
-  float tu=uTurb*amp+uTurbA*ampA, lf=uLift*amp+uLiftA*ampA;
+  float tu=uTurb*amp+uTurbA*ampA, lf=uLift*amp+uLiftA*ampA, swk=uSwirl*amp+uSwirlA*ampA;
+  // nB shapes turbulence, swirl and lift: looked up only when one of them acts
+  float nB=0.5; if(tu>0.0005||swk!=0.0||lf!=0.0) nB=clamp(0.5+0.9*snoiseGrad(base*0.7+vec3(-5.3,2.9,1.3)).w,0.0,1.0);
   if(tu>0.0005) p+=curl(base*uNST*0.8+vec3(0.0,0.0,uW*uEvo),min(uOct,2))*tu*(0.35+1.3*nB*nB+0.15*r2);
-  float sw=(uSwirl*amp+uSwirlA*ampA)*(0.35+1.1*nB+0.1*r3)/(1.0+0.35*dot(p.xz-uC.xz,p.xz-uC.xz)); p=rotY(p-uC,sw)+uC;
+  float sw=swk*(0.35+1.1*nB+0.1*r3)/(1.0+0.35*dot(p.xz-uC.xz,p.xz-uC.xz)); p=rotY(p-uC,sw)+uC;
   p.y+=lf*(0.25+1.2*nA+0.2*r1); p.xz+=(vec2(nB,r3)-0.5)*lf*0.9;
   p=mix(p,uC+(vec3(r2,r3,r4)-0.5)*0.03,uCollapse*(0.82+0.18*r2));
   float mov=length(p-rest);   // how far transitions, flow and bursts have carried it off its place in the image
@@ -204,22 +252,24 @@ void main(){
   if(r2<0.07&&uRing>0.002){ float a=r1*6.2832,rr=uRingR*(0.9+0.2*r3); vec3 rp=uC+vec3(cos(a)*rr,(r4-0.5)*0.02*rr+sin(a)*rr*0.55,sin(a)*rr*0.83); p=mix(p,rp,clamp(uRing*1.5,0.0,1.0)); ring=uRing; }
   // ---- physics: once per life cycle, does the air speed this particle feels beat its grip? ----
   vec3 pw; float L=uLife*(1.0+uLifeVar*(2.0*r6-1.0)), ph=r5*L, k=floor((uT-ph)/L), tb=ph+k*L, grip=uGrip*(1.0+uGripVar*(2.0*r7-1.0));
-  if(airspeedAt(tb,rest)>grip){
+  if(uCalm<0.5&&airspeedAt(tb,rest)>grip){
     torn=1.0;
     float wb=motRow(3,tb).w, e=max(uW-wb,0.0), age=uT-tb;
     vec3 p0=motApply(tb,p), v0=(p0-motApply(tb-1.0/30.0,p))*30.0*uInherit;   // it keeps the momentum it had
     pw=p0+flight(p0,v0,e,wb); alpha*=1.0-smoothstep(0.55*L,L,age);
   } else {
     pw=motApply(uT,p);
-    if(airspeedAt(tb-L,rest)>grip){ float a=clamp((uT-tb)/uReform,0.0,1.0); alpha*=a*a*(3.0-2.0*a); }   // re-materialise after a flight
+    if(uCalm<0.5&&airspeedAt(tb-L,rest)>grip){ float a=clamp((uT-tb)/uReform,0.0,1.0); alpha*=a*a*(3.0-2.0*a); }   // re-materialise after a flight
   }
   float glow=(uGlow*loc+uGlowA)*(0.6+0.8*r4);
   alpha*=burstFade*mix(1.0,(0.18+2.2*pow(r6,6.0))*uDustK,dustW);   // uDustK: dust brightness (dark opening)
+  alpha*=1.0-uPushFade*pushed*(0.3+0.7*r6); smul*=1.0-0.4*pushed;   // thrown particles thin out and shrink as they fly
   vec3 lin=pow(max(col,vec3(0.0)),vec3(2.2)); float l=dot(lin,vec3(0.2126,0.7152,0.0722));
   float red=clamp((col.r-max(col.g,col.b))*2.2,0.0,1.0);
   lin=mix(lin,mix(vec3(l),lin,red),uMono)*uTint*mix(uGA,uGB,gsel);
   lin=mix(lin,vec3(1.0,0.92,0.86)*max(l,0.25),clamp(glow*0.3,0.0,0.5));
   if(r1>0.95) lin=mix(lin,uAcc*1.4,clamp(glow*0.9,0.0,1.0));
+  lin*=1.0+pushed*(0.5+1.5*r6*r6);   // thrown particles glint (smaller, brighter specks: light per particle stays about the same)
   // ignition: the particle flares as it tears off (accent or white-hot ember), then cools as it flies
   float ig=clamp(ign*uIgn,0.0,1.5)*(1.0-dustW);
   if(ig>0.001) lin=mix(lin,mix(uAcc*1.3,vec3(1.0,0.93,0.86),step(0.7,r3)*deb)*(l*1.6+0.02),clamp(ig*0.8,0.0,0.85));
@@ -240,12 +290,16 @@ precision highp float; precision highp int; precision highp sampler2D;
 uniform sampler2D uEm,uSrcP,uSrcC;
 uniform int uType,uDir,uMode,uColorMode,uSizeLife,uOpLife,uSrcN,uEmN;
 uniform float uT,uW,uT0,uT1,uTB,uRateMax,uLife,uLifeVar,uSizeVar,uSpread,uDirX,uDirY,uVelVar,uInheritE,uGain,uSeed;
-uniform vec3 uSizeXYZ,uColA,uColB;
+uniform vec3 uSizeXYZ,uColA,uColB,uColC;
+uniform int uColStops,uColEase,uSzEase; uniform float uColMid,uSzMid; uniform vec3 uSzR;   // life ramps: colour A→(C)→B, size birth/middle/death
 layout(location=0) out vec4 oP; layout(location=1) out vec4 oC;
 ${NOISE}
 ${PHYS}
 vec4 emRow(int r,float t){ float f=clamp(t*60.0,0.0,float(uEmN)-1.001); int n=int(f); float u=f-float(n); return mix(texelFetch(uEm,ivec2(n,r),0),texelFetch(uEm,ivec2(n+1,r),0),u); }
 vec3 sph(float a,float b){ float z=2.0*a-1.0,r=sqrt(max(0.0,1.0-z*z)),ph=6.2831853*b; return vec3(r*cos(ph),z,r*sin(ph)); }
+float lifeEase(float a,int k){ return k==1?a*a*(3.0-2.0*a):k==2?a*a:k==3?1.0-(1.0-a)*(1.0-a):a; }   // linear / smooth / in / out
+// position of age a between three stops (middle at m): 0..1 inside the active segment, eased per segment
+vec2 seg3(float a,float m,int k){ m=clamp(m,0.01,0.99); return a<m?vec2(0.0,lifeEase(a/m,k)):vec2(1.0,lifeEase((a-m)/(1.0-m),k)); }
 void main(){
   ivec2 tc=ivec2(gl_FragCoord.xy); int j=tc.y*1024+tc.x; float fj=float(j)+uSeed;
   float Pm=uLife*(1.0+uLifeVar),tb,k=0.0;
@@ -264,22 +318,33 @@ void main(){
   else if(fromLayer){
     int idx=int(h3*float(uSrcN-1)); ivec2 st=ivec2(idx&1023,idx>>10); vec4 sp=texelFetch(uSrcP,st,0); vec4 sc=texelFetch(uSrcC,st,0);
     if(sc.a*4.0>1.6||sp.w>1.5) return;                     // skip dust / video placeholders
-    src=sp.xyz; birth=motApply(tb,src)+epos; if(uColorMode==2) col=pow(sc.rgb,vec3(2.2));
+    src=sp.xyz; birth=motApply(tb,src)+epos; if(uColorMode==2||uColorMode==3) col=pow(sc.rgb,vec3(2.2));
   }
   vec3 rnd=sph(h6,h7),dir;
   if(uDir==0) dir=(uType==0||length(birth-epos)<1e-4)?rnd:normalize(birth-epos);
   else if(uDir==1) dir=rnd;
   else if(uDir==2){ float p=radians(uDirX),hd=radians(uDirY); dir=vec3(cos(p)*sin(hd),sin(p),cos(p)*cos(hd)); }
-  else { float a=6.2831853*h6; dir=vec3(cos(a),0.0,sin(a)); }
+  else if(uDir==3){ float a=6.2831853*h6; dir=vec3(cos(a),0.0,sin(a)); }
+  else {   // 4 along / 5 against the layer's motion where the particle is born (spins fling tangentially)
+    const float dt=1.0/60.0;
+    vec3 mv=(emRow(0,tb).xyz-emRow(0,tb-dt).xyz)/dt;
+    mv+=fromLayer?(motApply(tb,src)-motApply(tb-dt,src))/dt:(centreAt(tb)-centreAt(tb-dt))/dt;
+    dir=length(mv)>1e-3?normalize(mv)*(uDir==5?-1.0:1.0):rnd;
+  }
   if(uDir!=1) dir=normalize(mix(dir,rnd,clamp(uSpread,0.0,1.0))+vec3(0.0,1e-5,0.0));
   vec3 v0=dir*e1.x*(1.0+uVelVar*(2.0*h8-1.0));
   if(uInheritE>0.0){ vec3 ev=(emRow(0,tb).xyz-emRow(0,tb-1.0/30.0).xyz)*30.0; if(fromLayer) ev+=(motApply(tb,src)-motApply(tb-1.0/30.0,src))*30.0; v0+=ev*uInheritE; }
   float wb=motRow(3,tb).w,e=max(uW-wb,0.0);
   vec3 pw=birth+flight(birth,v0,e,wb);
   float a=clamp(age/life,0.0,1.0);
-  float sz=uSizeLife==0?1.0:uSizeLife==1?(0.3+0.7*a):uSizeLife==2?(1.0-0.85*a):sqrt(max(sin(3.14159*a),0.0));
+  float sz=uSizeLife==0?1.0:uSizeLife==1?(0.3+0.7*a):uSizeLife==2?(1.0-0.85*a):uSizeLife==3?sqrt(max(sin(3.14159*a),0.0)):1.0;
+  if(uSizeLife==4){ vec2 q=seg3(a,uSzMid,uSzEase); sz=q.x<0.5?mix(uSzR.x,uSzR.y,q.y):mix(uSzR.y,uSzR.z,q.y); }
   float op=uOpLife==0?(1.0-a):uOpLife==1?smoothstep(0.0,0.12,a)*(1.0-smoothstep(0.6,1.0,a)):1.0;
-  if(uColorMode==1) col=mix(uColA,uColB,a);
+  if(uColorMode==1||uColorMode==3){   // ramp (3 = starts from the layer's own colour)
+    vec3 c0=uColorMode==3?col:uColA;
+    if(uColStops==3){ vec2 q=seg3(a,uColMid,uColEase); col=q.x<0.5?mix(c0,uColC,q.y):mix(uColC,uColB,q.y); }
+    else col=mix(c0,uColB,lifeEase(a,uColEase));
+  }
   oP=vec4(pw,op*e1.y); oC=vec4(col*e1.z*uGain,sz*(1.0+uSizeVar*(2.0*h9-1.0)));
 }`;
 

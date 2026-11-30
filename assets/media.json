@@ -195,5 +195,12 @@
   "depth": "assets/media/m710848889_9780606949_depth.png",
   "fx": 0.5,
   "fy": 0.45
+ },
+ {
+  "id": "new_york_night_2_u_u",
+  "type": "video",
+  "label": "new york night 2 u understood the assignment \ud83e\udee1 thank u",
+  "src": "assets/media/new_york_night_2_u_u.mp4",
+  "duration": 30.067
  }
 ]

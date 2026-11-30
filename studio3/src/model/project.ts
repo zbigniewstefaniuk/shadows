@@ -218,7 +218,17 @@ export const SCENE_GROUPS: ParamGroup[] = [
   [
     'Image particles',
     [
-      N('size', 'Particle size', 0.4, 2.5, 0.05, '×', 1.3, false, 'Coverage only: light per particle stays constant.'),
+      N(
+        'size',
+        'Particle size',
+        0.4,
+        3,
+        0.05,
+        '×',
+        2.2,
+        false,
+        'Coverage only: light per particle stays constant. About 2.2 keeps the surface smooth enough to survive Instagram/TikTok compression (1.3 turned into blocky mush).',
+      ),
       N('sizeVar', 'Size random', 0, 100, 1, '%', 30),
       N('depth', 'Depth relief', 0, 3, 0.05, '×', 1.2, true, 'How far the AI depth pushes particles forward.'),
       N(
@@ -253,7 +263,7 @@ export const SCENE_GROUPS: ParamGroup[] = [
         '',
         0.24,
         false,
-        'Photos and videos fade into the dark at their borders instead of ending in a hard edge.',
+        'Photos and videos end in a soft fade just outside their border (into a mirrored margin) instead of a hard edge; the picture itself keeps full brightness.',
       ),
       N(
         'solid',
@@ -267,6 +277,24 @@ export const SCENE_GROUPS: ParamGroup[] = [
         "Particles behind the image's front surface fade out, so the subject hides what is behind it (no ghosting). 0% = the old fully additive look.",
       ),
       B('faceCam', 'Face the camera', true, 'The image turns with orbiting cameras (2.5D photos look best).'),
+    ],
+  ],
+  [
+    'Motion push · video',
+    [
+      N(
+        'push',
+        'Push strength',
+        0,
+        3,
+        0.05,
+        '×',
+        1,
+        true,
+        'Where the footage itself moves fast (arms, lights, crowd), its particles are thrown along the motion and settle back; slow motion barely moves them. Needs a clip baked with tools/make_flow.py.',
+      ),
+      N('pushSwirl', 'Push swirl', 0, 3, 0.05, '×', 0.6, true, 'How much thrown particles curl and eddy, like water.'),
+      N('pushFade', 'Push fade', 0, 1, 0.05, '', 0.5, true, 'How much thrown particles thin out while they fly.'),
     ],
   ],
   [
@@ -506,11 +534,11 @@ export const LOOK_GROUPS: ParamGroup[] = [
 ];
 export const EMITTER_GROUPS: ParamGroup[] = [
   [
-    'Emitter',
+    'Emission',
     [
       S(
         'type',
-        'Emitter type',
+        'Emit from',
         {
           point: 'Point',
           box: 'Box',
@@ -520,29 +548,122 @@ export const EMITTER_GROUPS: ParamGroup[] = [
           logo: 'Layer (logo outline)',
         },
         'point',
+        'Layer: particles are born on the picture itself and move with it. Point / box / sphere / disc: a shape you place in the scene (drag it in the viewer).',
       ),
       S('mode', 'Emission', { continuous: 'Continuous (particles/sec)', explode: 'Explode (one burst)' }, 'continuous'),
-      N('rate', 'Particles/sec', 0, 60000, 10, '', 3000, true),
+      N('rate', 'Particles / second', 0, 60000, 10, '', 3000, true),
       N('burst', 'Burst particles', 1000, 262144, 1000, '', 40000),
       N('burstAt', 'Burst at bar', -1, 100, 0.25, 'bar', 22),
-      N('posX', 'Position X', -4, 4, 0.01, '', 0, true),
-      N('posY', 'Position Y', -4, 4, 0.01, '', 0, true),
-      N('posZ', 'Position Z', -6, 4, 0.01, '', 0, true),
-      N('sizeX', 'Emitter size X', 0, 8, 0.05, '', 1),
-      N('sizeY', 'Emitter size Y', 0, 8, 0.05, '', 1),
-      N('sizeZ', 'Emitter size Z', 0, 8, 0.05, '', 1),
+    ],
+  ],
+  [
+    'Position & shape',
+    [
+      N(
+        'posX',
+        'Position X',
+        -4,
+        4,
+        0.01,
+        '',
+        0,
+        true,
+        'Left / right. Easier: drag the emitter’s handle in the viewer.',
+      ),
+      N('posY', 'Position Y', -4, 4, 0.01, '', 0, true, 'Down / up. Easier: drag the emitter’s handle in the viewer.'),
+      N(
+        'posZ',
+        'Position Z',
+        -6,
+        4,
+        0.01,
+        '',
+        0,
+        true,
+        'Away / toward the camera. Shift-drag the handle in the viewer.',
+      ),
+      N('sizeX', 'Shape width', 0, 8, 0.05, '', 1),
+      N('sizeY', 'Shape height', 0, 8, 0.05, '', 1),
+      N('sizeZ', 'Shape depth', 0, 8, 0.05, '', 1),
+    ],
+  ],
+  [
+    'Direction & speed',
+    [
       S(
         'dir',
         'Direction',
-        { outwards: 'Outwards', uniform: 'Uniform', directional: 'Directional', disc: 'Disc' },
+        {
+          outwards: 'Outwards',
+          uniform: 'Uniform',
+          directional: 'Directional',
+          disc: 'Disc',
+          motion: 'Along layer motion',
+          trail: 'Against motion (trail)',
+        },
         'outwards',
+        'Along layer motion: each particle leaves the way the layer is moving where it is born (a spinning layer flings them off tangentially).',
       ),
       N('dirX', 'Direction pitch', -90, 90, 1, '°', 90),
       N('dirY', 'Direction heading', -180, 180, 1, '°', 0),
-      N('spread', 'Direction spread', 0, 100, 1, '%', 20),
-      N('vel', 'Velocity', 0, 12, 0.05, 'u/s', 1.2, true),
-      N('velVar', 'Velocity random', 0, 100, 1, '%', 50),
-      N('inherit', 'Velocity from motion', 0, 200, 1, '%', 0),
+      N(
+        'spread',
+        'Direction spread',
+        0,
+        100,
+        1,
+        '%',
+        20,
+        false,
+        '0 = all particles leave the same way, 100 = any way.',
+      ),
+      N('vel', 'Speed', 0, 12, 0.05, 'u/s', 1.2, true, 'How fast particles leave (1 u/s = 20 mph).'),
+      N('velVar', 'Speed random', 0, 100, 1, '%', 50),
+      N(
+        'inherit',
+        'Carry layer motion',
+        0,
+        200,
+        1,
+        '%',
+        0,
+        false,
+        'Particles keep this share of the speed the emitter (or the layer, for layer emitters) had when they were born.',
+      ),
+    ],
+  ],
+  [
+    'Speed trigger',
+    [
+      S(
+        'trigger',
+        'Emit when',
+        { always: 'Always', speed: 'Layer is moving fast' },
+        'always',
+        'Like holding on to a moving car: below the threshold nothing happens, above it particles fly off.',
+      ),
+      N(
+        'trigMph',
+        'Speed threshold',
+        0,
+        200,
+        1,
+        'mph',
+        70,
+        false,
+        'The layer speed (its fastest point, wind not counted) where emission starts. The HUD shows the layer speed live.',
+      ),
+      N(
+        'trigRamp',
+        'Full rate after',
+        0,
+        80,
+        1,
+        'mph',
+        10,
+        false,
+        'Emission ramps from nothing at the threshold to the full rate this many mph above it (0 = a hard switch). Explode bursts on the first crossing.',
+      ),
     ],
   ],
   [
@@ -552,33 +673,88 @@ export const EMITTER_GROUPS: ParamGroup[] = [
       N('lifeVar', 'Life random', 0, 100, 1, '%', 40),
       N('psize', 'Size', 0.2, 8, 0.05, '', 1.5),
       N('psizeVar', 'Size random', 0, 100, 1, '%', 50),
+      N('opacity', 'Opacity', 0, 100, 1, '%', 80, true),
+      S('opLife', 'Opacity over life', { fade: 'Fade out', inout: 'Fade in & out', constant: 'Constant' }, 'inout'),
+      N('glow', 'Brightness', 0, 4, 0.05, '', 1, true),
+    ],
+  ],
+  [
+    'Size over life',
+    [
       S(
         'sizeLife',
         'Size over life',
-        { constant: 'Constant', grow: 'Grow', shrink: 'Shrink', pulse: 'Swell & fade' },
+        { constant: 'Constant', grow: 'Grow', shrink: 'Shrink', pulse: 'Swell & fade', ramp: 'Custom ramp' },
         'shrink',
       ),
-      N('opacity', 'Opacity', 0, 100, 1, '%', 80, true),
-      S('opLife', 'Opacity over life', { fade: 'Fade out', inout: 'Fade in & out', constant: 'Constant' }, 'inout'),
+      N('sizeA', 'Size at birth', 0, 300, 1, '%', 100),
+      N('sizeM', 'Size at middle', 0, 300, 1, '%', 60),
+      N('sizeB', 'Size at death', 0, 300, 1, '%', 0),
+      N('sizeMid', 'Middle at', 1, 99, 1, '% of life', 50),
+      S(
+        'sizeEase',
+        'Ramp curve',
+        { linear: 'Linear', smooth: 'Smooth', in: 'Ease in (late)', out: 'Ease out (early)' },
+        'smooth',
+      ),
+    ],
+  ],
+  [
+    'Colour over life',
+    [
       S(
         'colorMode',
         'Colour',
-        { single: 'Single colour', gradient: 'Over life (A → B)', layer: 'From layer' },
+        {
+          single: 'Single colour',
+          gradient: 'Over life (ramp)',
+          layer: 'From layer',
+          layerRamp: 'From layer → ramp',
+        },
         'gradient',
+        'From layer → ramp: particles are born with the picture’s colour and age into the ramp’s later colours.',
       ),
-      C('color', 'Colour A', '#ffffff'),
-      C('color2', 'Colour B', '#ff2a3d'),
-      N('glow', 'Brightness', 0, 4, 0.05, '', 1, true),
+      S('colStops', 'Ramp stops', { 2: 'Two colours', 3: 'Three colours' }, '2'),
+      C('color', 'Start colour', '#ffffff'),
+      C('color3', 'Middle colour', '#ffb347'),
+      C('color2', 'End colour', '#ff2a3d'),
+      N('colMid', 'Middle at', 1, 99, 1, '% of life', 35),
+      S(
+        'colEase',
+        'Ramp curve',
+        { linear: 'Linear', smooth: 'Smooth', in: 'Ease in (late)', out: 'Ease out (early)' },
+        'linear',
+      ),
     ],
   ],
   [
     'Physics',
     [
-      N('gravity', 'Gravity', -5, 5, 0.05, '', 0),
-      N('airRes', 'Air resistance', 0, 10, 0.05, '', 1),
-      N('windAffect', 'Wind affect', 0, 200, 1, '%', 100),
-      N('turb', 'Turbulence', 0, 3, 0.05, '', 0.6),
-      N('nscale', 'Turbulence scale', 0.2, 4, 0.05, '', 0.8),
+      N(
+        'gravity',
+        'Gravity',
+        -5,
+        5,
+        0.05,
+        '',
+        0,
+        false,
+        'Positive pulls down, negative makes particles rise (embers).',
+      ),
+      N(
+        'airRes',
+        'Air resistance',
+        0,
+        10,
+        0.05,
+        '',
+        1,
+        false,
+        'How quickly particles slow down and drift with the air.',
+      ),
+      N('windAffect', 'Wind affect', 0, 200, 1, '%', 100, false, 'How much the scene wind carries them.'),
+      N('turb', 'Turbulence', 0, 3, 0.05, '', 0.6, false, 'Swirling, smoke-like wander.'),
+      N('nscale', 'Turbulence scale', 0.2, 4, 0.05, '', 0.8, false, 'Larger = finer, busier swirls.'),
     ],
   ],
 ];
@@ -614,7 +790,7 @@ export const sceneDefaults = (v: Variant): Scene => {
 };
 
 /* ======================= emitter presets ======================= */
-export type EmitterPreset = 'sparks' | 'dust' | 'embers' | 'ring' | 'logo' | 'shed';
+export type EmitterPreset = 'sparks' | 'dust' | 'embers' | 'ring' | 'logo' | 'shed' | 'flyoff';
 /** an emitter fresh from a preset: placed and given an id by the store */
 export type EmitterDraft = Omit<Emitter, 'id' | 'enabled' | 'start' | 'end'> & Partial<Emitter>;
 // the emitter specs cover every Emitter parameter field
@@ -748,6 +924,38 @@ export const EMITTER_PRESETS: Record<EmitterPreset, (v: Variant) => EmitterDraft
       turb: 0.8,
       glow: 1,
     }),
+  flyoff: v =>
+    em('Speed fly-off', {
+      type: 'layer',
+      rate: 12000,
+      trigger: 'speed',
+      trigMph: 70,
+      trigRamp: 10,
+      dir: 'motion',
+      spread: 15,
+      vel: 1.6,
+      velVar: 60,
+      inherit: 60,
+      life: 1.6,
+      lifeVar: 45,
+      psize: 1.1,
+      sizeLife: 'ramp',
+      sizeA: 100,
+      sizeM: 70,
+      sizeB: 0,
+      sizeMid: 40,
+      sizeEase: 'smooth',
+      opLife: 'fade',
+      colorMode: 'layerRamp',
+      colStops: '3',
+      color3: '#ffffff',
+      color2: VARIANTS[v].hex,
+      colMid: 25,
+      colEase: 'smooth',
+      airRes: 1.4,
+      turb: 0.7,
+      glow: 1.2,
+    }),
 };
 export const EMITTER_PRESET_LABELS: Record<EmitterPreset, string> = {
   sparks: 'Sparks burst',
@@ -756,7 +964,26 @@ export const EMITTER_PRESET_LABELS: Record<EmitterPreset, string> = {
   dust: 'Dust drift',
   logo: 'Logo trace',
   shed: 'Image shed',
+  flyoff: 'Speed fly-off',
 };
+
+/* colour-over-life ramps the inspector offers as one-click starting points (start → middle → end) */
+export const COLOR_RAMPS: { name: string; stops: [string, string, string] }[] = [
+  { name: 'Spark', stops: ['#ffffff', '#ffd27a', '#ff2a3d'] },
+  { name: 'Fire', stops: ['#fff4d6', '#ff8a1f', '#6a0b0b'] },
+  { name: 'Ice', stops: ['#ffffff', '#8fd8ff', '#1b3d9a'] },
+  { name: 'Neon', stops: ['#e9fbff', '#ff3df2', '#3a2bff'] },
+  { name: 'Ash', stops: ['#ffffff', '#9a9a9a', '#1a1a1a'] },
+  { name: 'Gold', stops: ['#fffbe8', '#ffc843', '#7a4a00'] },
+];
+/* size-over-life ramp shapes (birth, middle, death %, middle at %) */
+export const SIZE_RAMPS: { name: string; v: [number, number, number, number] }[] = [
+  { name: 'Shrink', v: [100, 60, 0, 50] },
+  { name: 'Grow', v: [20, 70, 100, 50] },
+  { name: 'Pop', v: [0, 140, 30, 15] },
+  { name: 'Swell', v: [10, 100, 10, 50] },
+  { name: 'Linger', v: [100, 95, 0, 85] },
+];
 
 /* ======================= default project ======================= */
 /** v2's speed column, now a wind track */

@@ -77,13 +77,29 @@ function Hud() {
   const t = usePlay(s => Math.round(s.t * 15) / 15);
   const grip = useStudio(s => Number(s.valueAt('grip', t))),
     gripVar = useProject(p => p.scene.gripVar),
-    status = useStudio(s => s.status);
+    status = useStudio(s => s.status),
+    emitters = useProject(p => p.emitters);
   const speed = RT.C ? RT.C.speedAt(t) : 0,
+    layer = RT.C ? RT.C.layerSpeedAt(t) : 0,
     [, , sectionName] = sectionAt(tBar(t)),
-    share = tearShare(speed, grip, gripVar);
+    share = tearShare(speed, grip, gripVar),
+    bar = tBar(t);
+  // speed-triggered emitters in range: are any of them past their threshold right now?
+  const armed = emitters.filter(e => e.enabled !== false && e.trigger === 'speed' && bar >= e.start && bar <= e.end),
+    firing = armed.filter(e => layer >= e.trigMph);
   return (
     <div className="hud">
       <span>{sectionName}</span>
+      <span
+        className={firing.length ? 'hot' : ''}
+        title={
+          'Speed checker: how fast the layer itself moves (its fastest point, wind not counted)' +
+          (armed.length ? ` · triggers: ${armed.map(e => `${e.name} > ${e.trigMph}`).join(', ')}` : '')
+        }
+      >
+        layer {layer.toFixed(0)} mph
+        {firing.length ? ` · ${firing.map(e => e.name).join(', ')}` : ''}
+      </span>
       <span
         className={share > 0 ? 'hot' : ''}
         title="Fastest air speed any part of the image feels right now (motion + wind) · fall-off speed"

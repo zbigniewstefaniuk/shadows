@@ -1,6 +1,6 @@
 import { NMAX, type Engine, type GpuTarget } from './engine.ts';
 import { DUR, smooth, fadeOutGain } from '../model/song.ts';
-import type { Compiled, CompiledEmitter, FrameState } from '../model/derive.ts';
+import { emitterLive, type Compiled, type CompiledEmitter, type FrameState } from '../model/derive.ts';
 
 type Vec3 = [number, number, number];
 /** column-major 4×4 */
@@ -158,11 +158,7 @@ export function drawFrame(
     dt = still ? 0 : ((sc.shutter / 360 / fps) * S0.shut) / sub; // still = draft: one evaluation, no motion blur
   E.prepare(C);
   E.clear();
-  const ems = C.emitters.filter(
-    e =>
-      t + 0.1 >= Math.min(e.t0, e.mode === 'explode' ? e.tBurst : e.t0) &&
-      t - e.maxLife - 0.1 <= (e.mode === 'explode' ? e.tBurst : e.t1),
-  );
+  const ems = C.emitters.filter(e => emitterLive(e, t)); // only emitters with particles that can be alive now
   const srcFor = (e: CompiledEmitter, S: FrameState) =>
     e.type === 'layer' ? TG[S.mix > 0.5 ? S.b : S.a] || null : e.type === 'logo' ? TG.logo || null : null;
   const np = Math.max(1, Math.round(passes)),

@@ -10,6 +10,7 @@ const EMITTER_DESCRIPTIONS: Record<EmitterPreset, string> = {
   dust: 'Continuous · slow volumetric haze',
   logo: 'Continuous · traces the Experts Only outline',
   shed: 'Continuous · peels particles off the current image',
+  flyoff: 'Speed trigger · the image throws particles along its motion above 70 mph',
 };
 
 export function EmittersTab() {

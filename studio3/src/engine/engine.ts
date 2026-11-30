@@ -16,8 +16,10 @@ import {
 import { MPH } from '../model/project.ts';
 import { clamp } from '../model/song.ts';
 import type { Compiled, CompiledEmitter, FrameState } from '../model/derive.ts';
-import type { EmitterType, Emitter, Scene } from '../model/types.ts';
+import type { EmitterType, Emitter, LifeEase, Scene } from '../model/types.ts';
 import type { CamMats } from './frame.ts';
+
+const orNum = (x: number, d: number) => (Number.isFinite(x) ? x : d);
 
 declare global {
   interface Window {
@@ -37,14 +39,15 @@ export const hexLin = (hex: string): [number, number, number] => {
   return [lin((n >> 16) & 255), lin((n >> 8) & 255), lin(n & 255)];
 };
 const TYPES: Record<EmitterType, number> = { point: 0, box: 1, sphere: 2, disc: 3, layer: 4, logo: 5 },
-  DIRS: Record<Emitter['dir'], number> = { outwards: 0, uniform: 1, directional: 2, disc: 3 };
+  DIRS: Record<Emitter['dir'], number> = { outwards: 0, uniform: 1, directional: 2, disc: 3, motion: 4, trail: 5 };
 const Z4 = [0, 0, 0, 0];
 /** depth compositing: linear depth range of the front-surface buffer, and how far behind it a particle may sit unhidden */
 const ZFAR = 64,
   OCC_EPS = 0.03;
-const SIZEL: Record<Emitter['sizeLife'], number> = { constant: 0, grow: 1, shrink: 2, pulse: 3 },
+const SIZEL: Record<Emitter['sizeLife'], number> = { constant: 0, grow: 1, shrink: 2, pulse: 3, ramp: 4 },
   OPL: Record<Emitter['opLife'], number> = { fade: 0, inout: 1, constant: 2 },
-  COLM: Record<Emitter['colorMode'], number> = { single: 0, gradient: 1, layer: 2 };
+  COLM: Record<Emitter['colorMode'], number> = { single: 0, gradient: 1, layer: 2, layerRamp: 3 },
+  EASE: Record<LifeEase, number> = { linear: 0, smooth: 1, in: 2, out: 3 };
 
 /** a video subject from /js/targets.js; the engine gives it a texture */
 export interface TargetVideo {
@@ -177,6 +180,9 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
   if (!gl.getExtension('EXT_color_buffer_float')) throw new Error('Float render targets are not supported.');
   gl.bindVertexArray(gl.createVertexArray());
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  /* one instanced 4-vertex strip per particle (tried: one indexed triangle list instead, 2026-11-30 — same speed at
+     1080p, so the instancing is not the bottleneck; the streak draw is fill + per-vertex work) */
+  const drawQuads = (n: number) => gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
   const prog = (vs: string, fs: string, name: string): Program => {
     const sh = (type: GLenum, src: string) => {
       const o = gl.createShader(type);
@@ -496,6 +502,15 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         ['uDref', typeof window.DREF === 'number' ? window.DREF : 3.2],
         ['uMaskOcc', sc.solid > 0 ? 0 : 1], // depth compositing replaces the 2.5D mask occlusion
       ]);
+      // exact shortcuts (see FS_FORM): one target on both sides; no particle fast enough to tear off in its current or
+      // previous life cycle (the shader looks back up to 2 lives + the 1/30 s velocity window)
+      const lifeMax = sc.life * (1 + sc.lifeVar / 100),
+        gripMin = val('grip') * (1 - sc.gripVar / 100),
+        calm = gripMin > 0 && C.airBoundMax(t - 2 * lifeMax - 0.05, t) < gripMin;
+      f1(pr, [
+        ['uSame', A === B ? 1 : 0],
+        ['uCalm', calm ? 1 : 0],
+      ]);
       const za = A.zs || [0, 0],
         zb = B.zs || [0, 0];
       gl.uniform2f(pr.u('uZsA'), za[0], za[1]);
@@ -530,6 +545,10 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         ['uLiftA', S.aLift],
         ['uGlowA', S.aGlow],
         ['uDustK', S.dustK],
+        // motion push (a project saved before these params existed reads NaN: use the defaults)
+        ['uPush', Math.max(0, orNum(val('push'), 1))],
+        ['uPushSwirl', Math.max(0, orNum(val('pushSwirl'), 0.6))],
+        ['uPushFade', clamp(orNum(val('pushFade'), 0.5), 0, 1)],
         ['uFeather', sc.feather ?? 0.24],
       ]);
       gl.uniform2f(pr.u('uEdge'), edge(A), edge(B));
@@ -580,6 +599,13 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       gl.uniform3f(pr.u('uSizeXYZ'), e.sizeX, e.sizeY, e.sizeZ);
       gl.uniform3f(pr.u('uColA'), ...hexLin(e.color));
       gl.uniform3f(pr.u('uColB'), ...hexLin(e.color2));
+      gl.uniform3f(pr.u('uColC'), ...hexLin(e.color3));
+      gl.uniform1i(pr.u('uColStops'), e.colStops === '3' ? 3 : 2);
+      gl.uniform1i(pr.u('uColEase'), EASE[e.colEase] ?? 0);
+      gl.uniform1f(pr.u('uColMid'), e.colMid / 100);
+      gl.uniform3f(pr.u('uSzR'), e.sizeA / 100, e.sizeM / 100, e.sizeB / 100);
+      gl.uniform1f(pr.u('uSzMid'), e.sizeMid / 100);
+      gl.uniform1i(pr.u('uSzEase'), EASE[e.sizeEase] ?? 1);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       return true;
     },
@@ -610,7 +636,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         ['uSize', 1.6 * Math.sqrt(3 / count) * C.P.scene.size],
         ['uFar', ZFAR],
       ]);
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
+      drawQuads(count);
       // closing: fill pinholes between particles (min), then restore the silhouette (max)
       gl.depthFunc(gl.ALWAYS);
       pr = bindProgram(P.close);
@@ -666,7 +692,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         ['uI', 0.85 * wt * ln * sc.stars],
         ['uSR', 0.003 * sc.size],
       ]);
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 16000);
+      drawQuads(16000);
     },
     drawSet(kind, cur, prev, C, c1, c0, count, wt, dt, aper, e) {
       const isForm = kind === 'form',
@@ -691,7 +717,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         // image particles carry their own flags; continuous emitters fade behind the subject, bursts always glow
         ['uOccMode', isForm ? 0 : e?.mode === 'explode' ? 2 : 1],
       ]);
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
+      drawQuads(count);
     },
     endDraw() {
       gl.disable(gl.BLEND);
@@ -760,7 +786,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         ['uEx', 1.12 * Math.pow(2, C.val('exposure', t)) * (1 - (S.dip || 0))],
         ['uAna', anaAmt > 0.001 ? 2.2 * anaAmt : 0],
         ['uCA', 0.012 * (sc.ca ?? 0.35)],
-        ['uGrain', 0.012],
+        ['uGrain', 0.012 * orNum(C.val('grain', t), 1)], // 'grain' (×, default 1): hidden param for codec tests
         ['uT', Math.floor(t * 60) * 0.731],
         ['uFade', fade],
         ['uFlash', flash],

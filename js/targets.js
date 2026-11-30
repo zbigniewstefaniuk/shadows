@@ -297,8 +297,12 @@ function portraitBaked(B, fx, fy) {   // null if the matte found no artist (the 
 }
 function videoPlane(asp, rgbd) {   // positions are computed in the shader from (u, v); colours (and, for RGB-D clips, depth) come from the live frame
   // w = 2 + aspect: plain clip, relief from brightness. w = 10 + aspect: RGB-D clip (<id>_rgbd.mp4: colour on top, AI depth underneath).
-  const T = newT(), w = (rgbd ? 10 : 2) + asp; for (let i = 0; i < NMAX; i++) setP(T, i, r2u(i), r2v(i), 0, w, 128, 128, 128);
-  T.gain = rgbd && rgbd.gain ? rgbd.gain : 1.5; return T;   // RGB-D clips carry a per-clip brightness match (like the photo subject gain)
+  // w = 20 + aspect: RGB-D + motion push (<id>_rgbdp.mp4, stack 2.5: colour / depth / push Dx|Dy).
+  // Overscan like the photos: (u, v) runs VM past every edge (the shader samples mirrored video there and the edge feather fades
+  // it out), so ray-correct depth and camera moves never open black bands at the near edges. Size compensates the lower density.
+  const T = newT(), w = (rgbd ? (rgbd.stack === 2.5 ? 20 : 10) : 2) + asp, VM = .07, VS = 1 + 2 * VM; SZ = Math.round(64 * VS);
+  for (let i = 0; i < NMAX; i++) setP(T, i, r2u(i) * VS - VM, r2v(i) * VS - VM, 0, w, 128, 128, 128);
+  SZ = 64; T.gain = rgbd && rgbd.gain ? rgbd.gain : 1.5; return T;   // RGB-D clips carry a per-clip brightness match (like the photo subject gain)
 }
 /* logo / titles: glyph or frame pixels become particles, the rest becomes dust.
    Importance sampling (as in portrait): a fixed share of all particles lands on the glyphs (and on the `inner` region, e.g. the
@@ -382,14 +386,17 @@ async function buildTarget(id) {
     const B = USE_BAKED && await loadBaked(m), TB = B && portraitBaked(B, m.fx, m.fy);
     return TB || portrait(await loadImg(m.src), await loadDepth(m), m.fx, m.fy);
   }
-  const v = await getVideo(m); const T = videoPlane(v.el.videoWidth / (v.el.videoHeight / (v.rgbd ? 2 : 1)), v.rgbd); T.video = v; return T;
+  const v = await getVideo(m); const T = videoPlane(v.el.videoWidth / (v.el.videoHeight / (v.rgbd ? v.rgbd.stack || 2 : 1)), v.rgbd); T.video = v; return T;
 }
 function getVideo(m) {   // prefers the RGB-D version (<id>_rgbd.mp4 + its .json, made by tools/make_depth.py --video), else the plain clip
   if (VIDEOS[m.id]) return VIDEOS[m.id];
   VIDEOS[m.id] = (async () => {
-    const base = m.src.replace(/\.[^./]+$/, ''); let rgbd = null;   // any container: the RGB-D clip is always <id>_rgbd.mp4
-    try { const r = await fetch(base + '_rgbd.json'); if (r.ok) rgbd = await r.json(); } catch (e) { /* plain clip */ }
-    const src = rgbd ? base + '_rgbd.mp4' : m.src, el = document.createElement('video');
+    const base = m.src.replace(/\.[^./]+$/, ''); let rgbd = null, kind = '';   // any container: the RGB-D clip is always <id>_rgbd.mp4
+    // _rgbdp (tools/make_flow.py: + flow-stabilised depth + motion push panel) first, then the plain RGB-D clip, then the clip itself
+    for (const k of ['_rgbdp', '_rgbd']) {
+      try { const r = await fetch(base + k + '.json'); if (r.ok) { rgbd = await r.json(); kind = k; break; } } catch (e) { /* next */ }
+    }
+    const src = rgbd ? base + kind + '.mp4' : m.src, el = document.createElement('video');
     el.src = src; el.muted = true; el.loop = false; el.playsInline = true; el.preload = 'auto'; el.crossOrigin = 'anonymous';
     await new Promise((res, rej) => { el.addEventListener('loadeddata', res, { once: true }); el.addEventListener('error', () => rej(new Error('could not load ' + src)), { once: true }); });
     return { el, m, tex: null, rgbd };

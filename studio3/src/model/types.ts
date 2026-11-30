@@ -76,6 +76,10 @@ export interface Scene {
   sizeVar: number;
   depth: number;
   thick: number;
+  /** motion push (video clips baked with tools/make_flow.py): strength ×, swirl ×, fade 0..1 */
+  push: number;
+  pushSwirl: number;
+  pushFade: number;
   opacity: number;
   /** depth compositing strength, %: the subject hides what is behind it */
   solid: number;
@@ -139,6 +143,8 @@ export interface Scene {
 
 export type EmitterType = 'point' | 'box' | 'sphere' | 'disc' | 'layer' | 'logo';
 export type EmitMode = 'continuous' | 'explode';
+/** how a life ramp moves from stop to stop */
+export type LifeEase = 'linear' | 'smooth' | 'in' | 'out';
 /** a Trapcode Particular-style emitter */
 export interface Emitter {
   id: string;
@@ -158,7 +164,12 @@ export interface Emitter {
   sizeX: number;
   sizeY: number;
   sizeZ: number;
-  dir: 'outwards' | 'uniform' | 'directional' | 'disc';
+  /** 'speed': emit only while the layer moves faster than trigMph (full rate at trigMph + trigRamp) */
+  trigger: 'always' | 'speed';
+  trigMph: number;
+  trigRamp: number;
+  /** motion / trail: along / against the way the layer is moving at the birth point */
+  dir: 'outwards' | 'uniform' | 'directional' | 'disc' | 'motion' | 'trail';
   dirX: number;
   dirY: number;
   spread: number;
@@ -169,12 +180,26 @@ export interface Emitter {
   lifeVar: number;
   psize: number;
   psizeVar: number;
-  sizeLife: 'constant' | 'grow' | 'shrink' | 'pulse';
+  sizeLife: 'constant' | 'grow' | 'shrink' | 'pulse' | 'ramp';
+  /** size ramp (sizeLife 'ramp'): % of the size at birth / middle / death, middle position %, curve */
+  sizeA: number;
+  sizeM: number;
+  sizeB: number;
+  sizeMid: number;
+  sizeEase: LifeEase;
   opacity: number;
   opLife: 'fade' | 'inout' | 'constant';
-  colorMode: 'single' | 'gradient' | 'layer';
+  /** colour over life: 'gradient' = ramp start → (middle) → end; 'layerRamp' = the layer's pixel colour → ramp */
+  colorMode: 'single' | 'gradient' | 'layer' | 'layerRamp';
+  /** ramp start (or the single colour) */
   color: string;
+  /** ramp end */
   color2: string;
+  /** ramp middle (used with colStops '3') */
+  color3: string;
+  colStops: '2' | '3';
+  colMid: number;
+  colEase: LifeEase;
   glow: number;
   gravity: number;
   airRes: number;

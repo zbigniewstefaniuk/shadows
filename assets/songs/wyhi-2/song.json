@@ -1,0 +1,100 @@
+{
+ "version": 1,
+ "name": "WYHI",
+ "duration": 202.315,
+ "bpm": 133.92,
+ "t0": 0.36,
+ "sections": [
+  {
+   "bar": 0,
+   "label": "Intro",
+   "kind": "intro"
+  },
+  {
+   "bar": 6,
+   "label": "Tease A",
+   "kind": "section"
+  },
+  {
+   "bar": 14,
+   "label": "Tease B",
+   "kind": "section"
+  },
+  {
+   "bar": 20,
+   "label": "Gap",
+   "kind": "gap"
+  },
+  {
+   "bar": 22,
+   "label": "Drop 1 · A",
+   "kind": "drop"
+  },
+  {
+   "bar": 30,
+   "label": "Drop 1 · B",
+   "kind": "drop"
+  },
+  {
+   "bar": 38,
+   "label": "Drop 1 · C",
+   "kind": "drop"
+  },
+  {
+   "bar": 46,
+   "label": "Drop 1 · D",
+   "kind": "drop"
+  },
+  {
+   "bar": 54,
+   "label": "Breakdown A",
+   "kind": "breakdown"
+  },
+  {
+   "bar": 62,
+   "label": "Breakdown B",
+   "kind": "breakdown"
+  },
+  {
+   "bar": 70,
+   "label": "Breakdown C",
+   "kind": "breakdown"
+  },
+  {
+   "bar": 78,
+   "label": "Breakdown D",
+   "kind": "breakdown"
+  },
+  {
+   "bar": 86,
+   "label": "Build",
+   "kind": "build"
+  },
+  {
+   "bar": 94,
+   "label": "Drop 2 · A",
+   "kind": "drop"
+  },
+  {
+   "bar": 102,
+   "label": "Drop 2 · B",
+   "kind": "drop"
+  },
+  {
+   "bar": 109,
+   "label": "Gap",
+   "kind": "gap"
+  },
+  {
+   "bar": 110,
+   "label": "Drop 2 · C",
+   "kind": "drop"
+  }
+ ],
+ "confidence": {
+  "tempo": 0.54,
+  "downbeat": 0.56
+ },
+ "source": "WYHI.m4a",
+ "corrected": "beat-aligned to the film's song (bars 0-98 are the same audio: DTW match, 0 offset); sections from its curated map; bars 98-end (new Drop 2) read from the audio"
+}

@@ -96,6 +96,8 @@ export interface CompiledEmitter extends Emitter {
   t0: number;
   t1: number;
   tBurst: number;
+  /** [from, to] pairs (seconds) when any of its particles can be alive */
+  live: number[];
   /** 60 Hz table: row 0 pos xyz + rate, row 1 velocity, opacity, brightness */
   table: Float32Array;
   rateMax: number;
@@ -116,6 +118,8 @@ export interface Compiled {
   driftAt(t: number): number[];
   /** fastest air speed any part of the image feels, mph */
   speedAt(t: number): number;
+  /** how fast the layer itself moves (its fastest point, wind not counted), mph: the speed checker */
+  layerSpeedAt(t: number): number;
   /** a scene parameter (keyframed or static) at a time */
   val(path: string, t: number): number;
   TR: TransitionSpan[];
@@ -123,6 +127,10 @@ export interface Compiled {
   mot: Float32Array;
   drift: Float32Array;
   speed: Float32Array;
+  layerSpeed: Float32Array;
+  /** per table step: an upper bound on the air speed any image particle can feel, mph */
+  airBound: Float32Array;
+  airBoundMax(t0: number, t1: number): number;
   speedCurve: Float32Array;
   /** table length */
   NT: number;
@@ -141,6 +149,13 @@ type NumericEmitterKey = { [K in keyof Emitter]: Emitter[K] extends number ? K :
 
 /* Compiles a project into everything the engine needs per frame. Rebuilt on every edit (cheap: ~10 ms). */
 export const TABLE_HZ = 60;
+/** an emitter has particles that can be alive around t (± the shutter) */
+export const emitterLive = (e: CompiledEmitter, t: number) => {
+  for (let k = 0; k < e.live.length; k += 2) if (t + 0.1 >= e.live[k] && t - 0.1 <= e.live[k + 1]) return true;
+  return false;
+};
+/** the farthest an image particle's rest position can sit from the layer origin (generous: relief, overscan, volume) */
+const AIR_R = 4;
 /* share of image particles tearing off at a given air speed: grips are spread evenly over grip × (1 ± variance) */
 export const tearShare = (speed: number, grip: number, variancePct: number) => {
   const v = variancePct / 100,
@@ -488,12 +503,19 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
     sc.windElev,
     MOTION_INPUTS.map(k => [P.anim[k] || null, sc[k]]),
   ]);
-  let mot: Float32Array, drift: Float32Array, speed: Float32Array, motStamp: number;
-  if (prev && prev.motionSig === motionSig) ({ mot, drift, speed, motStamp } = prev);
+  let mot: Float32Array,
+    drift: Float32Array,
+    speed: Float32Array,
+    layerSpeed: Float32Array,
+    airBound: Float32Array,
+    motStamp: number;
+  if (prev && prev.motionSig === motionSig) ({ mot, drift, speed, layerSpeed, airBound, motStamp } = prev);
   else {
     mot = new Float32Array(NT * 16);
     drift = new Float32Array(NT * 3);
     speed = new Float32Array(NT);
+    layerSpeed = new Float32Array(NT);
+    airBound = new Float32Array(NT);
     motStamp = Math.random();
     const PR = [0.75, 1, 0, -0.75, 1, 0, 0.75, -1, 0, -0.75, -1, 0, 0, 1, 0.3, 1.3, 0, 0, -1.3, 0, 0];
     let M = new Float64Array(12),
@@ -529,26 +551,49 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
       dy += wy * 0.5 * dw;
       dz += wz * 0.5 * dw;
       if (n > 0) {
-        let mx = 0;
+        let mx = 0,
+          lx = 0;
         for (let q = 0; q < PR.length; q += 3) {
           const px = PR[q],
             py = PR[q + 1],
             pz = PR[q + 2];
-          const vx = ((M[0] - Mp[0]) * px + (M[1] - Mp[1]) * py + (M[2] - Mp[2]) * pz + M[3] - Mp[3]) * TABLE_HZ - wx;
-          const vy = ((M[4] - Mp[4]) * px + (M[5] - Mp[5]) * py + (M[6] - Mp[6]) * pz + M[7] - Mp[7]) * TABLE_HZ - wy;
-          const vz =
-            ((M[8] - Mp[8]) * px + (M[9] - Mp[9]) * py + (M[10] - Mp[10]) * pz + M[11] - Mp[11]) * TABLE_HZ - wz;
-          const sp = Math.sqrt(vx * vx + vy * vy + vz * vz);
+          // ux..uz: how fast this point of the layer moves; minus the wind it is the air it feels
+          const ux = ((M[0] - Mp[0]) * px + (M[1] - Mp[1]) * py + (M[2] - Mp[2]) * pz + M[3] - Mp[3]) * TABLE_HZ;
+          const uy = ((M[4] - Mp[4]) * px + (M[5] - Mp[5]) * py + (M[6] - Mp[6]) * pz + M[7] - Mp[7]) * TABLE_HZ;
+          const uz = ((M[8] - Mp[8]) * px + (M[9] - Mp[9]) * py + (M[10] - Mp[10]) * pz + M[11] - Mp[11]) * TABLE_HZ;
+          const vx = ux - wx,
+            vy = uy - wy,
+            vz = uz - wz;
+          const sp = Math.sqrt(vx * vx + vy * vy + vz * vz),
+            ls = Math.sqrt(ux * ux + uy * uy + uz * uz);
           if (sp > mx) mx = sp;
+          if (ls > lx) lx = ls;
         }
         speed[n] = mx * MPH;
+        layerSpeed[n] = lx * MPH;
+        // upper bound on the air speed ANY particle can feel (|dM·p + dT| ≤ ‖dM‖·|p| + |dT|, |p| ≤ AIR_R, plus the wind):
+        // while it stays under the lowest grip, no image particle can tear off and the shader skips its physics test
+        let fro = 0;
+        for (const k of [0, 1, 2, 4, 5, 6, 8, 9, 10]) fro += (M[k] - Mp[k]) ** 2;
+        const dT = Math.hypot(M[3] - Mp[3], M[7] - Mp[7], M[11] - Mp[11]);
+        airBound[n] = ((Math.sqrt(fro) * AIR_R + dT) * TABLE_HZ + Math.abs(w)) * MPH;
       }
       const swap = Mp;
       Mp = M;
       M = swap;
     }
     speed[0] = speed[1] || 0;
+    layerSpeed[0] = layerSpeed[1] || 0;
+    airBound[0] = airBound[1] || 0;
   }
+  /** the highest air-speed bound over [t0, t1] (mph) */
+  const airBoundMax = (t0: number, t1: number) => {
+    const a = Math.max(0, Math.floor(t0 * TABLE_HZ) - 1),
+      b = Math.min(NT - 1, Math.ceil(t1 * TABLE_HZ) + 1);
+    let m = 0;
+    for (let n = a; n <= b; n++) if (airBound[n] > m) m = airBound[n];
+    return m;
+  };
   const driftAt = (t: number) => {
     const f = clamp(t * TABLE_HZ, 0, NT - 1.001),
       n = Math.floor(f),
@@ -561,6 +606,7 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
     ];
   };
   const speedAt = (t: number) => speed[Math.floor(clamp(t * TABLE_HZ, 0, NT - 1.001))];
+  const layerSpeedAt = (t: number) => layerSpeed[Math.floor(clamp(t * TABLE_HZ, 0, NT - 1.001))];
 
   /* ---- emitters: static params + a 60 Hz table each (row 0: pos xyz + rate, row 1: velocity, opacity, brightness); unchanged emitters are reused ---- */
   const prevEm = new Map<string, CompiledEmitter>(prev ? prev.emitters.map(e => [e.id, e]) : []);
@@ -572,9 +618,19 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
         .filter(k => k.startsWith(`em:${e.id}.`))
         .sort()
         .map(k => [k, P.anim[k]]);
-      const sig = JSON.stringify([e, animSig]),
+      const bySpeed = e.trigger === 'speed';
+      // a speed-triggered emitter also depends on the layer's motion
+      const sig = JSON.stringify([e, animSig, bySpeed ? motStamp : 0]),
         old = prevEm.get(e.id);
       if (old && old.sig === sig) return old;
+      /* speed trigger: 0 below the threshold, eased up to 1 at threshold + ramp (the car you hold on to) */
+      const gate = (n: number) => {
+        if (!bySpeed) return 1;
+        const ls = layerSpeed[n];
+        if (e.trigRamp <= 0) return ls >= e.trigMph ? 1 : 0;
+        const u = clamp((ls - e.trigMph) / e.trigRamp, 0, 1);
+        return u * u * (3 - 2 * u);
+      };
       const v = (k: NumericEmitterKey) => {
         const keys = P.anim[`em:${e.id}.${k}`];
         return (t: number) => (keys && keys.length ? evalKeys(keys, tBar(t)) : e[k]);
@@ -597,7 +653,7 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
         table[a] = posX(t);
         table[a + 1] = posY(t);
         table[a + 2] = posZ(t);
-        table[a + 3] = r;
+        table[a + 3] = r * gate(n);
         table[b] = vel(t);
         table[b + 1] = opacity(t) / 100;
         table[b + 2] = glow(t);
@@ -605,12 +661,39 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
       const maxLife = e.life * (1 + e.lifeVar / 100);
       let pool = e.mode === 'explode' ? e.burst : Math.ceil(rateMax * maxLife * 1.05);
       pool = clamp(Math.ceil(pool / 1024) * 1024, 1024, 262144);
+      const t0 = barT(e.start),
+        t1 = barT(e.end);
+      let tBurst = barT(e.burstAt);
+      if (bySpeed) {
+        // explode on the first moment inside the emitter's range that the layer passes the threshold (never if it doesn't)
+        tBurst = -1e9;
+        for (let n = Math.max(1, Math.ceil(t0 * TABLE_HZ)); n < NT && n / TABLE_HZ <= t1; n++)
+          if (layerSpeed[n] >= e.trigMph) {
+            tBurst = n / TABLE_HZ;
+            break;
+          }
+      }
+      /* when any of its particles can be alive: [from, to] pairs. Outside them the frame skips the emitter entirely
+         (no evaluation, no draw), e.g. a speed trigger armed for 8 bars that fires for 1 s, or a rate keyed to 0 */
+      const live: number[] = [];
+      if (e.mode === 'explode') {
+        if (tBurst > -1e8) live.push(tBurst, tBurst + 0.05 + maxLife);
+      } else
+        for (let n = Math.max(0, Math.floor(t0 * TABLE_HZ)); n < NT && n / TABLE_HZ <= t1 + 1 / TABLE_HZ; n++) {
+          if (!(table[4 * n + 3] > 0)) continue;
+          const a = Math.max(t0, (n - 1) / TABLE_HZ),
+            b = Math.min(t1, (n + 1) / TABLE_HZ) + maxLife;
+          if (live.length && a <= live[live.length - 1] + 0.25)
+            live[live.length - 1] = Math.max(live[live.length - 1], b);
+          else live.push(a, b);
+        }
       return {
         ...e,
         sig,
-        t0: barT(e.start),
-        t1: barT(e.end),
-        tBurst: barT(e.burstAt),
+        t0,
+        t1,
+        tBurst,
+        live,
         table,
         rateMax: e.mode === 'explode' ? 1 : pool / maxLife,
         pool,
@@ -628,11 +711,15 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
     motionAt,
     driftAt,
     speedAt,
+    layerSpeedAt,
     val,
     TR,
     mot,
     drift,
     speed,
+    layerSpeed,
+    airBound,
+    airBoundMax,
     NT,
     emitters,
     speedCurve: speed,
