@@ -1,9 +1,9 @@
 import { LIFE_CURVE_SAMPLES, MAX_COLOR_STOPS, MIN_COLOR_STOPS } from '../constants.ts';
-import type { ColorStop } from './types.ts';
+import type { ColorStop, FallOff, FallOffColorMode } from './types.ts';
 
 type LinearColor = readonly [number, number, number];
 
-interface SizeShape {
+interface CurveShape {
   name: string;
   at: (age: number) => number;
 }
@@ -20,16 +20,21 @@ export interface BakedColors {
 
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 
+const smoothStep = (from: number, to: number, value: number) => {
+  const share = clamp01((value - from) / (to - from));
+  return share * share * (3 - 2 * share);
+};
+
 const sampleShape = (shape: (age: number) => number) =>
   Array.from({ length: LIFE_CURVE_SAMPLES }, (_, index) => clamp01(shape(index / (LIFE_CURVE_SAMPLES - 1))));
 
-export const SIZE_SHAPES: SizeShape[] = [
+export const CURVE_SHAPES: CurveShape[] = [
   { name: 'Constant', at: () => 1 },
   { name: 'Shrink', at: age => 1 - age },
   { name: 'Grow', at: age => age },
   { name: 'Swell', at: age => Math.sin(Math.PI * age) },
   { name: 'Pop', at: age => Math.min(1, age * 8) * (1 - age) ** 1.5 * 1.4 },
-  { name: 'Fade late', at: age => (age < 0.6 ? 1 : 0.5 + 0.5 * Math.cos(((age - 0.6) / 0.4) * Math.PI)) },
+  { name: 'Fade late', at: age => 1 - smoothStep(0.55, 1, age) },
   { name: 'Flicker', at: age => 0.55 + 0.45 * Math.sin(age * 37.7) * Math.sin(age * 13.1 + 1.3) },
 ];
 
@@ -37,14 +42,7 @@ export const DEFAULT_SIZE_CURVE = sampleShape(age => 1 - age);
 
 export const CONSTANT_SIZE_CURVE = sampleShape(() => 1);
 
-export const sizeCurveFromShape = (shape: SizeShape) => sampleShape(shape.at);
-
-export const sizeAtAge = (curve: readonly number[], age: number) => {
-  const position = clamp01(age) * (curve.length - 1);
-  const index = Math.min(Math.floor(position), curve.length - 2);
-  const blend = position - index;
-  return curve[index] * (1 - blend) + curve[index + 1] * blend;
-};
+export const curveFromShape = (shape: CurveShape) => sampleShape(shape.at);
 
 export const flipCurve = (curve: readonly number[]) => [...curve].reverse();
 
@@ -228,10 +226,14 @@ const LEGACY_SIZE_SHAPES: Record<string, (raw: Record<string, unknown>, age: num
   ramp: legacyRamp,
 };
 
+const storedCurve = (stored: unknown) =>
+  Array.isArray(stored) && stored.length === LIFE_CURVE_SAMPLES && stored.every(value => typeof value === 'number')
+    ? stored.map(value => clamp01(value))
+    : null;
+
 export const readSizeCurve = (raw: Record<string, unknown>) => {
-  const stored = raw.sizeCurve;
-  if (Array.isArray(stored) && stored.length === LIFE_CURVE_SAMPLES && stored.every(value => typeof value === 'number'))
-    return stored.map(value => clamp01(value));
+  const stored = storedCurve(raw.sizeCurve);
+  if (stored) return stored;
   const legacy = LEGACY_SIZE_SHAPES[String(raw.sizeLife)] ?? LEGACY_SIZE_SHAPES.shrink;
   return sampleShape(age => legacy(raw, age));
 };
@@ -263,4 +265,50 @@ export const readColorStops = (raw: Record<string, unknown>, accent: string): Co
     if (valid.length >= MIN_COLOR_STOPS) return valid;
   }
   return legacyColorStops(raw, accent);
+};
+
+const FALL_OFF_COLOR_MODES: readonly FallOffColorMode[] = ['picture', 'pictureToStops', 'stops'];
+
+export const defaultFallOff = (accent: string): FallOff => ({
+  sizeCurve: CONSTANT_SIZE_CURVE,
+  opacityCurve: sampleShape(age => 1 - smoothStep(0.55, 1, age)),
+  colorMode: 'picture',
+  colorStops: defaultColorStops(accent),
+});
+
+export const readFallOff = (raw: unknown, accent: string): FallOff => {
+  const fallback = defaultFallOff(accent);
+  if (!isRecord(raw)) return fallback;
+  const colorMode = FALL_OFF_COLOR_MODES.find(mode => mode === raw.colorMode) ?? fallback.colorMode;
+  return {
+    sizeCurve: storedCurve(raw.sizeCurve) ?? fallback.sizeCurve,
+    opacityCurve: storedCurve(raw.opacityCurve) ?? fallback.opacityCurve,
+    colorMode,
+    colorStops: readColorStops(raw, accent),
+  };
+};
+
+const FALL_OFF_COLOR_CODE: Record<FallOffColorMode, number> = { picture: 0, pictureToStops: 1, stops: 2 };
+
+export interface CompiledFallOff {
+  curves: Float32Array;
+  otherStops: Float32Array;
+  firstStopColor: string;
+  colorCode: number;
+}
+
+export const compileFallOff = (fallOff: FallOff): CompiledFallOff => {
+  const colors = bakeColors(fallOff.colorStops);
+  const curves = new Float32Array(LIFE_CURVE_SAMPLES * 3);
+  for (let sample = 0; sample < LIFE_CURVE_SAMPLES; sample++) {
+    curves[sample * 3] = fallOff.sizeCurve[sample];
+    curves[sample * 3 + 1] = fallOff.opacityCurve[sample];
+    curves[sample * 3 + 2] = colors.firstStopWeight[sample];
+  }
+  return {
+    curves,
+    otherStops: colors.otherStops,
+    firstStopColor: sortedStops(fallOff.colorStops)[0].color,
+    colorCode: FALL_OFF_COLOR_CODE[fallOff.colorMode],
+  };
 };

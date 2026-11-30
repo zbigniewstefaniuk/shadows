@@ -163,3 +163,4 @@ export const LIFE_GRAPH_HEIGHT = 96;
 export const LIFE_GRADIENT_SAMPLES = 24;
 export const COLOR_STOP_REMOVE_DRAG_PX = 28;
 export const SIZE_SHAPE_MATCH_TOLERANCE = 0.02;
+export const FRONT_SURFACE_ERODE_PAIRS = 1;

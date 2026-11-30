@@ -4,7 +4,7 @@ import { evalKeys, trackFrom, type Lerpable } from './ease.ts';
 import { CAMP, LOOKS, VARIANTS, type VariantInfo } from './project.ts';
 import type { Clip, Emitter, Project, TransKind } from './types.ts';
 import { applyTransition, variationFor, type Variation } from './transitions.ts';
-import { bakeColors, type BakedColors } from './lifeCurves.ts';
+import { bakeColors, compileFallOff, type BakedColors, type CompiledFallOff } from './lifeCurves.ts';
 import { AIR_RADIUS, CAMERA_FLOAT, GOLDEN_ANGLE_RADIANS, MPH, TABLE_HZ } from '../constants.ts';
 
 const FLOAT_WEIGHT_TOTAL = CAMERA_FLOAT.weights.reduce((sum, weight) => sum + weight, 0);
@@ -125,6 +125,7 @@ export interface Compiled {
   speedCurve: Float32Array;
   tableLength: number;
   emitters: CompiledEmitter[];
+  fallOff: CompiledFallOff;
   variant: VariantInfo;
   motionSig: string;
   motStamp: number;
@@ -723,6 +724,7 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
     airBoundMax,
     tableLength,
     emitters,
+    fallOff: compileFallOff(project.fallOff),
     speedCurve: speed,
     variant: VARIANTS[project.variant],
     motionSig,

@@ -3,7 +3,9 @@ import {
   CONSTANT_SIZE_CURVE,
   DEFAULT_SIZE_CURVE,
   defaultColorStops,
+  defaultFallOff,
   readColorStops,
+  readFallOff,
   readSizeCurve,
 } from './lifeCurves.ts';
 import { SECTIONS, SONG, WYHI_SONG, clamp, dropStarts } from './song.ts';
@@ -366,7 +368,17 @@ export const SCENE_GROUPS: ParamGroup[] = [
         "Torn-off particles keep the image's motion: spin left and they fly left.",
       ),
       numberParam('airRes', 'Air resistance', 0, 10, 0.05, '', 1.6),
-      numberParam('gravity', 'Gravity', -5, 5, 0.05, '', 0, true),
+      numberParam(
+        'gravity',
+        'Gravity',
+        -5,
+        5,
+        0.05,
+        '',
+        0,
+        true,
+        'Pull on particles that tore off: negative makes them fall, positive makes them float up.',
+      ),
       numberParam('life', 'Life', 0.3, 4, 0.05, 's', 1.4),
       numberParam('lifeVar', 'Life random', 0, 100, 1, '%', 40),
       numberParam('reform', 'Re-form time', 0.1, 2, 0.05, 's', 0.5),
@@ -841,7 +853,7 @@ export const EMITTER_GROUPS: ParamGroup[] = [
         '',
         0,
         false,
-        'Positive pulls down, negative makes particles rise (embers).',
+        'Negative pulls particles down (sparks), positive makes them rise (embers).',
       ),
       numberParam(
         'airRes',
@@ -1153,7 +1165,17 @@ function projectFromRows(variant: Variant, rows: Row[], sceneOverride: Partial<S
       end: SECTIONS[last][1],
     });
   }
-  return { version: 3, variant, clips, anim, scene, emitters, snap: 'beat', format: { ...PHONE_FORMAT } };
+  return {
+    version: 3,
+    variant,
+    clips,
+    anim,
+    scene,
+    emitters,
+    fallOff: defaultFallOff(VARIANTS[variant].hex),
+    snap: 'beat',
+    format: { ...PHONE_FORMAT },
+  };
 }
 function rowsForSong(v: Variant): Row[] {
   const subjects = [...new Set(ROWS[v].map(r => r[0]))].filter(s => s !== 'nebula');
@@ -1335,6 +1357,7 @@ export function sanitize(p: unknown, mediaIds: string[] = []): Project | null {
     anim,
     scene,
     emitters,
+    fallOff: readFallOff(p.fallOff, VARIANTS[v].hex),
     snap: p.snap === 'bar' || p.snap === 'off' ? p.snap : 'beat',
     format: readFormat(p.format),
   };

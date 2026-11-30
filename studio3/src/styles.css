@@ -3192,3 +3192,18 @@ body.dragging-subject .lane.clips .clip {
   color: var(--yellow);
   font-weight: 600;
 }
+.fall-help {
+  margin: 0 0 6px;
+}
+.fall-label {
+  margin: 10px 0 2px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--t2);
+}
+.fall-color {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}

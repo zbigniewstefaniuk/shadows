@@ -4,6 +4,7 @@ import type { EasePreset } from '../model/ease.ts';
 import type {
   Clip,
   Emitter,
+  FallOff,
   Interp,
   Jobs,
   Key,
@@ -114,6 +115,7 @@ export interface ParamsSlice {
   setParam(path: string, value: ParamValue, tSec: number, tag?: string | null): void;
   toggleKey(path: string, tSec: number): void;
   clearKeys(path: string, tSec: number): void;
+  setFallOff(patch: Partial<FallOff>, tag?: string | null): void;
 }
 
 export interface KeyframesSlice {

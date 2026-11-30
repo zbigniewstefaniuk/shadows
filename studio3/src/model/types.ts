@@ -187,6 +187,14 @@ export interface Format {
   h: number;
 }
 
+export type FallOffColorMode = 'picture' | 'pictureToStops' | 'stops';
+export interface FallOff {
+  sizeCurve: number[];
+  opacityCurve: number[];
+  colorMode: FallOffColorMode;
+  colorStops: ColorStop[];
+}
+
 export interface Project {
   version: 3;
   variant: Variant;
@@ -194,6 +202,7 @@ export interface Project {
   anim: Anim;
   scene: Scene;
   emitters: Emitter[];
+  fallOff: FallOff;
   snap: SnapMode;
   format: Format;
 }

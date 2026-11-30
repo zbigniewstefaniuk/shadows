@@ -29,6 +29,7 @@ import {
   ZERO_VEC4,
   BREATHE_AMPLITUDE,
   TWINKLE_GAIN,
+  FRONT_SURFACE_ERODE_PAIRS,
 } from '../constants.ts';
 
 const orNum = (x: number, d: number) => (Number.isFinite(x) ? x : d);
@@ -476,6 +477,11 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         ['uSame', targetA === targetB ? 1 : 0],
         ['uCalm', calm ? 1 : 0],
       ]);
+      const fallOff = compiled.fallOff;
+      gl.uniform3fv(pr.u('uFallCurves'), fallOff.curves);
+      gl.uniform3fv(pr.u('uFallOtherStops'), fallOff.otherStops);
+      gl.uniform3f(pr.u('uFallFirstColor'), ...hexLin(fallOff.firstStopColor));
+      gl.uniform1i(pr.u('uFallColor'), fallOff.colorCode);
       const za = targetA.zs || [0, 0];
       const zb = targetB.zs || [0, 0];
       gl.uniform2f(pr.u('uZsA'), za[0], za[1]);
@@ -612,10 +618,15 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       drawQuads(count);
       gl.depthFunc(gl.ALWAYS);
       pr = bindProgram(programs.close);
-      for (const [src, dst, max] of [
-        [z, zTmp, 0],
-        [zTmp, z, 1],
-      ] as const) {
+      const erodePasses = Array.from(
+        { length: FRONT_SURFACE_ERODE_PAIRS },
+        () =>
+          [
+            [z, zTmp, 1],
+            [zTmp, z, 1],
+          ] as const,
+      ).flat();
+      for (const [src, dst, max] of [[z, zTmp, 0] as const, [zTmp, z, 1] as const, ...erodePasses]) {
         gl.bindFramebuffer(gl.FRAMEBUFFER, dst.f);
         bindT(pr, 'uSrc', src.t, 0);
         gl.uniform1f(pr.u('uMax'), max);

@@ -66,4 +66,9 @@ export const paramsSlice: StudioSlice<ParamsSlice> = (set, get) => ({
       } else p.scene[path] = v;
     });
   },
+  setFallOff(patch, tag) {
+    get().edit(p => {
+      Object.assign(p.fallOff, patch);
+    }, tag ?? 'fallOff');
+  },
 });

@@ -6,6 +6,7 @@ import { ClipPanel } from './inspector/ClipPanel.tsx';
 import { EmitterPanel } from './inspector/EmitterPanel.tsx';
 import { KeyPanel } from './inspector/KeyPanel.tsx';
 import { TearMeter } from './inspector/TearMeter.tsx';
+import { FallOffLife } from './inspector/FallOffLife.tsx';
 import { ParamGroups } from './inspector/ParamGroups.tsx';
 import { SelectionHeader } from './inspector/SelectionHeader.tsx';
 
@@ -37,6 +38,7 @@ export default function Inspector() {
       <Activity mode={shown('physics')}>
         <TearMeter />
         <ParamGroups tab="physics" groups={SCENE_GROUPS} />
+        <FallOffLife />
       </Activity>
       <Activity mode={shown('look')}>
         <ParamGroups tab="look" groups={LOOK_GROUPS} />

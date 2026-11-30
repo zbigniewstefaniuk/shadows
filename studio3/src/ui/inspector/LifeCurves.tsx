@@ -1,18 +1,17 @@
 import { useRef, useState, type PointerEvent } from 'react';
-import { useStudio } from '../../store.ts';
 import {
   COLOR_PRESETS,
-  SIZE_SHAPES,
+  CURVE_SHAPES,
   canAddStop,
   canRemoveStop,
   colorAtAge,
   flipCurve,
   paintCurve,
-  sizeCurveFromShape,
+  curveFromShape,
   smoothCurve,
   sortedStops,
 } from '../../model/lifeCurves.ts';
-import type { ColorStop, Emitter } from '../../model/types.ts';
+import type { ColorStop } from '../../model/types.ts';
 import {
   COLOR_STOP_REMOVE_DRAG_PX,
   LIFE_CURVE_SAMPLES,
@@ -42,9 +41,21 @@ const pointerShare = (event: PointerEvent<Element>) => {
   };
 };
 
-export const sizeShapeName = (curve: readonly number[]) => {
-  const match = SIZE_SHAPES.find(shape =>
-    sizeCurveFromShape(shape).every((value, index) => Math.abs(value - curve[index]) < SIZE_SHAPE_MATCH_TOLERANCE),
+interface CurveEditorProps {
+  curve: number[];
+  axis: string;
+  onChange: (curve: number[]) => void;
+}
+
+interface ColorStopsEditorProps {
+  stops: ColorStop[];
+  firstFromPicture: boolean;
+  onChange: (stops: ColorStop[]) => void;
+}
+
+export const curveShapeName = (curve: readonly number[]) => {
+  const match = CURVE_SHAPES.find(shape =>
+    curveFromShape(shape).every((value, index) => Math.abs(value - curve[index]) < SIZE_SHAPE_MATCH_TOLERANCE),
   );
   return match ? match.name : 'Custom';
 };
@@ -52,36 +63,34 @@ export const sizeShapeName = (curve: readonly number[]) => {
 const gradientCss = (stops: readonly ColorStop[]) =>
   `linear-gradient(90deg, ${Array.from({ length: LIFE_GRADIENT_SAMPLES }, (_, index) => colorAtAge(stops, index / (LIFE_GRADIENT_SAMPLES - 1))).join(', ')})`;
 
-export function SizeCurveEditor({ e }: { e: Emitter }) {
-  const setEmitter = useStudio(s => s.setEmitter);
+export function CurveEditor({ curve, axis, onChange }: CurveEditorProps) {
   const stroke = useRef<PaintStroke | null>(null);
-  const saveCurve = (sizeCurve: number[]) => setEmitter(e.id, { sizeCurve }, 'sizeCurve' + e.id);
   const paintTo = (event: PointerEvent<SVGSVGElement>) => {
     const current = stroke.current;
     if (!current) return;
     const point = pointerShare(event);
-    const curve = paintCurve(current.curve, current.age, current.value, point.across, point.up);
-    stroke.current = { curve, age: point.across, value: point.up };
-    saveCurve(curve);
+    const painted = paintCurve(current.curve, current.age, current.value, point.across, point.up);
+    stroke.current = { curve: painted, age: point.across, value: point.up };
+    onChange(painted);
   };
   const startPaint = (event: PointerEvent<SVGSVGElement>) => {
     event.currentTarget.setPointerCapture(event.pointerId);
     const point = pointerShare(event);
-    stroke.current = { curve: e.sizeCurve, age: point.across, value: point.up };
+    stroke.current = { curve, age: point.across, value: point.up };
     paintTo(event);
   };
   const endPaint = () => {
     stroke.current = null;
   };
   const step = LIFE_GRAPH_WIDTH / (LIFE_CURVE_SAMPLES - 1);
-  const outline = e.sizeCurve
+  const outline = curve
     .map((value, index) => `${(index * step).toFixed(1)},${(LIFE_GRAPH_HEIGHT - value * LIFE_GRAPH_HEIGHT).toFixed(1)}`)
     .join(' ');
   return (
     <div className="life-editor">
       <div className="life-row">
         <div className="life-graph-box">
-          <span className="life-axis-y">Size</span>
+          <span className="life-axis-y">{axis}</span>
           <svg
             className="life-graph"
             viewBox={`0 0 ${LIFE_GRAPH_WIDTH} ${LIFE_GRAPH_HEIGHT}`}
@@ -114,19 +123,15 @@ export function SizeCurveEditor({ e }: { e: Emitter }) {
           </div>
         </div>
         <div className="life-tools">
-          {SIZE_SHAPES.map(shape => (
-            <button
-              key={shape.name}
-              className="pill"
-              onClick={() => setEmitter(e.id, { sizeCurve: sizeCurveFromShape(shape) })}
-            >
+          {CURVE_SHAPES.map(shape => (
+            <button key={shape.name} className="pill" onClick={() => onChange(curveFromShape(shape))}>
               {shape.name}
             </button>
           ))}
-          <button className="pill" onClick={() => setEmitter(e.id, { sizeCurve: flipCurve(e.sizeCurve) })}>
+          <button className="pill" onClick={() => onChange(flipCurve(curve))}>
             Flip
           </button>
-          <button className="pill" onClick={() => setEmitter(e.id, { sizeCurve: smoothCurve(e.sizeCurve) })}>
+          <button className="pill" onClick={() => onChange(smoothCurve(curve))}>
             Smooth
           </button>
         </div>
@@ -135,15 +140,13 @@ export function SizeCurveEditor({ e }: { e: Emitter }) {
   );
 }
 
-export function ColorStopsEditor({ e }: { e: Emitter }) {
-  const setEmitter = useStudio(s => s.setEmitter);
+export function ColorStopsEditor({ stops, firstFromPicture, onChange }: ColorStopsEditorProps) {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const drag = useRef<StopDrag | null>(null);
-  const stops = e.colorStops;
   const selected = Math.min(selectedIndex, stops.length - 1);
   const firstIndex = stops.indexOf(sortedStops(stops)[0]);
-  const fromLayer = e.colorMode === 'layerRamp';
-  const saveStops = (colorStops: ColorStop[]) => setEmitter(e.id, { colorStops }, 'colorStops' + e.id);
+  const fromLayer = firstFromPicture;
+  const saveStops = onChange;
   const replaceStop = (index: number, change: Partial<ColorStop>) =>
     saveStops(stops.map((stop, at) => (at === index ? { ...stop, ...change } : stop)));
   const removeStop = (index: number) => {
@@ -233,7 +236,7 @@ export function ColorStopsEditor({ e }: { e: Emitter }) {
             key={preset.name}
             className="pill swatch"
             onClick={() => {
-              setEmitter(e.id, { colorStops: preset.stops });
+              saveStops(preset.stops);
               setSelectedIndex(0);
             }}
           >

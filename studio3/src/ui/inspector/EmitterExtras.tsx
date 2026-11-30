@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { usePlay } from '../../store.ts';
+import { usePlay, useStudio } from '../../store.ts';
+import { ColorStopsEditor, CurveEditor } from './LifeCurves.tsx';
 import { runtime } from '../../runtime.ts';
 import { barT, clamp, fmt } from '../../model/song.ts';
 
@@ -112,5 +113,27 @@ export function SpeedTrigger({ e }: { e: Emitter }) {
         <span>bar {e.end + 1}</span>
       </div>
     </div>
+  );
+}
+
+export function EmitterSizeCurve({ e }: { e: Emitter }) {
+  const setEmitter = useStudio(s => s.setEmitter);
+  return (
+    <CurveEditor
+      curve={e.sizeCurve}
+      axis="Size"
+      onChange={sizeCurve => setEmitter(e.id, { sizeCurve }, 'sizeCurve' + e.id)}
+    />
+  );
+}
+
+export function EmitterColorStops({ e }: { e: Emitter }) {
+  const setEmitter = useStudio(s => s.setEmitter);
+  return (
+    <ColorStopsEditor
+      stops={e.colorStops}
+      firstFromPicture={e.colorMode === 'layerRamp'}
+      onChange={colorStops => setEmitter(e.id, { colorStops }, 'colorStops' + e.id)}
+    />
   );
 }

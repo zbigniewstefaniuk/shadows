@@ -72,6 +72,9 @@ uniform float uMaskOcc;
 uniform vec2 uHasMask;
 
 uniform float uSame,uCalm;
+const int FALL_SAMPLES=${LIFE_CURVE_SAMPLES};
+uniform vec3 uFallCurves[FALL_SAMPLES],uFallOtherStops[FALL_SAMPLES],uFallFirstColor;
+uniform int uFallColor;
 
 layout(location=0) out vec4 oP; layout(location=1) out vec4 oC;
 ${NOISE}
@@ -87,6 +90,10 @@ vec2 mirror01(vec2 x){ return clamp(1.0-abs(1.0-abs(x)),0.0,1.0); }
 
 const float PUSH_DMAX=0.35;
 float pushDec(float q){ float e=q*2.0-1.0; return sign(e)*e*e*PUSH_DMAX; }
+vec3 fallCurvesAt(float age,out vec3 otherStops){
+  float position=clamp(age,0.0,1.0)*float(FALL_SAMPLES-1); int index=min(int(position),FALL_SAMPLES-2); float blend=position-float(index);
+  otherStops=mix(uFallOtherStops[index],uFallOtherStops[index+1],blend);
+  return mix(uFallCurves[index],uFallCurves[index+1],blend); }
 void unpack(inout vec4 P,inout vec3 c,sampler2D vid,out vec2 push){
  push=vec2(0.0);
  if(P.w>19.5){ float asp=P.w-20.0; vec2 uv=P.xy,vu=uv;
@@ -216,7 +223,7 @@ void main(){
   p=mix(p,uC+(vec3(r2,r3,r4)-0.5)*0.03,uCollapse*(0.82+0.18*r2));
   float mov=length(p-rest);
   bool settled=fl<0.3||distance(qa,qb)<0.05;
-  float ring=0.0,torn=0.0;
+  float ring=0.0,torn=0.0; vec3 fallLife=vec3(1.0),fallOther=vec3(0.0);
   if(r2<0.07&&uRing>0.002){ float a=r1*6.2832,rr=uRingR*(0.9+0.2*r3); vec3 rp=uC+vec3(cos(a)*rr,(r4-0.5)*0.02*rr+sin(a)*rr*0.55,sin(a)*rr*0.83); p=mix(p,rp,clamp(uRing*1.5,0.0,1.0)); ring=uRing; }
   if(uBreathe>0.0&&dustW<0.5) p+=curl(rest*1.4+vec3(0.0,0.0,uW*0.11),1)*uBreathe*(1.0-0.55*photoW)*(0.75+0.5*r5);
 
@@ -225,7 +232,7 @@ void main(){
     torn=1.0;
     float wb=motRow(3,tb).w, e=max(uW-wb,0.0), age=uT-tb;
     vec3 p0=motApply(tb,p), v0=(p0-motApply(tb-1.0/30.0,p))*30.0*uInherit;
-    pw=p0+flight(p0,v0,e,wb); alpha*=1.0-smoothstep(0.55*L,L,age);
+    pw=p0+flight(p0,v0,e,wb); fallLife=fallCurvesAt(age/L,fallOther); alpha*=fallLife.y; smul*=fallLife.x;
   } else {
     pw=motApply(uT,p);
     if(uCalm<0.5&&airspeedAt(tb-L,rest)>grip){ float a=clamp((uT-tb)/uReform,0.0,1.0); alpha*=a*a*(3.0-2.0*a); }
@@ -233,7 +240,9 @@ void main(){
   float glow=(uGlow*loc+uGlowA)*(0.6+0.8*r4);
   alpha*=burstFade*mix(1.0,(0.18+2.2*pow(r6,6.0))*uDustK,dustW);
   alpha*=1.0-uPushFade*pushed*(0.3+0.7*r6); smul*=1.0-0.4*pushed;
-  vec3 lin=pow(max(col,vec3(0.0)),vec3(2.2)); float l=dot(lin,vec3(0.2126,0.7152,0.0722));
+  vec3 lin=pow(max(col,vec3(0.0)),vec3(2.2));
+  if(torn>0.5&&uFallColor>0) lin=(uFallColor==1?lin:uFallFirstColor)*fallLife.z+fallOther;
+  float l=dot(lin,vec3(0.2126,0.7152,0.0722));
   float red=clamp((col.r-max(col.g,col.b))*2.2,0.0,1.0);
   lin=mix(lin,mix(vec3(l),lin,red),uMono)*uTint*mix(uGA,uGB,gsel);
   lin=mix(lin,vec3(1.0,0.92,0.86)*max(l,0.25),clamp(glow*0.3,0.0,0.5));

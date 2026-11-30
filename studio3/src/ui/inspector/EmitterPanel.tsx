@@ -13,8 +13,8 @@ import {
 import { BAR_END } from '../../model/song.ts';
 import type { Emitter, SelectSpec } from '../../model/types.ts';
 import { NumRow } from './NumRow.tsx';
-import { Activity, SpeedTrigger } from './EmitterExtras.tsx';
-import { ColorStopsEditor, SizeCurveEditor, sizeShapeName } from './LifeCurves.tsx';
+import { Activity, EmitterColorStops, EmitterSizeCurve, SpeedTrigger } from './EmitterExtras.tsx';
+import { curveShapeName } from './LifeCurves.tsx';
 import { SettingSearch, matches } from './ParamGroups.tsx';
 
 const isShape = (e: Emitter) => ['box', 'sphere', 'disc'].includes(e.type);
@@ -49,13 +49,13 @@ const GROUP_UI: Record<string, GroupUi> = {
   },
   Particle: { summary: e => `${n2(e.life)} s · size ${n2(e.psize)}` },
   'Size over life': {
-    summary: e => sizeShapeName(e.sizeCurve),
-    extra: e => <SizeCurveEditor e={e} />,
+    summary: e => curveShapeName(e.sizeCurve),
+    extra: e => <EmitterSizeCurve e={e} />,
   },
   'Colour over life': {
     summary: e =>
       usesStops(e) ? `${optionLabel(e, 'colorMode')} · ${e.colorStops.length} colours` : optionLabel(e, 'colorMode'),
-    extra: e => (usesStops(e) ? <ColorStopsEditor e={e} /> : null),
+    extra: e => (usesStops(e) ? <EmitterColorStops e={e} /> : null),
   },
   Physics: { summary: e => `gravity ${n2(e.gravity)} · turbulence ${n2(e.turb)}` },
 };
