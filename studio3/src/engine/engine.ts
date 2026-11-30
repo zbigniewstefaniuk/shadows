@@ -325,16 +325,12 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
   const f1 = (pr: Program, list: Uniforms) => {
     for (const [k, v] of list) gl.uniform1f(pr.u(k), v);
   };
-  const physUniforms = (pr: Program, compiled: Compiled, t: number, o: PhysOptions) => {
+  const physUniforms = (pr: Program, compiled: Compiled, o: PhysOptions) => {
     const sc = compiled.project.scene;
-    const w = compiled.windAtVec(t);
-    const motion = compiled.motionAt(t);
     bindT(pr, 'uMot', motTex || zeroF, 9);
     gl.uniform1i(pr.u('uMotN'), motN);
     gl.uniform1i(pr.u('uOct'), sc.oct | 0);
     gl.uniform1i(pr.u('uWMode'), sc.windMode === 'vortex' ? 1 : 0);
-    gl.uniform3f(pr.u('uWind'), w[0], w[1], w[2]);
-    gl.uniform3f(pr.u('uWC'), motion[0][3], motion[1][3], motion[2][3]);
     f1(pr, [
       ['uAir', o.air],
       ['uGrav', o.grav],
@@ -467,7 +463,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       bindT(pr, 'uVB', targetB.video?.tex ?? dummy, 5);
       bindT(pr, 'uMaskA', targetA.mask || zeroMask, 6);
       bindT(pr, 'uMaskB', targetB.mask || zeroMask, 7);
-      physUniforms(pr, compiled, t, { air: sc.airRes, grav: val('gravity'), nt: val('turb'), ns: sc.nscale });
+      physUniforms(pr, compiled, { air: sc.airRes, grav: val('gravity'), nt: val('turb'), ns: sc.nscale });
       f1(pr, [
         ['uMix', frameState.mix],
         ['uStagger', frameState.stagger],
@@ -599,7 +595,8 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       bindT(pr, 'uEm', s.table, 0);
       bindT(pr, 'uSrcP', src ? src.p : zeroF, 1);
       bindT(pr, 'uSrcC', src ? src.c : dummy, 2);
-      physUniforms(pr, compiled, t, {
+      bindT(pr, 'uSrcV', src?.video?.tex ?? dummy, 3);
+      physUniforms(pr, compiled, {
         air: e.airRes,
         grav: e.gravity,
         nt: e.turb,
