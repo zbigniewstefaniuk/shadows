@@ -226,14 +226,17 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
   );
 
   /* ---- camera: cubic Hermite through clip poses, never a jump ----
-     Photos and videos are 3:4 planes in a 9:16 frame: a camera further than the "cover" distance shows their
+     Photos and videos are 3:4 planes (half-size 0.75 × 1): a camera further than the "cover" distance shows their
      borders as a floating rectangle. On media clips each move is re-scaled so its widest pose just covers the frame
      (visible half-height COVER at the subject) and the other poses follow on a gentle curve (^0.6), so a push still
-     pushes and an orbit still orbits. Shapes (logo, titles, combo, nebula) keep their moves: they float by design. */
+     pushes and an orbit still orbits. Shapes (logo, titles, combo, nebula) keep their moves: they float by design.
+     COVER is 0.9 in a tall frame (the height binds: 9:16 has always used 0.9); in a wide frame the width binds, so
+     the visible half-width keeps the same 10% margin inside the plane: half-height ≤ 0.675 / aspect. */
   type Preset = (typeof CAMP)[keyof typeof CAMP];
+  const aspect = P.format ? P.format.w / P.format.h : 9 / 16;
   const FLOATING = new Set(['nebula', 'title', 'js', 'eo', 'logo', 'combo']),
     fillK = clamp((sc.fill ?? 50) / 100, 0, 1),
-    COVER = 0.9,
+    COVER = Math.min(0.9, (0.9 * 0.75) / aspect),
     framed = new Map<string, Preset>();
   const cover = (base: Preset): Preset => {
     const hh = (p: number[]) => p[1] * Math.tan((p[3] * Math.PI) / 360),
@@ -498,6 +501,9 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
   ];
   const motionSig = JSON.stringify([
     P.clips.map(c => [c.start, c.end, c.camera]),
+    // the camera's cover framing (fill, frame aspect) moves the camera, and the motion tables read it
+    sc.fill,
+    aspect,
     sc.faceCam,
     sc.windDir,
     sc.windElev,

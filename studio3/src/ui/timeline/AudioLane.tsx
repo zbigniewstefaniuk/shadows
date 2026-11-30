@@ -5,6 +5,7 @@ import { prepCanvas } from './canvas.ts';
 import { LANE, type NumFn } from './layout.ts';
 import { PEAK_HZ, useSongPeaks } from './peaks.ts';
 import type { ScrubHandlers } from './useScrub.ts';
+import { LaneHead } from './LaneHead.tsx';
 
 export function AudioLane({
   toX,
@@ -45,9 +46,12 @@ export function AudioLane({
   }, [toX, toBar, width, peaks]);
   return (
     <div className="lane audio" style={{ height: LANE.audio }} title="The song · drag to scrub" {...scrub}>
-      <div className="lane-name">
-        <span>{failed ? 'Audio · could not load the song' : peaks ? 'Audio' : 'Audio · loading…'}</span>
-      </div>
+      <LaneHead
+        title="Audio"
+        tone="audio"
+        meta={failed ? 'could not load the song' : peaks ? 'the song' : 'loading…'}
+        hint="The song · drag to scrub"
+      />
       <canvas ref={canvasRef} />
     </div>
   );

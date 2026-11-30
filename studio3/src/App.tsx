@@ -33,9 +33,9 @@ export default function App() {
       style={{ '--tlh': (view.tlh || 340) + 'px' }}
     >
       <Toolbar />
-      {view.showLibrary ? <Library /> : <div />}
+      {view.showLibrary && <Library />}
       <Viewer />
-      {view.showInspector ? <Inspector /> : <div />}
+      {view.showInspector && <Inspector />}
       <Timeline />
       <Toast />
     </div>

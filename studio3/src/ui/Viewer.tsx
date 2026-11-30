@@ -50,17 +50,11 @@ export default function Viewer() {
     if (!s.moved) setPlaying(!playState().playing);
     else if (s.wasPlaying) setPlaying(true);
   };
+  const format = useProject(p => p.format);
   return (
     <div className="viewer">
-      <div className="stage">
-        <canvas
-          ref={canvasRef}
-          width="540"
-          height="960"
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-        />
+      <div className="stage" style={{ '--ar': format.w / format.h }}>
+        <canvas ref={canvasRef} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} />
         <Hud />
         <EmitterHandle canvasRef={canvasRef} />
         {engineError && (
@@ -129,30 +123,32 @@ function Transport() {
     nextCut = () => seek(cuts.find(c => c > t + 0.05) ?? DUR - 0.01);
   return (
     <div className="transport">
-      <button className="tb" title="Previous cut (↑)" onClick={prevCut}>
-        <Icon d={I.back} />
-      </button>
-      <button className="tb" title="Back one beat (←)" onClick={() => seek(t - BEAT)}>
-        <Icon d={I.stepb} />
-      </button>
-      <button
-        className={'tb playbtn' + (playing ? ' on' : '')}
-        title="Play / pause (Space)"
-        onClick={() => setPlaying(!playing)}
-      >
-        <Icon d={playing ? I.pause : I.play} />
-      </button>
-      <button className="tb" title="Forward one beat (→)" onClick={() => seek(t + BEAT)}>
-        <Icon d={I.stepf} />
-      </button>
-      <button className="tb" title="Next cut (↓)" onClick={nextCut}>
-        <Icon d={I.fwd} />
-      </button>
       <div className="tc">
         {fmt(t)}
         <small>bar {fmtBar(tBar(t))}</small>
       </div>
-      <div style={{ width: 150 }}>
+      <div className="tr-buttons">
+        <button className="tb" title="Previous cut (↑)" onClick={prevCut}>
+          <Icon d={I.back} />
+        </button>
+        <button className="tb" title="Back one beat (←)" onClick={() => seek(t - BEAT)}>
+          <Icon d={I.stepb} />
+        </button>
+        <button
+          className={'tb playbtn' + (playing ? ' on' : '')}
+          title="Play / pause (Space)"
+          onClick={() => setPlaying(!playing)}
+        >
+          <Icon d={playing ? I.pause : I.play} />
+        </button>
+        <button className="tb" title="Forward one beat (→)" onClick={() => seek(t + BEAT)}>
+          <Icon d={I.stepf} />
+        </button>
+        <button className="tb" title="Next cut (↓)" onClick={nextCut}>
+          <Icon d={I.fwd} />
+        </button>
+      </div>
+      <div className="tr-quality">
         <Popup
           value={String(quality)}
           options={{ 1: 'Preview · 131k', 2: 'Preview · 262k', 4: 'Preview · 524k (full)' }}

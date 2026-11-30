@@ -13,6 +13,7 @@ import { formatValue, paramLabel } from './labels.ts';
 import { LANE, NO_KEYS, type Box, type ClientPoint, type NumFn, type OpenKeyMenu } from './layout.ts';
 import { followPointer, lanePoint } from './pointer.ts';
 import { SelectionBox } from './SelectionBox.tsx';
+import { LaneHead } from './LaneHead.tsx';
 
 /* the curve is plotted between GRAPH_TOP and GRAPH_BOT px from the lane's edges */
 const GRAPH_TOP = 22,
@@ -170,9 +171,7 @@ export function GraphLane({
   if (!spec || !spec.anim)
     return (
       <div className="lane" style={{ height: 30 }}>
-        <div className="lane-name">
-          <span>Graph — this setting can’t be animated</span>
-        </div>
+        <LaneHead title="Graph" tone="graph" meta="this setting can’t be animated" />
       </div>
     );
   return (
@@ -186,12 +185,12 @@ export function GraphLane({
         addKeyAt(path, barT(toBar(x)), valueAt(y));
       }}
     >
-      <div className="lane-name">
-        <span>
-          {paramLabel({ emitters }, path)} · {formatValue(lo, spec)} – {formatValue(hi, spec)} · double-click to add a
-          key, drag to move, Shift locks axis, Alt skips snapping
-        </span>
-      </div>
+      <LaneHead
+        title={paramLabel({ emitters }, path)}
+        tone="graph"
+        meta={`${formatValue(lo, spec)} – ${formatValue(hi, spec)}`}
+        hint="Graph · double-click to add a key, drag to move, Shift locks the axis, Alt skips snapping"
+      />
       <canvas className="curve" ref={canvasRef} />
       {keys.map((k, i) => {
         const on = selectedKeyIds.includes(k.id);

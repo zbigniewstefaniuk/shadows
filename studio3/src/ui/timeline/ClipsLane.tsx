@@ -8,6 +8,7 @@ import type { Clip, MediaItem, Selection } from '../../model/types.ts';
 import type { MenuEntry } from '../controls/ContextMenu.tsx';
 import { captureDrag } from './pointer.ts';
 import { LANE, type ClientPoint, type NumFn, type OpenMenu } from './layout.ts';
+import { LaneHead } from './LaneHead.tsx';
 
 export function ClipsLane({
   clips,
@@ -90,9 +91,12 @@ export function ClipsLane({
       onPointerMove={e => setBladeX(blade || e.altKey ? toX(snap(barAt(e))) : null)}
       onPointerLeave={() => setBladeX(null)}
     >
-      <div className="lane-name">
-        <span>Image</span>
-      </div>
+      <LaneHead
+        title="Image"
+        tone="image"
+        meta={`${clips.length} clips`}
+        hint="Drag a clip to move it, its edges to trim · C = cut tool · right-click for more"
+      />
       {bladeX !== null && <div className="blade-line" style={{ left: bladeX }} />}
       {clips.map((clip, index) => {
         const item = media.find(m => m.id === clip.subject),

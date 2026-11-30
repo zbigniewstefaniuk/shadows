@@ -3,6 +3,7 @@ import { useStudio, type StudioState } from '../../store.ts';
 import type { Emitter, Selection } from '../../model/types.ts';
 import { captureDrag } from './pointer.ts';
 import { LANE, type NumFn } from './layout.ts';
+import { LaneHead } from './LaneHead.tsx';
 
 type DragMode = 'move' | 'l' | 'r' | 'burst';
 
@@ -42,6 +43,11 @@ export function EmitterLane({
     );
   return (
     <div className="lane" style={{ height: LANE.em }}>
+      <LaneHead
+        title={emitter.name}
+        tone={'emitter' + (on ? ' on' : '') + (emitter.enabled === false ? ' off' : '')}
+        hint={`${emitter.name} · click its bar to edit it in the Inspector`}
+      />
       <div
         className={'ebar' + (on ? ' on' : '') + (emitter.enabled === false ? ' off' : '')}
         style={{ left: toX(emitter.start), width: Math.max(14, toX(emitter.end) - toX(emitter.start)), top: 3 }}

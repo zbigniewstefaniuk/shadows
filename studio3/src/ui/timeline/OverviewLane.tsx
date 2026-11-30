@@ -7,6 +7,7 @@ import type { Anim, Emitter } from '../../model/types.ts';
 import { addsToSelection, keysForClick, startKeyDrag } from './keyDrag.ts';
 import { formatValue, paramLabel } from './labels.ts';
 import { LANE, type NumFn, type OpenKeyMenu } from './layout.ts';
+import { LaneHead } from './LaneHead.tsx';
 
 export function OverviewLane({
   anim,
@@ -34,16 +35,13 @@ export function OverviewLane({
   if (!paths.length)
     return (
       <div className="lane" style={{ height: 24 }}>
-        <div className="lane-name">
-          <span>Animation — click ◇ next to any setting in the Inspector to animate it</span>
-        </div>
+        <LaneHead title="Animation" tone="anim" meta="nothing animated" />
+        <div className="lane-empty">Click ◇ next to any setting in the Inspector to animate it</div>
       </div>
     );
   return (
     <div className="lane ov" style={{ height: paths.length * ROW + 22 }}>
-      <div className="lane-name">
-        <span>Animation · {paths.length} parameters</span>
-      </div>
+      <LaneHead title="Animation" tone="anim" meta={`${paths.length} parameters`} />
       {paths.map((path, row) => (
         <div
           key={path}

@@ -36,6 +36,7 @@ export function TimelineBar({
         options={{ beat: 'Snap beat', bar: 'Snap bar', off: 'Free' }}
         onChange={v => setView({ snap: v })}
       />
+      <span className="tl-div" />
       <button className="tb" title="Split the clip at the playhead (B)" onClick={() => studio().splitAt(playState().t)}>
         Split
       </button>
@@ -46,6 +47,7 @@ export function TimelineBar({
       >
         ✂ Cut
       </button>
+      <span className="tl-div" />
       <AddEmitter />
       {selectedKeyIds.length > 0 && <KeyBar selectedKeyIds={selectedKeyIds} />}
       {drag && (
@@ -69,9 +71,8 @@ export function TimelineBar({
           onChange={setFocusParam}
         />
       </div>
-      <span className="dim" style={{ marginLeft: 8 }}>
-        Zoom
-      </span>
+      <span className="tl-div" />
+      <span className="dim">Zoom</span>
       <input
         type="range"
         min="0"

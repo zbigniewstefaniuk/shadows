@@ -9,14 +9,25 @@ export function Section({
   children,
   initiallyOpen = true,
   right = null,
+  open,
+  onOpenChange,
+  id,
 }: {
   title: ReactNode;
   children: ReactNode;
   initiallyOpen?: boolean;
   right?: ReactNode;
+  /** controlled: whether the group is open (the inspector's accordion) */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  id?: string;
 }) {
   return (
-    <Collapsible.Root className="section" defaultOpen={initiallyOpen}>
+    <Collapsible.Root
+      className="section"
+      id={id}
+      {...(open === undefined ? { defaultOpen: initiallyOpen } : { open, onOpenChange })}
+    >
       <Collapsible.Trigger className="sh">
         <svg className="chev" viewBox="0 0 16 16">
           <path d={I.chev} fill="none" stroke="currentColor" strokeWidth="1.8" />

@@ -4,7 +4,7 @@ import { useStudio, useProject } from '../store.ts';
 import { ContextMenu, type MenuEntry } from './controls/ContextMenu.tsx';
 import { BAR_START, BAR_END, snapBar } from '../model/song.ts';
 import { paramSpec } from '../model/project.ts';
-import { PAD, LANE, NO_KEYS, timeAxis, type OpenKeyMenu, type OpenMenu } from './timeline/layout.ts';
+import { PAD, LEFT, LANE, NO_KEYS, timeAxis, type OpenKeyMenu, type OpenMenu } from './timeline/layout.ts';
 import { animatedPaths } from './timeline/labels.ts';
 import { keyMenu } from './timeline/keyMenu.ts';
 import { useElementWidth } from './timeline/useElementWidth.ts';
@@ -21,6 +21,7 @@ import { GraphLane } from './timeline/GraphLane.tsx';
 import { AirLane } from './timeline/AirLane.tsx';
 import { EmitterLane } from './timeline/EmitterLane.tsx';
 import { DragTip } from './timeline/DragTip.tsx';
+import { LaneHead } from './timeline/LaneHead.tsx';
 
 export default function Timeline() {
   const project = useProject(p => p),
@@ -34,7 +35,7 @@ export default function Timeline() {
   /* zoom: pxPerBar 0 (or anything below "fit") shows the whole song */
   const bodyRef = useRef<HTMLDivElement>(null),
     bodyWidth = useElementWidth(bodyRef, 1000);
-  const fitPxPerBar = (bodyWidth - 2 * PAD) / (BAR_END - BAR_START),
+  const fitPxPerBar = (bodyWidth - LEFT - PAD) / (BAR_END - BAR_START),
     pxPerBar = view.pxPerBar > 0 ? Math.max(fitPxPerBar, view.pxPerBar) : fitPxPerBar;
   const { toX, toBar, width } = timeAxis(pxPerBar);
   const snap = (bar: number) => snapBar(bar, view.snap);
@@ -121,9 +122,8 @@ export default function Timeline() {
           ))}
           {!project.emitters.length && (
             <div className="lane" style={{ height: LANE.em }}>
-              <div className="lane-name">
-                <span>Emitters — add one from the Library or “Add emitter”</span>
-              </div>
+              <LaneHead title="Emitters" meta="none yet" hint="Add one from the Library or with “Add emitter”" />
+              <div className="lane-empty">Add an emitter from the Library or with “Add emitter”</div>
             </div>
           )}
           <div className="playhead" ref={playheadRef} />

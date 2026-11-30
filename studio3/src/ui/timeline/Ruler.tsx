@@ -4,6 +4,7 @@ import { BAR_END, SECTIONS, type SectionKind } from '../../model/song.ts';
 import { prepCanvas } from './canvas.ts';
 import { LANE, type NumFn } from './layout.ts';
 import type { ScrubHandlers } from './useScrub.ts';
+import { LaneHead } from './LaneHead.tsx';
 
 const KIND_FILLS: Partial<Record<SectionKind, string>> = {
   drop: 'rgba(255,69,58,.16)',
@@ -58,6 +59,7 @@ export function Ruler({
   }, [toX, width, pxPerBar]);
   return (
     <div className="ruler" {...scrub}>
+      <LaneHead title="Song" meta={`${SECTIONS.length} sections · bars`} tone="ruler" />
       <canvas ref={canvasRef} />
     </div>
   );

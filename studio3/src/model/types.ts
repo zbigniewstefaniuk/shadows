@@ -208,6 +208,12 @@ export interface Emitter {
   nscale: number;
 }
 
+/** the output frame in pixels (the final / master render size; drafts and the preview scale it down) */
+export interface Format {
+  w: number;
+  h: number;
+}
+
 export interface Project {
   version: 3;
   variant: Variant;
@@ -216,6 +222,8 @@ export interface Project {
   scene: Scene;
   emitters: Emitter[];
   snap: SnapMode;
+  /** output frame: 1080×1920 (phone, the film's own) unless the edit chose another */
+  format: Format;
 }
 
 /* ---------- parameter specs (the inspector is generated from these) ---------- */

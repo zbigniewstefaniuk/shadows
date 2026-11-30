@@ -11,6 +11,7 @@ import { addsToSelection, keysForClick, startKeyDrag } from './keyDrag.ts';
 import { LANE, NO_KEYS, type Box, type ClientPoint, type NumFn, type OpenKeyMenu } from './layout.ts';
 import { followPointer, lanePoint } from './pointer.ts';
 import { SelectionBox } from './SelectionBox.tsx';
+import { LaneHead } from './LaneHead.tsx';
 
 /* fixed mph scale of the air lane (module level: stable for effects) */
 const AIR_TOP = 18,
@@ -192,12 +193,19 @@ export function AirLane({
         if (!nearGrip(x, y)) addKeyAt('wind', barT(toBar(x)), Math.round(airV(y)));
       }}
     >
-      <div className="lane-name">
-        <span>
-          Air speed (white) · fall-off (red, drag it) · wind (blue, double-click to add a key) · red fill = particles
-          tearing off
-        </span>
-      </div>
+      <LaneHead
+        title="Air"
+        tone="air"
+        meta={
+          <span className="lh-legend">
+            <i className="lg-white" />
+            speed <i className="lg-red" />
+            fall-off <i className="lg-blue" />
+            wind
+          </span>
+        }
+        hint="Air speed (white) · fall-off (red, drag it) · wind (blue, double-click to add a key) · red fill = particles tearing off"
+      />
       <canvas className="curve" ref={canvasRef} />
       {keys.map(k => {
         const on = selectedKeyIds.includes(k.id);

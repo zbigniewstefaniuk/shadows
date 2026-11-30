@@ -7,7 +7,7 @@ import {
   renderRange,
   measureRender,
   masterBytes,
-  RENDER_PRESETS,
+  renderPresets,
   type RenderPresetName,
   type RenderProgress,
   type RenderState,
@@ -21,11 +21,6 @@ const fmtDur = (s: number) => {
   if (s >= 90) return `${Math.round(s / 60)} min`;
   return `${Math.max(1, Math.round(s))} s`;
 };
-
-const QUALITY_OPTIONS = Object.fromEntries(Object.entries(RENDER_PRESETS).map(([k, v]) => [k, v.label])) as Record<
-  RenderPresetName,
-  string
->;
 
 /** the chosen range in seconds, clipped to the song */
 function rangeSeconds(range: string, selectedClip: Clip | undefined): [t0: number, t1: number] {
@@ -56,7 +51,8 @@ export function RenderSheet({ onClose }: { onClose: () => void }) {
     [perFrame, setPerFrame] = useState<Partial<Record<RenderPresetName, number>>>({}),
     [measuring, setMeasuring] = useState(false);
   const [t0, t1] = rangeSeconds(range, selectedClip),
-    preset: (typeof RENDER_PRESETS)[RenderPresetName] = RENDER_PRESETS[quality],
+    presets = renderPresets(project.format),
+    preset = presets[quality],
     frames = Math.round((t1 - t0) * preset.fps),
     isMaster = 'output' in preset && preset.output === 'prores',
     secondsPerFrame = perFrame[quality];
@@ -98,7 +94,16 @@ export function RenderSheet({ onClose }: { onClose: () => void }) {
           <div className="row">
             <div className="lab static">Quality</div>
             <div className="ctl">
-              <Popup value={quality} options={QUALITY_OPTIONS} onChange={setQuality} />
+              <Popup
+                value={quality}
+                options={
+                  Object.fromEntries(Object.entries(presets).map(([k, v]) => [k, v.label])) as Record<
+                    RenderPresetName,
+                    string
+                  >
+                }
+                onChange={setQuality}
+              />
             </div>
           </div>
           <div className="row">

@@ -14,7 +14,8 @@ import {
 } from './engine/bridge.ts';
 import { useStudio, usePlay, type PlayState, type Quality } from './store.ts';
 import { DUR, SONG, clamp, fadeOutGain, fadeOutSpan } from './model/song.ts';
-import type { Project, Variant } from './model/types.ts';
+import type { Format, Project, Variant } from './model/types.ts';
+import { PHONE } from './model/project.ts';
 import { errMsg } from './util.ts';
 
 /* ---------- types ---------- */
@@ -77,7 +78,7 @@ interface Runtime {
   store: typeof useStudio;
   play: typeof usePlay;
   /** render entry points for automated checks (set at the end of this module) */
-  renderApi?: { renderRange: typeof renderRange; measureRender: typeof measureRender; presets: typeof RENDER_PRESETS };
+  renderApi?: { renderRange: typeof renderRange; measureRender: typeof measureRender; presets: typeof renderPresets };
 }
 
 /* ---------- the runtime handle ---------- */
@@ -99,11 +100,12 @@ export const RT: Runtime = {
   drawAt(t, opts = {}) {
     if (RT.E && RT.C && RT.T) drawFrame(RT.E, RT.C, RT.T.TG, t, { sub: 1, count: NMAX / 2, fps: 30, ...opts });
   },
-  async still(t, n, { w = 540, h = 960, ...opts } = {}) {
+  async still(t, n, { w, h, ...opts } = {}) {
     const E = RT.E,
       canvas = RT.canvas;
     if (!E || !canvas) return 0;
-    const giveBack = borrowEngine(E, w, h);
+    const half = halfSize(currentFormat()),
+      giveBack = borrowEngine(E, w ?? half[0], h ?? half[1]);
     await seekVideos(t);
     RT.drawAt(t, opts);
     E.sync();
@@ -117,13 +119,32 @@ export const RT: Runtime = {
 };
 export const QUALITY: Record<Quality, number> = { 1: NMAX / 4, 2: NMAX / 2, 4: NMAX };
 
+/* ---------- frame sizes ---------- */
+/** the edit's output frame (the film's own 1080×1920 until a project is loaded) */
+const currentFormat = (): Format => useStudio.getState().project?.format ?? PHONE;
+const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
+/** the preview canvas for a format: about as many pixels as the original 540×960 preview, at the format's ratio */
+export function previewSize(f: Format): [number, number] {
+  const k = Math.sqrt((540 * 960) / (f.w * f.h));
+  return [even(f.w * k), even(f.h * k)];
+}
+/** half the output size (drafts, stills) */
+const halfSize = (f: Format): [number, number] => [even(f.w / 2), even(f.h / 2)];
+/** put the preview canvas at the format's preview size (no-op when it already is) */
+function sizePreview(E: Engine, f: Format) {
+  const [w, h] = previewSize(f);
+  if (E.size[0] !== w || E.size[1] !== h) {
+    E.setSize(w, h);
+    RT.needDraw = true;
+  }
+}
+
 /** take the engine off the preview at w×h (stills, measurements, renders); call the result to give it back */
 function borrowEngine(E: Engine, w: number, h: number): () => void {
-  const was = E.size;
   RT.rendering = true;
   E.setSize(w, h);
   return () => {
-    E.setSize(was[0], was[1]);
+    sizePreview(E, currentFormat()); // the format may have changed meanwhile
     RT.rendering = false;
     RT.needDraw = true;
   };
@@ -134,7 +155,7 @@ export async function startRuntime(canvas: HTMLCanvasElement, audio: HTMLAudioEl
   RT.canvas = canvas;
   RT.audio = audio;
   const E = createEngine(canvas);
-  E.setSize(540, 960);
+  sizePreview(E, currentFormat());
   RT.E = E;
   await bootTargets();
   RT.T = createTargets(E, s => useStudio.getState().setStatus(s));
@@ -184,6 +205,7 @@ export function syncProject(force = false) {
     RT.variant = p.variant;
   }
   RT.lastProject = p;
+  if (RT.E && !RT.rendering) sizePreview(RT.E, p.format);
   RT.C = compile(p, force ? null : RT.C); // reuses unchanged motion/emitter tables
   RT.needDraw = true;
   const ids = new Set(clipSubjects(p));
@@ -367,29 +389,34 @@ const seekVideoTo = (el: HTMLVideoElement, vt: number) =>
   });
 
 /* ---------- render (frames → studio server → ffmpeg) ---------- */
-export const RENDER_PRESETS = {
-  draft: { label: 'Draft · 540×960 · 30 fps · MP4', fps: 30, sub: 1, w: 540, h: 960, count: NMAX / 2, passes: 1 },
-  final: {
-    label: 'Final · 1080×1920 · 60 fps · MP4 · 4 passes',
-    fps: 60,
-    sub: 3,
-    w: 1080,
-    h: 1920,
-    count: NMAX,
-    passes: 4,
-  },
-  master: {
-    label: 'Master · 1080×1920 · 60 fps · ProRes 10-bit + MP4 · 8 passes',
-    fps: 60,
-    sub: 3,
-    w: 1080,
-    h: 1920,
-    count: NMAX,
-    passes: 8,
-    output: 'prores',
-  },
-} satisfies Record<string, RenderPreset>;
-export type RenderPresetName = keyof typeof RENDER_PRESETS;
+/** the render qualities for an output format: drafts at half size, final and master at full size */
+export function renderPresets(f: Format) {
+  const [dw, dh] = halfSize(f),
+    full = `${f.w}×${f.h}`;
+  return {
+    draft: { label: `Draft · ${dw}×${dh} · 30 fps · MP4`, fps: 30, sub: 1, w: dw, h: dh, count: NMAX / 2, passes: 1 },
+    final: {
+      label: `Final · ${full} · 60 fps · MP4 · 4 passes`,
+      fps: 60,
+      sub: 3,
+      w: f.w,
+      h: f.h,
+      count: NMAX,
+      passes: 4,
+    },
+    master: {
+      label: `Master · ${full} · 60 fps · ProRes 10-bit + MP4 · 8 passes`,
+      fps: 60,
+      sub: 3,
+      w: f.w,
+      h: f.h,
+      count: NMAX,
+      passes: 8,
+      output: 'prores',
+    },
+  } satisfies Record<string, RenderPreset>;
+}
+export type RenderPresetName = keyof ReturnType<typeof renderPresets>;
 /** what a master costs on disk: ProRes 422 HQ ≈ 0.95 MB per 1080×1920 frame */
 export const masterBytes = (frames: number, w: number, h: number) => frames * 0.95e6 * ((w * h) / (1080 * 1920));
 
@@ -523,6 +550,6 @@ declare global {
     __studio3?: Runtime;
   }
 }
-RT.renderApi = { renderRange, measureRender, presets: RENDER_PRESETS };
+RT.renderApi = { renderRange, measureRender, presets: renderPresets };
 // oxlint-disable-next-line no-underscore-dangle -- debug handle used by automated checks
 window.__studio3 = RT;

@@ -23,6 +23,10 @@ export interface Box {
 
 /** room left of the first bar and right of the last one */
 export const PAD = 12;
+/** the track-header column (lane names), pinned at the left while the lanes scroll under it */
+export const HEAD = 156;
+/** where bar 1 starts: after the header column and the pad */
+export const LEFT = HEAD + PAD;
 /** lane heights in px (ovRow: one row of the overview lane, em: one emitter lane) */
 export const LANE = { ruler: 28, clips: 70, audio: 52, ovRow: 17, graph: 132, air: 108, em: 26 };
 /** the furthest you can zoom in */
@@ -32,7 +36,7 @@ export const NO_KEYS: never[] = [];
 
 /** the time axis at this zoom: bar ↔ px, and the width of the whole song */
 export function timeAxis(pxPerBar: number) {
-  const toX = (bar: number) => PAD + (bar - BAR_START) * pxPerBar,
-    toBar = (x: number) => (x - PAD) / pxPerBar + BAR_START;
+  const toX = (bar: number) => LEFT + (bar - BAR_START) * pxPerBar,
+    toBar = (x: number) => (x - LEFT) / pxPerBar + BAR_START;
   return { toX, toBar, width: toX(BAR_END) + PAD };
 }

@@ -6,6 +6,7 @@ import type {
   Clip,
   ColorSpec,
   Emitter,
+  Format,
   Key,
   LookKind,
   NumSpec,
@@ -1090,7 +1091,7 @@ export function projectFromRows(variant: Variant, rows: Row[], sceneOverride: Pa
       end: SECTIONS[last][1],
     });
   }
-  return { version: 3, variant, clips, anim, scene, emitters, snap: 'beat' };
+  return { version: 3, variant, clips, anim, scene, emitters, snap: 'beat', format: { ...PHONE } };
 }
 /** a first edit for any song, one clip per section, chosen by what the section does */
 function rowsForSong(v: Variant): Row[] {
@@ -1115,6 +1116,44 @@ function rowsForSong(v: Variant): Row[] {
 export const defaultProject = (v: Variant) =>
   projectFromRows(v, SONG.id === WYHI_SONG.id && SECTIONS.length === ROWS[v].length ? ROWS[v] : rowsForSong(v));
 
+/* ======================= output formats ======================= */
+/** the film's own frame: vertical 1080×1920 */
+export const PHONE: Format = { w: 1080, h: 1920 };
+export interface FormatPreset {
+  label: string;
+  /** the ratio as people say it */
+  ratio: string;
+  w: number;
+  h: number;
+  /** shown in the quick switch (the rest live in the ⋯ menu) */
+  quick?: boolean;
+}
+export const FORMAT_PRESETS: Record<string, FormatPreset> = {
+  phone: { label: 'Phone', ratio: '9:16', w: 1080, h: 1920, quick: true },
+  desktop: { label: 'Desktop', ratio: '16:9', w: 1920, h: 1080, quick: true },
+  square: { label: 'Square', ratio: '1:1', w: 1080, h: 1080, quick: true },
+  portrait: { label: 'Portrait feed', ratio: '4:5', w: 1080, h: 1350 },
+  cinema: { label: 'Cinema', ratio: '2.39:1', w: 2560, h: 1072 },
+  phone4k: { label: 'Phone 4K', ratio: '9:16', w: 2160, h: 3840 },
+  desktop4k: { label: 'Desktop 4K', ratio: '16:9', w: 3840, h: 2160 },
+};
+/** the smallest and largest edge a custom format may have (H.264 needs even sizes) */
+export const FORMAT_MIN = 256,
+  FORMAT_MAX = 4096;
+/** a size the encoders accept: even, within FORMAT_MIN..FORMAT_MAX */
+export const evenSize = (n: number) => clamp(Math.round(n / 2) * 2, FORMAT_MIN, FORMAT_MAX);
+/** the preset this format is, if any */
+export const formatPreset = (f: Format) =>
+  Object.entries(FORMAT_PRESETS).find(([, p]) => p.w === f.w && p.h === f.h)?.[0] ?? null;
+/** "16:9", "4:5"… or the reduced ratio of a custom size */
+export function ratioLabel(f: Format) {
+  const key = formatPreset(f);
+  if (key) return FORMAT_PRESETS[key].ratio;
+  const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a),
+    g = gcd(f.w, f.h);
+  return f.w / g <= 64 ? `${f.w / g}:${f.h / g}` : (f.w / f.h).toFixed(2) + ':1';
+}
+
 /* ======================= reading untrusted data (files, storage, v2) ======================= */
 type Loose = Record<string, unknown>;
 const isObj = (x: unknown): x is Loose => typeof x === 'object' && x !== null;
@@ -1126,6 +1165,9 @@ const fin = (x: unknown) => Number.isFinite(Number(x));
 const oneOf = <K extends string>(x: unknown, table: Record<K, unknown>, fallback: K): K =>
   typeof x === 'string' && Object.hasOwn(table, x) ? (x as K) : fallback;
 const str = (x: unknown, fallback: string) => (typeof x === 'string' && x ? x : fallback);
+/** a stored format, or the film's own vertical frame (projects saved before formats existed) */
+const readFormat = (f: unknown): Format =>
+  isObj(f) && fin(f.w) && fin(f.h) ? { w: evenSize(Number(f.w)), h: evenSize(Number(f.h)) } : { ...PHONE };
 
 /* ======================= v2 → v3 ======================= */
 const V2_DIRS: Record<string, [dir: number, mode: Scene['windMode']]> = {
@@ -1261,6 +1303,7 @@ export function sanitize(p: unknown, mediaIds: string[] = []): Project | null {
     scene,
     emitters,
     snap: p.snap === 'bar' || p.snap === 'off' ? p.snap : 'beat',
+    format: readFormat(p.format),
   };
 }
 export const BEATS_PER_BAR = 4,
