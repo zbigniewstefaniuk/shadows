@@ -1,7 +1,7 @@
 import { DEFAULT_LIFE_COLOR_SHARE, LIFE_CURVE_SAMPLES, MAX_COLOR_STOPS, MIN_COLOR_STOPS } from '../constants.ts';
 import type { ColorStop, FallOff, FallOffColorMode } from './types.ts';
 
-type LinearColor = readonly [number, number, number];
+export type LinearColor = readonly [number, number, number];
 
 interface CurveShape {
   name: string;
@@ -14,6 +14,7 @@ interface ColorPreset {
 }
 
 export interface BakedColors {
+  firstStopColor: LinearColor;
   firstStopWeight: Float32Array;
   otherStops: Float32Array;
 }
@@ -73,7 +74,7 @@ export const paintCurve = (
   return painted;
 };
 
-const hexToLinear = (hex: string): LinearColor => {
+export const hexToLinear = (hex: string): LinearColor => {
   const bits = parseInt(hex.replace('#', ''), 16) || 0;
   const channel = (shift: number) => Math.pow(((bits >> shift) & 255) / 255, 2.2);
   return [channel(16), channel(8), channel(0)];
@@ -137,7 +138,7 @@ export const bakeColors = (stops: readonly ColorStop[]): BakedColors => {
       otherStops[sample * 3 + channel] = lowerPart + upperPart;
     }
   }
-  return { firstStopWeight, otherStops };
+  return { firstStopColor: linear[0], firstStopWeight, otherStops };
 };
 
 export const COLOR_PRESETS: ColorPreset[] = [
@@ -295,7 +296,7 @@ const FALL_OFF_COLOR_CODE: Record<FallOffColorMode, number> = { picture: 0, pict
 export interface CompiledFallOff {
   curves: Float32Array;
   otherStops: Float32Array;
-  firstStopColor: string;
+  firstStopColor: LinearColor;
   colorCode: number;
   colorShare: number;
 }
@@ -311,7 +312,7 @@ export const compileFallOff = (fallOff: FallOff): CompiledFallOff => {
   return {
     curves,
     otherStops: colors.otherStops,
-    firstStopColor: sortedStops(fallOff.colorStops)[0].color,
+    firstStopColor: colors.firstStopColor,
     colorCode: FALL_OFF_COLOR_CODE[fallOff.colorMode],
     colorShare: fallOff.colorShare / 100,
   };

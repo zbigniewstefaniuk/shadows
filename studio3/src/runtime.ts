@@ -487,6 +487,8 @@ export async function renderRange(
       const compiled = runtime.compiled ?? C0;
       await seekVideos(t);
       drawFrame(engine, compiled, targets.gpuTargets, t, { sub, count, fps, passes });
+      if (engine.gl.isContextLost())
+        throw new Error('the GPU reset (WebGL context lost): reload the studio and render again');
       if (master) {
         await serverJson(await fetch(SERVER.masterFrame, { method: 'PUT', body: new Blob([engine.readFrame16()]) }));
       } else await uploadJpegFrame(f, await jpegOf(canvas, 0.94));
