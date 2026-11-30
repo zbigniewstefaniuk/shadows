@@ -11,6 +11,10 @@ frames/
 # Media: song audio, photos, videos and the base64 bundles built from them
 assets/media/
 assets/track.*
+assets/songs/*/track.*
+assets/songs/*/source.*
+assets/songs/*/song.detected.json
+assets/songs/_removed/
 assets/brand.js
 
 # OS / editor

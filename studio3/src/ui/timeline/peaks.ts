@@ -1,5 +1,6 @@
 /* ---------- the song's waveform: decoded once into min/max peaks ---------- */
 import { useEffect, useState } from 'react';
+import { SONG } from '../../model/song.ts';
 
 export const PEAK_HZ = 200;
 let peaksPromise: Promise<Float32Array> | null = null;
@@ -7,7 +8,7 @@ let peaksPromise: Promise<Float32Array> | null = null;
 /** min/max pairs, PEAK_HZ per second of the song (the same file the player uses) */
 function loadPeaks(): Promise<Float32Array> {
   peaksPromise ??= (async () => {
-    const res = await fetch('/assets/track.m4a');
+    const res = await fetch(SONG.audio);
     if (!res.ok) throw new Error('the song file is missing');
     const song = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(await res.arrayBuffer());
     const n = Math.ceil(song.duration * PEAK_HZ),

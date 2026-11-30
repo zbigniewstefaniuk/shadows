@@ -1,4 +1,4 @@
-import { BEAT, DUR, barT, tBar, clamp, smooth, easeOut, worldTime, SECTIONS } from './song.ts';
+import { BEAT, DUR, barT, tBar, clamp, smooth, easeOut, worldTime, SECTIONS, type SectionKind } from './song.ts';
 import { pulseAt } from './pulse.ts';
 import { evalKeys, trackFrom, type Lerpable } from './ease.ts';
 import { CAMP, LOOKS, VARIANTS, MPH, type VariantInfo } from './project.ts';
@@ -188,11 +188,11 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
   };
   const look = clipTrack(c => LOOKS[c.look].v);
   const aperT = trackFrom(
-    SECTIONS.flatMap(([a, b, n]): [number, number][] => {
+    SECTIONS.flatMap(([a, b, , kind]): [number, number][] => {
       const t0 = barT(Math.max(a, tBar(0))) + tail,
         t1 = barT(b) - lead,
-        v0 = n === 'Gap' ? 0.006 : /Breakdown/.test(n) ? 0.012 : 0.006,
-        v1 = n === 'Gap' ? 0.024 : v0;
+        v0 = kind === 'breakdown' ? 0.012 : 0.006,
+        v1 = kind === 'gap' ? 0.024 : v0;
       return t1 > t0
         ? [
             [t0, v0],
@@ -203,9 +203,9 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
     inf,
   );
   const bgT = trackFrom(
-    SECTIONS.map(([a, , n]): [number, number] => [
+    SECTIONS.map(([a, , , kind]): [number, number] => [
       barT(Math.max(a, tBar(0))) + tail,
-      /Drop|Build/.test(n) ? 0.28 : 0.2,
+      kind === 'drop' || kind === 'build' ? 0.28 : 0.2,
     ]),
     inf,
   );
@@ -316,13 +316,14 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
     return f(1) * Math.exp(-(t - span.t1) / (1.2 * BEAT));
   };
   const flowK = (sc.flow ?? 100) / 100;
-  /* the build and the gap follow the song's sections, not the clips: moving a cut never switches them off */
-  const sectionSpan = (label: string) => {
-    const s = SECTIONS.find(x => x[2] === label);
-    return s ? { t0: barT(s[0]), t1: barT(s[1]) } : { t0: Infinity, t1: Infinity };
-  };
-  const buildSpan = sectionSpan('Build'),
-    gapSpan = sectionSpan('Gap');
+  /* builds and gaps follow the song's sections, not the clips: moving a cut never switches them off */
+  const spansOf = (kind: SectionKind) =>
+    SECTIONS.filter(s => s[3] === kind).map(([a, b]) => ({ t0: barT(a), t1: barT(b) }));
+  const buildSpans = spansOf('build'),
+    gapSpans = spansOf('gap');
+  /** a ramp over every span of a kind (they never overlap) */
+  const rampAll = (spans: { t0: number; t1: number }[], t: number, f: (p: number) => number) =>
+    spans.reduce((sum, span) => sum + ramp(span, t, f), 0);
 
   /* ---- beat pulse (scene 'pulse', %): the air swells into each section and releases on its downbeat;
          the two drops also flash and throw a shockwave. Ambient forces only, so it never fights a transition. ---- */
@@ -407,11 +408,11 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
       S.bell = t < r.tb ? 0 : bell;
       applyTransition(S, r, { t, s, bell, flowK }); // choreography per kind: model/transitions.ts
     }
-    S.aSwirl += ramp(buildSpan, t, p => 0.6 * p * p * p);
-    S.aTurb += ramp(buildSpan, t, p => 0.2 * p * p);
-    S.aGlow += ramp(buildSpan, t, p => 0.3 * p * p * p);
-    S.aTurb += ramp(gapSpan, t, g => 0.12 * g * g);
-    S.aLift += ramp(gapSpan, t, g => 0.06 * g * g);
+    S.aSwirl += rampAll(buildSpans, t, p => 0.6 * p * p * p);
+    S.aTurb += rampAll(buildSpans, t, p => 0.2 * p * p);
+    S.aGlow += rampAll(buildSpans, t, p => 0.3 * p * p * p);
+    S.aTurb += rampAll(gapSpans, t, g => 0.12 * g * g);
+    S.aLift += rampAll(gapSpans, t, g => 0.06 * g * g);
     applyPulse(S, t);
     const L = look(t);
     S.mono = L[0];

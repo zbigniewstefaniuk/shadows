@@ -150,6 +150,102 @@ def fade_args(body, t0):
     return ["-af", f"volume='if(lt(t,{s:.4f}),1,max(0,1-(t-{s:.4f})/{length:.4f}))':eval=frame"]
 
 
+# ---------------- song library: assets/songs/<id>/ {song.json, track.wav, track.m4a, source.*} ----------------
+# 'wyhi' is the film's own song: its audio stays at assets/track.wav / .m4a (tools/song_edit.py edits it there).
+SONGS_DIR = os.path.join(root, "assets", "songs")
+SONG_ID = re.compile(r"^[a-z0-9][a-z0-9_\-]{0,40}$")
+AUDIO_EXT = {".wav", ".mp3", ".m4a", ".aac", ".flac", ".aif", ".aiff", ".ogg", ".opus"}
+KINDS = {"intro", "section", "build", "gap", "drop", "breakdown", "outro"}
+ANALYSE_PY = os.path.join(root, "tools", "song_analyse.py")
+
+
+def song_audio(sid, preview=False):
+    """the render (wav) or preview (m4a) file of a song; unknown ids and 'wyhi' use the film's own song"""
+    ext = ".m4a" if preview else ".wav"
+    if sid and sid != "wyhi" and SONG_ID.match(str(sid)):
+        p = os.path.join(SONGS_DIR, sid, "track" + ext)
+        if os.path.isfile(p):
+            return p
+    return os.path.join(root, "assets", "track" + ext) if preview else audio
+
+
+def read_song(sid):
+    with open(os.path.join(SONGS_DIR, sid, "song.json"), encoding="utf-8") as fh:
+        m = json.load(fh)
+    m["id"] = sid
+    m["audio"] = "/assets/track.m4a" if sid == "wyhi" else f"/assets/songs/{sid}/track.m4a"
+    return m
+
+
+def list_songs():
+    out = []
+    if os.path.isdir(SONGS_DIR):
+        for sid in sorted(os.listdir(SONGS_DIR)):
+            if SONG_ID.match(sid) and os.path.isfile(os.path.join(SONGS_DIR, sid, "song.json")):
+                try:
+                    out.append(read_song(sid))
+                except (OSError, ValueError):
+                    pass
+    return sorted(out, key=lambda m: (m["id"] != "wyhi", str(m.get("name", "")).lower()))
+
+
+def write_song(sid, m):
+    keep = {k: m[k] for k in ("version", "name", "duration", "bpm", "t0", "sections", "confidence", "source") if k in m}
+    tmp = os.path.join(SONGS_DIR, sid, "song.json.tmp")
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(keep, fh, indent=1)
+    os.replace(tmp, os.path.join(SONGS_DIR, sid, "song.json"))
+
+
+def clean_song_patch(body, current):
+    """validates a Song panel correction; raises ValueError with a readable message"""
+    m = dict(current)
+    if "name" in body:
+        name = str(body["name"]).strip()[:80]
+        if name:
+            m["name"] = name
+    if "bpm" in body:
+        bpm = float(body["bpm"])
+        if not 60 <= bpm <= 220:
+            raise ValueError("tempo must be 60-220 BPM")
+        m["bpm"] = round(bpm, 3)
+    if "t0" in body:
+        t0 = float(body["t0"])
+        if not 0 <= t0 < 30:
+            raise ValueError("the first downbeat must be within the first 30 s")
+        m["t0"] = round(t0, 4)
+    if "sections" in body:
+        secs = []
+        for s in body["sections"]:
+            kind = str(s.get("kind", "section"))
+            if kind not in KINDS:
+                raise ValueError(f"unknown section kind: {kind}")
+            secs.append({"bar": float(s["bar"]), "label": str(s.get("label", "")).strip()[:40] or kind.title(), "kind": kind})
+        if not secs:
+            raise ValueError("a song needs at least one section")
+        m["sections"] = sorted(secs, key=lambda s: s["bar"])
+    return m
+
+
+def analyse_song(sid, name):
+    """runs tools/song_analyse.py on the song's wav and stores the map; returns the map"""
+    folder = os.path.join(SONGS_DIR, sid)
+    out = os.path.join(folder, "song.detected.json")
+    r = subprocess.run([sys.executable, "-I", ANALYSE_PY, os.path.join(folder, "track.wav"), out, "--name", name],
+                       capture_output=True, text=True, timeout=300)
+    if r.returncode != 0:
+        raise RuntimeError("analysing the song failed: " + (r.stderr or r.stdout)[-600:])
+    with open(out, encoding="utf-8") as fh:
+        m = json.load(fh)
+    old = {}
+    if os.path.isfile(os.path.join(folder, "song.json")):
+        old = read_song(sid)
+    if old.get("source"):
+        m["source"] = old["source"]
+    write_song(sid, m)
+    return read_song(sid)
+
+
 def master_start(body):
     w, h, fps = int(body["w"]), int(body["h"]), int(body["fps"])
     t0, t1 = float(body["t0"]), float(body["t1"])
@@ -164,7 +260,7 @@ def master_start(body):
     log = tempfile.TemporaryFile()
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
            "-f", "rawvideo", "-pix_fmt", "rgb48le", "-s", f"{w}x{h}", "-r", str(fps), "-i", "-",
-           "-ss", f"{t0:.3f}", "-t", f"{t1 - t0:.3f}", "-i", audio, "-map", "0:v", "-map", "1:a",
+           "-ss", f"{t0:.3f}", "-t", f"{t1 - t0:.3f}", "-i", song_audio(body.get("song")), "-map", "0:v", "-map", "1:a",
            "-vf", TO709,
            "-c:v", "prores_ks", "-profile:v", "3", "-pix_fmt", "yuv422p10le", "-vendor", "apl0",
            *fade_args(body, t0), "-c:a", "pcm_s16le", "-shortest", out]
@@ -287,6 +383,9 @@ class H(http.server.SimpleHTTPRequestHandler):
         self.send_response(code); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
 
     def do_PUT(self):
+        m = re.match(r"^/api/songs/([a-z0-9_\-]+)$", urllib.parse.urlparse(self.path).path)
+        if m and SONG_ID.match(m.group(1)):
+            return self.do_PUT_song(m.group(1))
         if self.path == "/master/frame":
             return self._master_frame()
         m = FRAME.match(self.path)
@@ -328,7 +427,77 @@ class H(http.server.SimpleHTTPRequestHandler):
                 return self._json(200, public(read_media()))
         if path == "/api/jobs":
             return self._json(200, dict(JOBS))
+        if path == "/api/songs":
+            with LOCK:
+                return self._json(200, list_songs())
         return super().do_GET()
+
+    def do_PUT_song(self, sid):
+        n = int(self.headers.get("Content-Length", 0) or 0)
+        try:
+            body = json.loads(self.rfile.read(n) or b"{}") if n else {}
+            with LOCK:
+                m = clean_song_patch(body, read_song(sid))
+                write_song(sid, m)
+                return self._json(200, read_song(sid))
+        except FileNotFoundError:
+            return self._json(404, {"error": "no such song"})
+        except (ValueError, TypeError, KeyError) as e:
+            return self._json(400, {"error": str(e)})
+
+    def _song_upload(self):
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        name = os.path.basename((q.get("name") or ["song"])[0])
+        stem, ext = os.path.splitext(name); ext = ext.lower()
+        n = int(self.headers.get("Content-Length", 0) or 0)
+        if ext not in AUDIO_EXT:
+            return self._json(400, {"error": "only audio files (wav, mp3, m4a, flac, aiff, ogg)"})
+        if n <= 0 or n > 400_000_000:
+            return self._json(400, {"error": "empty or too large"})
+        with LOCK:
+            os.makedirs(SONGS_DIR, exist_ok=True)
+            # "John Summit - WITH ME (Flip)" -> "john-summit-with-me-flip", cut at a word break
+            base = re.sub(r"[^a-z0-9]+", "-", stem.lower()).strip("-") or "song"
+            if len(base) > 32:
+                base = base[:32].rsplit("-", 1)[0] or base[:32]
+            sid, k = base, 2
+            while os.path.exists(os.path.join(SONGS_DIR, sid)) or sid == "wyhi":
+                sid = f"{base}-{k}"; k += 1
+            folder = os.path.join(SONGS_DIR, sid)
+            os.makedirs(folder)
+        src = os.path.join(folder, "source" + ext)
+        with open(src, "wb") as fh:
+            left = n
+            while left > 0:
+                buf = self.rfile.read(min(1 << 20, left))
+                if not buf:
+                    break
+                fh.write(buf); left -= len(buf)
+        label = re.sub(r"[_]+", " ", stem).strip()[:80] or sid
+        try:
+            for args in (["-c:a", "pcm_s24le", os.path.join(folder, "track.wav")],
+                         ["-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", os.path.join(folder, "track.m4a")]):
+                r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", src, "-vn", "-ac", "2", "-ar", "44100", *args],
+                                   capture_output=True, text=True)
+                if r.returncode != 0:
+                    raise RuntimeError("could not read this audio file: " + r.stderr[-400:])
+            write_song(sid, {"version": 1, "name": label, "source": name, "duration": 0, "bpm": 120, "t0": 0,
+                             "sections": [{"bar": 0, "label": "Song", "kind": "section"}]})
+            m = analyse_song(sid, label)
+        except Exception as e:
+            shutil.rmtree(folder, ignore_errors=True)
+            return self._json(500, {"error": str(e)})
+        return self._json(201, m)
+
+    def _song_redetect(self, sid):
+        if not os.path.isfile(os.path.join(SONGS_DIR, sid, "track.wav")):
+            return self._json(404, {"error": "this song has no audio of its own to analyse"})
+        try:
+            with LOCK:
+                name = read_song(sid).get("name", sid)
+            return self._json(200, analyse_song(sid, name))
+        except Exception as e:
+            return self._json(500, {"error": str(e)})
 
     def do_PATCH(self):
         m = re.match(r"^/api/media/([A-Za-z0-9_\-]+)$", urllib.parse.urlparse(self.path).path)
@@ -350,6 +519,18 @@ class H(http.server.SimpleHTTPRequestHandler):
             return self._json(200, {"media": public(media)})
 
     def do_DELETE(self):
+        s = re.match(r"^/api/songs/([a-z0-9_\-]+)$", urllib.parse.urlparse(self.path).path)
+        if s and SONG_ID.match(s.group(1)):
+            sid = s.group(1)
+            folder = os.path.join(SONGS_DIR, sid)
+            if sid == "wyhi" or not os.path.isdir(folder):
+                return self._json(400 if sid == "wyhi" else 404, {"error": "the film's own song can't be removed" if sid == "wyhi" else "no such song"})
+            with LOCK:   # into assets/songs/_removed, like removed media: nothing is lost by accident
+                dst = os.path.join(SONGS_DIR, "_removed", sid)
+                shutil.rmtree(dst, ignore_errors=True)
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                shutil.move(folder, dst)
+                return self._json(200, list_songs())
         m = re.match(r"^/api/media/([A-Za-z0-9_\-]+)$", urllib.parse.urlparse(self.path).path)
         if not m:
             return self._json(404, {"error": "unknown"})
@@ -420,6 +601,11 @@ class H(http.server.SimpleHTTPRequestHandler):
         path = urllib.parse.urlparse(self.path).path
         if path == "/api/media/upload":
             return self._upload()
+        if path == "/api/songs/upload":
+            return self._song_upload()
+        m = re.match(r"^/api/songs/([a-z0-9_\-]+)/detect$", path)
+        if m and SONG_ID.match(m.group(1)):
+            return self._song_redetect(m.group(1))
         m = re.match(r"^/api/media/([A-Za-z0-9_\-]+)/depth$", path)
         if m:
             return self._redepth(m.group(1))
@@ -449,7 +635,7 @@ class H(http.server.SimpleHTTPRequestHandler):
             name = re.sub(r"[^A-Za-z0-9 _.\-]", "", str(body.get("name", "render")))[:80] or "render"
             out = os.path.join(root, "renders", name + ".mp4")
             cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-framerate", str(fps), "-i", os.path.join(frames, "%05d.jpg"),
-                   "-ss", f"{t0:.3f}", "-t", f"{t1 - t0:.3f}", "-i", audio, "-map", "0:v", "-map", "1:a",
+                   "-ss", f"{t0:.3f}", "-t", f"{t1 - t0:.3f}", "-i", song_audio(body.get("song")), "-map", "0:v", "-map", "1:a",
                    "-vf", TO709,
                    "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-pix_fmt", "yuv420p",
                    *fade_args(body, t0), "-c:a", "aac", "-b:a", "256k",

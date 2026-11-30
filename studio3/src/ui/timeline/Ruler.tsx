@@ -1,21 +1,18 @@
 /* the ruler: song sections and bar numbers; drag on it to scrub */
 import { useEffect, useRef } from 'react';
-import { BAR_END, SECTIONS } from '../../model/song.ts';
+import { BAR_END, SECTIONS, type SectionKind } from '../../model/song.ts';
 import { prepCanvas } from './canvas.ts';
 import { LANE, type NumFn } from './layout.ts';
 import type { ScrubHandlers } from './useScrub.ts';
 
+const KIND_FILLS: Partial<Record<SectionKind, string>> = {
+  drop: 'rgba(255,69,58,.16)',
+  gap: 'rgba(255,255,255,.14)',
+  build: 'rgba(255,159,10,.14)',
+};
 /** a section's background tint: drops red, gaps light, builds orange, the rest striped */
-const sectionFill = (name: string, index: number) =>
-  /Drop/.test(name)
-    ? 'rgba(255,69,58,.16)'
-    : /Gap/.test(name)
-      ? 'rgba(255,255,255,.14)'
-      : /Build/.test(name)
-        ? 'rgba(255,159,10,.14)'
-        : index % 2
-          ? 'rgba(255,255,255,.03)'
-          : 'rgba(255,255,255,0)';
+const sectionFill = (kind: SectionKind, index: number) =>
+  KIND_FILLS[kind] ?? (index % 2 ? 'rgba(255,255,255,.03)' : 'rgba(255,255,255,0)');
 
 export function Ruler({
   toX,
@@ -33,8 +30,8 @@ export function Ruler({
     if (!canvasRef.current) return;
     const ctx = prepCanvas(canvasRef.current, width, LANE.ruler);
     ctx.font = '500 10px -apple-system, "Segoe UI", sans-serif';
-    SECTIONS.forEach(([a, b, name], index) => {
-      ctx.fillStyle = sectionFill(name, index);
+    SECTIONS.forEach(([a, b, name, kind], index) => {
+      ctx.fillStyle = sectionFill(kind, index);
       ctx.fillRect(toX(a), 0, toX(b) - toX(a), LANE.ruler);
       if (toX(b) - toX(a) > 46) {
         ctx.fillStyle = 'rgba(235,235,245,.55)';

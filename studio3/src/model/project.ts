@@ -1,4 +1,4 @@
-import { SECTIONS, BEAT, clamp } from './song.ts';
+import { SECTIONS, SONG, WYHI_SONG, BEAT, clamp, dropStarts } from './song.ts';
 import type {
   Anim,
   BoolSpec,
@@ -834,16 +834,59 @@ export function projectFromRows(variant: Variant, rows: Row[], sceneOverride: Pa
   const clips = SECTIONS.map(([a, b], k) => mkClip(a, b, rows[k]));
   const anim: Anim = { wind: windKeysFromRows(rows) };
   const scene: Scene = Object.assign(sceneDefaults(variant), sceneOverride || {});
-  // a few sample motions so the physics is visible out of the box: the build spins up two full turns
-  // and lands face-on on the drop
-  anim['motion.rotY'] = [mkKey(86, 0, 0.85, 0.05), mkKey(94, -720, 0.1, 0.7)];
-  const emitters: Emitter[] = [
-    { ...EMITTER_PRESETS.sparks(variant), id: uid('e'), enabled: true, start: 21.5, end: 24, burstAt: 22 },
-    { ...EMITTER_PRESETS.dust(variant), id: uid('e'), enabled: true, start: 54, end: 86 },
-  ];
+  // a few sample motions so the physics is visible out of the box: the last build into a drop spins up two
+  // full turns and lands face-on on the drop; sparks burst on the first drop; dust drifts through the first breakdown
+  const build = SECTIONS.find(
+    (s, k) => s[3] === 'build' && SECTIONS[k + 1]?.[3] === 'drop' && !SECTIONS.slice(k + 2).some(x => x[3] === 'build'),
+  );
+  if (build) anim['motion.rotY'] = [mkKey(build[0], 0, 0.85, 0.05), mkKey(build[1], -720, 0.1, 0.7)];
+  const emitters: Emitter[] = [];
+  const firstDrop = dropStarts()[0];
+  if (firstDrop !== undefined)
+    emitters.push({
+      ...EMITTER_PRESETS.sparks(variant),
+      id: uid('e'),
+      enabled: true,
+      start: firstDrop - 0.5,
+      end: firstDrop + 2,
+      burstAt: firstDrop,
+    });
+  const breakdown = SECTIONS.findIndex(s => s[3] === 'breakdown');
+  if (breakdown >= 0) {
+    let last = breakdown;
+    while (SECTIONS[last + 1]?.[3] === 'breakdown') last++;
+    emitters.push({
+      ...EMITTER_PRESETS.dust(variant),
+      id: uid('e'),
+      enabled: true,
+      start: SECTIONS[breakdown][0],
+      end: SECTIONS[last][1],
+    });
+  }
   return { version: 3, variant, clips, anim, scene, emitters, snap: 'beat' };
 }
-export const defaultProject = (v: Variant) => projectFromRows(v, ROWS[v]);
+/** a first edit for any song, one clip per section, chosen by what the section does */
+function rowsForSong(v: Variant): Row[] {
+  const subjects = [...new Set(ROWS[v].map(r => r[0]))].filter(s => s !== 'nebula');
+  let next = 0;
+  const subject = () => subjects[next++ % subjects.length];
+  return SECTIONS.map(([, , , kind], k): Row => {
+    const after = SECTIONS[k - 1]?.[3];
+    if (k === 0) return ['nebula', 'none', 'drift', 'mono', 'still'];
+    if (kind === 'gap') return [v === 'wyhi' ? 'title' : 'eo', 'none', 'float', 'vibrance', 'still'];
+    if (kind === 'build') return [subject(), 'gather', 'fly-in', 'mono', 'accel'];
+    if (kind === 'drop')
+      return after === 'drop'
+        ? [subject(), k % 2 ? 'vortex' : 'stream', 'orbit-left', 'colour', 'fast']
+        : [subject(), 'supernova', 'swing-out', 'vibrance', 'overdrive'];
+    if (kind === 'breakdown') return [subject(), 'dissolve', 'float', 'warm', after === 'drop' ? 'brake' : 'still'];
+    if (kind === 'outro') return ['logo', 'gather', 'pull-out', 'vibrance', 'brake'];
+    return [subject(), 'gather', k % 2 ? 'orbit-right' : 'push', 'cool', 'cruise'];
+  });
+}
+/** the film's own song keeps its hand-made edit; any other song gets one cut to its sections */
+export const defaultProject = (v: Variant) =>
+  projectFromRows(v, SONG.id === WYHI_SONG.id && SECTIONS.length === ROWS[v].length ? ROWS[v] : rowsForSong(v));
 
 /* ======================= reading untrusted data (files, storage, v2) ======================= */
 type Loose = Record<string, unknown>;

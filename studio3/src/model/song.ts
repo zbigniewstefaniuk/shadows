@@ -1,18 +1,73 @@
-/* Song grid. Times in the project are in BARS (bar 0 = first downbeat at 0.36 s); the engine works in seconds. */
+/* Song grid. Times in the project are in BARS (bar 0 = the song's first downbeat); the engine works in seconds.
+
+   The grid comes from the loaded song's map (tempo, first downbeat, sections; see SongMap). These are live
+   bindings: the boot calls setSong() before the editor first renders, and they don't change after that
+   (switching songs reloads the studio). */
 import type { SnapMode } from './types.ts';
 
-export const BPM = 133.92,
+/** what a stretch of the song does; the film reacts to these (drops hit, gaps slow time, builds wind up) */
+export type SectionKind = 'intro' | 'section' | 'build' | 'gap' | 'drop' | 'breakdown' | 'outro';
+export const SECTION_KINDS: Record<SectionKind, string> = {
+  intro: 'Intro',
+  section: 'Section',
+  build: 'Build',
+  gap: 'Gap',
+  drop: 'Drop',
+  breakdown: 'Breakdown',
+  outro: 'Outro',
+};
+/** a song as tools/song_analyse.py (and the Song panel) describe it */
+export interface SongMap {
+  id: string;
+  name: string;
+  /** seconds */
+  duration: number;
+  bpm: number;
+  /** seconds of the first downbeat (bar 0) */
+  t0: number;
+  /** section starts in bars; the first one starts with the song */
+  sections: { bar: number; label: string; kind: SectionKind }[];
+  /** the preview file (served by the studio server) */
+  audio: string;
+}
+/** the film's own song, as it was before songs could be loaded */
+export const WYHI_SONG: SongMap = {
+  id: 'wyhi',
+  name: 'Where Your Heart Is',
+  duration: 178.4,
+  bpm: 133.92,
+  t0: 0.36,
+  audio: '/assets/track.m4a',
+  sections: [
+    { bar: -1, label: 'Intro', kind: 'intro' },
+    { bar: 6, label: 'Tease A', kind: 'section' },
+    { bar: 14, label: 'Tease B', kind: 'section' },
+    { bar: 20, label: 'Gap', kind: 'gap' },
+    { bar: 22, label: 'Drop 1 · A', kind: 'drop' },
+    { bar: 30, label: 'Drop 1 · B', kind: 'drop' },
+    { bar: 38, label: 'Drop 1 · C', kind: 'drop' },
+    { bar: 46, label: 'Drop 1 · D', kind: 'drop' },
+    { bar: 54, label: 'Breakdown A', kind: 'breakdown' },
+    { bar: 62, label: 'Breakdown B', kind: 'breakdown' },
+    { bar: 70, label: 'Breakdown C', kind: 'breakdown' },
+    { bar: 78, label: 'Breakdown D', kind: 'breakdown' },
+    { bar: 86, label: 'Build', kind: 'build' },
+    { bar: 94, label: 'Drop 2', kind: 'drop' },
+  ],
+};
+
+export let SONG: SongMap = WYHI_SONG,
+  BPM = SONG.bpm,
   BEAT = 60 / BPM,
   BAR = 4 * BEAT,
-  T0 = 0.36;
+  T0 = SONG.t0;
 /** bars → seconds */
 export const barT = (b: number) => T0 + b * BAR;
 /** seconds → bars */
 export const tBar = (t: number) => (t - T0) / BAR;
-export const BAR_START = tBar(0);
-/** the song's length (s) and its last bar. Live bindings: the boot sets them from the song file (tools/song_edit.py
-    can make the song longer) before the editor first renders, and they don't change after that. */
-export let DUR = 178.4,
+/** the song's start and end in bars, and its length in seconds */
+export let BAR_START = tBar(0),
+  DUR = SONG.duration,
   BAR_END = tBar(DUR);
 export const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -39,24 +94,33 @@ export const fmtBar = (b: number) => {
     beat = Math.floor((b - bb) * 4 + 1e-6);
   return `${bb + 1}.${beat + 1}`;
 };
-export type Section = [start: number, end: number, label: string];
-/* the song's sections (bars) — the default clip layout and the phrase markers on the ruler */
-export const SECTIONS: Section[] = [
-  [BAR_START, 6, 'Intro'],
-  [6, 14, 'Tease A'],
-  [14, 20, 'Tease B'],
-  [20, 22, 'Gap'],
-  [22, 30, 'Drop 1 · A'],
-  [30, 38, 'Drop 1 · B'],
-  [38, 46, 'Drop 1 · C'],
-  [46, 54, 'Drop 1 · D'],
-  [54, 62, 'Breakdown A'],
-  [62, 70, 'Breakdown B'],
-  [70, 78, 'Breakdown C'],
-  [78, 86, 'Breakdown D'],
-  [86, 94, 'Build'],
-  [94, BAR_END, 'Drop 2'],
-];
+export type Section = [start: number, end: number, label: string, kind: SectionKind];
+/** the song's sections (bars): the default clip layout, the phrase markers on the ruler, and what the film does
+    when (drops hit, gaps slow time, builds wind up). The first starts with the song, the last ends with it. */
+export const SECTIONS: Section[] = [];
+function buildSections() {
+  const list = [...SONG.sections].sort((a, b) => a.bar - b.bar);
+  SECTIONS.length = 0;
+  list.forEach((s, k) =>
+    SECTIONS.push([k === 0 ? BAR_START : s.bar, k === list.length - 1 ? BAR_END : list[k + 1].bar, s.label, s.kind]),
+  );
+}
+buildSections();
+/** loads a song's map into the grid (before the editor renders); `seconds` is the audio file's real length */
+export function setSong(map: SongMap, seconds?: number) {
+  SONG = map;
+  BPM = map.bpm;
+  BEAT = 60 / BPM;
+  BAR = 4 * BEAT;
+  T0 = map.t0;
+  BAR_START = tBar(0);
+  DUR = seconds && seconds > 1 ? seconds : map.duration;
+  BAR_END = tBar(DUR);
+  buildSections();
+}
+/** the downbeats where the bass slams back in: the start of each drop that doesn't follow another drop */
+export const dropStarts = (): number[] =>
+  SECTIONS.filter((s, k) => s[3] === 'drop' && SECTIONS[k - 1]?.[3] !== 'drop').map(s => s[0]);
 /** the song fade-out (scene fadeStart = bar number as the ruler shows it, 1-based; fadeLen in bars):
     [start, length] in song seconds, or null when there is none */
 export function fadeOutSpan(rulerBar: number, lenBars: number): [number, number] | null {
@@ -68,30 +132,21 @@ export function fadeOutGain(rulerBar: number, lenBars: number, t: number): numbe
   const span = fadeOutSpan(rulerBar, lenBars);
   return span ? 1 - clamp((t - span[0]) / span[1], 0, 1) : 1;
 }
-/** sets the song's length (s) from the song file; the last section runs to the new end */
-export function setSongLength(seconds: number) {
-  if (!(seconds > 1)) return;
-  DUR = seconds;
-  BAR_END = tBar(DUR);
-  SECTIONS[SECTIONS.length - 1][1] = BAR_END;
-}
 export const sectionAt = (bar: number): Section => SECTIONS.find(s => bar < s[1]) || SECTIONS[SECTIONS.length - 1];
-/** the slowed-down world clock: 8% in the gap, ramping down through the build */
+/** the slowed-down world clock: 8% through a gap, slowing to 35% across a build into a drop */
 export function worldTime(t: number) {
-  const g0 = barT(20),
-    g1 = barT(22),
-    b0 = barT(86),
-    b1 = barT(94),
-    L = b1 - b0;
-  let w = Math.min(t, g0);
-  if (t > g0) w += 0.08 * (Math.min(t, g1) - g0);
-  if (t > g1) w += Math.min(t, b0) - g1;
-  if (t > b0) {
-    const x = Math.min(t, b1) - b0;
-    w += x - (0.65 * x * x) / (2 * L);
+  let w = 0;
+  for (const [a, b, , kind] of SECTIONS) {
+    const t0 = Math.max(0, barT(a)),
+      t1 = barT(b);
+    if (t <= t0) break;
+    const x = Math.min(t, t1) - t0,
+      L = t1 - t0;
+    if (kind === 'gap') w += 0.08 * x;
+    else if (kind === 'build' && L > 0) w += x - (0.65 * x * x) / (2 * L);
+    else w += x;
   }
-  if (t > b1) w += t - b1;
-  return w;
+  return w + Math.max(0, t - barT(BAR_END));
 }
 export const snapBar = (b: number, mode: SnapMode | null | undefined) =>
   mode === 'bar' ? Math.round(b) : mode === 'beat' ? Math.round(b * 4) / 4 : b;

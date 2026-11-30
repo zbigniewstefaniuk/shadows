@@ -31,7 +31,7 @@ export type {
 } from './store/types.ts';
 export type { PlayState } from './store/play.ts';
 export { ensureKeyIds, findKey } from './store/helpers.ts';
-export { loadProject } from './store/persistence.ts';
+export { loadProject, rememberedSong, rememberSong } from './store/persistence.ts';
 
 setAutoFreeze(false); // project objects stay plain (the engine and tests may read them freely)
 

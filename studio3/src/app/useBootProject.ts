@@ -1,8 +1,9 @@
-/* Boot: fetch the media library, load the saved (or preset) project for the last variant and start the studio. */
+/* Boot: fetch the media library and the song library, load the last song's map into the grid, then the saved (or preset)
+   project for that song and the last variant, and start the studio. */
 import { useEffect, useState } from 'react';
-import { loadProject, studio } from '../store.ts';
+import { loadProject, rememberedSong, studio } from '../store.ts';
 import { VARIANTS } from '../model/project.ts';
-import { BAR_END, setSongLength } from '../model/song.ts';
+import { BAR_END, WYHI_SONG, setSong, type SongMap } from '../model/song.ts';
 import type { MediaItem, Project, Variant } from '../model/types.ts';
 import { errMsg } from '../util.ts';
 
@@ -16,14 +17,26 @@ async function fetchMedia(): Promise<MediaItem[]> {
     .catch(bundled)) as MediaItem[];
 }
 
-/** the song file's length (s), or null if it can't be read; the preview plays this same file */
-function songLength(): Promise<number | null> {
+/** the songs the studio server knows (tools/song_analyse.py maps), or just the film's own song without a server */
+export async function fetchSongs(): Promise<SongMap[]> {
+  try {
+    const res = await fetch('/api/songs');
+    if (!res.ok) return [WYHI_SONG];
+    const list = (await res.json()) as SongMap[];
+    return list.length ? list : [WYHI_SONG];
+  } catch {
+    return [WYHI_SONG];
+  }
+}
+
+/** a song file's length (s), or null if it can't be read; the preview plays this same file */
+function songLength(src: string): Promise<number | null> {
   return new Promise(resolve => {
     const audio = new Audio();
     audio.preload = 'metadata';
     audio.addEventListener('loadedmetadata', () => resolve(Number.isFinite(audio.duration) ? audio.duration : null));
     audio.addEventListener('error', () => resolve(null));
-    audio.src = '/assets/track.m4a';
+    audio.src = src;
   });
 }
 
@@ -40,9 +53,12 @@ export function useBootProject(): string {
     let cancelled = false;
     (async () => {
       try {
-        const [media, seconds] = await Promise.all([fetchMedia(), songLength()]);
+        const [media, songs] = await Promise.all([fetchMedia(), fetchSongs()]),
+          wanted = rememberedSong(),
+          song = songs.find(s => s.id === wanted) ?? songs.find(s => s.id === WYHI_SONG.id) ?? songs[0],
+          seconds = await songLength(song.audio);
         if (cancelled) return;
-        if (seconds) setSongLength(seconds); // before the editor first renders: everything reads the new end
+        setSong(song, seconds ?? undefined); // before the editor first renders: everything reads the song's grid
         const v = localStorage.getItem('wyhi-studio3-variant'),
           { p, from } = loadProject(
             isVariant(v) ? v : 'wyhi',

@@ -21,7 +21,7 @@ import type {
 /* ---------- editor types ---------- */
 export type Quality = 1 | 2 | 4;
 export type InspectorTab = 'selection' | 'physics' | 'look';
-export type LibraryTab = 'media' | 'elements' | 'emitters';
+export type LibraryTab = 'media' | 'elements' | 'emitters' | 'song';
 export interface View {
   /** preview particle count step (renders always use the full count) */
   quality: Quality;

@@ -3,7 +3,7 @@ import { useStudio, usePlay, playState, useProject } from '../store.ts';
 import { RT, startRuntime, setPlaying, seek } from '../runtime.ts';
 import { Icon, I } from './controls/icons.tsx';
 import { Popup } from './controls/Popup.tsx';
-import { fmt, fmtBar, tBar, barT, BEAT, DUR, sectionAt, clamp } from '../model/song.ts';
+import { fmt, fmtBar, tBar, barT, BEAT, DUR, SONG, sectionAt, clamp } from '../model/song.ts';
 import { tearShare } from '../model/derive.ts';
 import { errMsg } from '../util.ts';
 
@@ -68,7 +68,7 @@ export default function Viewer() {
         )}
       </div>
       <Transport />
-      <audio ref={audioRef} src="/assets/track.m4a" preload="auto" />
+      <audio ref={audioRef} src={SONG.audio} preload="auto" />
     </div>
   );
 }
