@@ -13,13 +13,19 @@ export function hash01(seed: number): number {
   return s - Math.floor(s);
 }
 
-export function loadImage(src: string): Promise<HTMLImageElement> {
+export function loadImageElement(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image();
     image.addEventListener('load', () => resolve(image), { once: true });
     image.addEventListener('error', () => reject(new Error('could not load ' + src)), { once: true });
     image.src = src;
   });
+}
+
+export async function loadBitmap(src: string): Promise<ImageBitmap> {
+  const response = await fetch(src);
+  if (!response.ok) throw new Error('could not load ' + src);
+  return createImageBitmap(await response.blob());
 }
 
 export function coverPixels(
@@ -29,10 +35,7 @@ export function coverPixels(
   focusX = 0.5,
   focusY = 0.5,
 ): Uint8ClampedArray {
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const context = canvas.getContext('2d', { willReadFrequently: true });
+  const context = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true });
   if (!context) throw new Error('no 2d canvas');
   const scale = Math.max(width / source.width, height / source.height);
   const drawWidth = source.width * scale;

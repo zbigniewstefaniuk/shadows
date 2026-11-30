@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { useStudio, useProject } from '../store.ts';
+import { useStudio, useProject, currentProject } from '../store.ts';
 import { Segmented } from './controls/Segmented.tsx';
 import { Icon, icons } from './controls/icons.tsx';
 import { VARIANTS, sanitize } from '../model/project.ts';
@@ -25,9 +25,10 @@ async function openProjectFile(
   }
 }
 export default function Toolbar() {
-  const view = useStudio(s => s.view);
+  const showLibrary = useStudio(s => s.view.showLibrary);
+  const showInspector = useStudio(s => s.view.showInspector);
   const setView = useStudio(s => s.setView);
-  const project = useProject(p => p);
+  const variant = useProject(p => p.variant);
   const media = useStudio(s => s.media);
   const undo = useStudio(s => s.undo);
   const redo = useStudio(s => s.redo);
@@ -40,6 +41,7 @@ export default function Toolbar() {
   const fileInput = useRef<HTMLInputElement>(null);
   const mediaIds = () => media.map(m => m.id);
   const save = () => {
+    const project = currentProject();
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(project, null, 1)], { type: 'application/json' }));
     a.download = `${project.variant}-project.json`;
@@ -52,22 +54,22 @@ export default function Toolbar() {
     <div className="toolbar">
       <div className="tb-zone left">
         <button
-          className={'tb icon' + (view.showLibrary ? ' on' : '')}
+          className={'tb icon' + (showLibrary ? ' on' : '')}
           title="Show or hide the library"
-          onClick={() => setView({ showLibrary: !view.showLibrary })}
+          onClick={() => setView({ showLibrary: !showLibrary })}
         >
           <Icon d={icons.side} />
         </button>
         <div className="brand">
           <i className="brand-mark" />
           <div>
-            <div className="title">{VARIANTS[project.variant].title}</div>
+            <div className="title">{VARIANTS[variant].title}</div>
             <div className="sub">Particle film studio</div>
           </div>
         </div>
         <Segmented
           small
-          value={project.variant}
+          value={variant}
           options={{ wyhi: 'Where Your Heart Is', experts: 'Experts Only' }}
           onChange={v => setVariantProject(v, mediaIds())}
         />
@@ -116,9 +118,9 @@ export default function Toolbar() {
           <Icon d={icons.render} /> Render
         </button>
         <button
-          className={'tb icon' + (view.showInspector ? ' on' : '')}
+          className={'tb icon' + (showInspector ? ' on' : '')}
           title="Show or hide the inspector"
-          onClick={() => setView({ showInspector: !view.showInspector })}
+          onClick={() => setView({ showInspector: !showInspector })}
         >
           <Icon d={icons.sideR} />
         </button>

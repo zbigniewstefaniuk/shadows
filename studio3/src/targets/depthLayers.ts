@@ -107,10 +107,7 @@ export function coverDepth(
 ): Float32Array {
   const sourceWidth = depth.bitmap.width;
   const sourceHeight = depth.bitmap.height;
-  const canvas = document.createElement('canvas');
-  canvas.width = sourceWidth;
-  canvas.height = sourceHeight;
-  const context = canvas.getContext('2d', { willReadFrequently: true });
+  const context = new OffscreenCanvas(sourceWidth, sourceHeight).getContext('2d', { willReadFrequently: true });
   if (!context) throw new Error('no 2d canvas');
   context.drawImage(depth.bitmap, 0, 0);
   const pixels = context.getImageData(0, 0, sourceWidth, sourceHeight).data;

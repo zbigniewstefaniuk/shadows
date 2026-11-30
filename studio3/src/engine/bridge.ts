@@ -38,7 +38,8 @@ export function createTargets(engine: Engine, onStatus?: (status: string) => voi
             const uploaded = engine.upload(data);
             built[id] = uploaded;
             delete pending[id];
-            onStatus?.('');
+            const left = Object.keys(pending).length;
+            onStatus?.(left ? `Building ${left} more…` : '');
             return uploaded;
           })
           .catch((error: unknown) => {
@@ -50,13 +51,7 @@ export function createTargets(engine: Engine, onStatus?: (status: string) => voi
       return pending[id];
     },
     async ensureAll(ids) {
-      for (const id of ids) {
-        try {
-          await this.ensure(id);
-        } catch (error) {
-          console.warn(error);
-        }
-      }
+      await Promise.all(ids.map(id => this.ensure(id).catch((error: unknown) => console.warn(error))));
     },
     drop(ids) {
       for (const id of ids) {

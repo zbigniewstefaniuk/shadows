@@ -127,6 +127,7 @@ export const GEO_FAR = 2.2;
 export const GEO_NEAR = 0.45;
 export const GEO_SUBJECT_GAIN_MAX = 1.6;
 export const BITMAP_OPTIONS: ImageBitmapOptions = { colorSpaceConversion: 'none', premultiplyAlpha: 'none' };
+export const PHOTO_WORKER_LIMIT = 4;
 export const COMBO_PHOTO = 'p6';
 export const COMBO_GRID = 600;
 export const COMBO_FOCUS_X = 0.45;

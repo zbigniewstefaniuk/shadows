@@ -26,7 +26,12 @@ import { LANE_HEIGHT, TIMELINE_LEFT, TIMELINE_PADDING } from '../constants.ts';
 export default function Timeline() {
   const project = useProject(p => p);
   const media = useStudio(s => s.media);
-  const view = useStudio(s => s.view);
+  const zoom = useStudio(s => s.view.pxPerBar);
+  const snapMode = useStudio(s => s.view.snap);
+  const blade = useStudio(s => !!s.view.blade);
+  const graphOpen = useStudio(s => !!s.view.graphOpen);
+  const airOpen = useStudio(s => !!s.view.airOpen);
+  const loop = useStudio(s => s.view.loop);
   const setView = useStudio(s => s.setView);
   const selection = useStudio(s => s.selection);
   const select = useStudio(s => s.select);
@@ -36,9 +41,9 @@ export default function Timeline() {
   const bodyRef = useRef<HTMLDivElement>(null);
   const bodyWidth = useElementWidth(bodyRef, 1000);
   const fitPxPerBar = (bodyWidth - TIMELINE_LEFT - TIMELINE_PADDING) / (BAR_END - BAR_START);
-  const pxPerBar = view.pxPerBar > 0 ? Math.max(fitPxPerBar, view.pxPerBar) : fitPxPerBar;
+  const pxPerBar = zoom > 0 ? Math.max(fitPxPerBar, zoom) : fitPxPerBar;
   const { toX, toBar, width } = timeAxis(pxPerBar);
-  const snap = (bar: number) => snapBar(bar, view.snap);
+  const snap = (bar: number) => snapBar(bar, snapMode);
   const playheadRef = usePlayhead(bodyRef, pxPerBar, toX);
   const scrub = useScrub(bodyRef, toBar);
   useCtrlWheelZoom(bodyRef, pxPerBar, fitPxPerBar);
@@ -70,7 +75,7 @@ export default function Timeline() {
             snap={snap}
             selection={selection}
             select={select}
-            blade={!!view.blade}
+            blade={blade}
             openMenu={openMenu}
           />
           <AudioLane toX={toX} toBar={toBar} width={width} scrub={scrub} />
@@ -85,7 +90,7 @@ export default function Timeline() {
             graphPath={graphPath}
             openKeyMenu={openKeyMenu}
           />
-          {view.graphOpen ? (
+          {graphOpen ? (
             <GraphLane
               key={graphPath}
               keys={project.anim[graphPath]}
@@ -107,7 +112,7 @@ export default function Timeline() {
               onOpen={() => setView({ graphOpen: true })}
             />
           )}
-          {view.airOpen ? (
+          {airOpen ? (
             <AirLane
               anim={project.anim}
               clips={project.clips}
@@ -148,10 +153,10 @@ export default function Timeline() {
               <div className="lane-empty">Add an emitter from the Library or with “Add emitter”</div>
             </div>
           )}
-          {view.loop && (
+          {loop && (
             <div
               className="loop-band"
-              style={{ left: toX(view.loop.a), width: toX(view.loop.b) - toX(view.loop.a) }}
+              style={{ left: toX(loop.a), width: toX(loop.b) - toX(loop.a) }}
               title="Looping this span (L stops)"
             />
           )}

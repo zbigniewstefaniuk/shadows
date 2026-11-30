@@ -20,7 +20,9 @@ export function TimelineBar({
   pxPerBar: number;
   fitPxPerBar: number;
 }) {
-  const view = useStudio(s => s.view);
+  const snapMode = useStudio(s => s.view.snap);
+  const snapGrid = useStudio(s => s.view.snapGrid ?? 'beat');
+  const blade = useStudio(s => !!s.view.blade);
   const setView = useStudio(s => s.setView);
   const setFocusParam = useStudio(s => s.setFocusParam);
   const drag = useStudio(s => s.drag);
@@ -30,10 +32,10 @@ export function TimelineBar({
   return (
     <div className="tl-bar">
       <button
-        className={'tb magnet' + (view.snap !== 'off' ? ' on' : '')}
+        className={'tb magnet' + (snapMode !== 'off' ? ' on' : '')}
         title={
-          view.snap !== 'off'
-            ? `Snapping to the ${view.snap} · click to drag freely (N)`
+          snapMode !== 'off'
+            ? `Snapping to the ${snapMode} · click to drag freely (N)`
             : 'Snapping off · click to snap (N)'
         }
         onClick={() => toggleSnap(studio())}
@@ -45,18 +47,18 @@ export function TimelineBar({
       </button>
       <Segmented
         small
-        value={view.snap === 'off' ? (view.snapGrid ?? 'beat') : view.snap}
+        value={snapMode === 'off' ? snapGrid : snapMode}
         options={{ beat: 'Beat', bar: 'Bar' }}
-        onChange={v => setView(view.snap === 'off' ? { snapGrid: v } : { snap: v })}
+        onChange={v => setView(snapMode === 'off' ? { snapGrid: v } : { snap: v })}
       />
       <span className="tl-div" />
       <button className="tb" title="Split the clip at the playhead (B)" onClick={() => studio().splitAt(playState().t)}>
         Split
       </button>
       <button
-        className={'tb' + (view.blade ? ' on' : '')}
+        className={'tb' + (blade ? ' on' : '')}
         title="Cut tool (C): click a clip to split it there · Esc leaves the tool · Alt-click cuts without it"
-        onClick={() => setView({ blade: !view.blade })}
+        onClick={() => setView({ blade: !blade })}
       >
         ✂ Cut
       </button>

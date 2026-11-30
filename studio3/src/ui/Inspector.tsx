@@ -1,3 +1,4 @@
+import { Activity } from 'react';
 import { useStudio } from '../store.ts';
 import { Segmented } from './controls/Segmented.tsx';
 import { SCENE_GROUPS, LOOK_GROUPS } from '../model/project.ts';
@@ -13,6 +14,7 @@ export default function Inspector() {
   const setView = useStudio(s => s.setView);
   const selection = useStudio(s => s.selection);
   const selectionLabel = selection.kind === 'emitter' ? 'Emitter' : selection.kind === 'key' ? 'Keyframe' : 'Clip';
+  const shown = (name: typeof tab) => (tab === name ? 'visible' : 'hidden');
   return (
     <div className="inspector">
       <div className="phead tabs">
@@ -22,22 +24,23 @@ export default function Inspector() {
           onChange={v => setView({ inspector: v })}
         />
       </div>
-      {tab === 'selection' && <SelectionHeader />}
-      {tab === 'selection' &&
-        (selection.kind === 'emitter' ? (
+      <Activity mode={shown('selection')}>
+        <SelectionHeader />
+        {selection.kind === 'emitter' ? (
           <EmitterPanel key={selection.id} id={selection.id} />
         ) : selection.kind === 'key' ? (
           <KeyPanel ids={selection.ids} />
         ) : (
           <ClipPanel />
-        ))}
-      {tab === 'physics' && (
-        <>
-          <TearMeter />
-          <ParamGroups key="physics" tab="physics" groups={SCENE_GROUPS} />
-        </>
-      )}
-      {tab === 'look' && <ParamGroups key="look" tab="look" groups={LOOK_GROUPS} />}
+        )}
+      </Activity>
+      <Activity mode={shown('physics')}>
+        <TearMeter />
+        <ParamGroups tab="physics" groups={SCENE_GROUPS} />
+      </Activity>
+      <Activity mode={shown('look')}>
+        <ParamGroups tab="look" groups={LOOK_GROUPS} />
+      </Activity>
     </div>
   );
 }

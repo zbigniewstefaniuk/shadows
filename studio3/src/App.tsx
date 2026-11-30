@@ -20,7 +20,10 @@ export default function App() {
   useStatusAutoClear();
   useAccentColor();
   const project = useStudio(s => s.project);
-  const view = useStudio(s => s.view);
+  const showLibrary = useStudio(s => s.view.showLibrary);
+  const showInspector = useStudio(s => s.view.showInspector);
+  const cinema = useStudio(s => !!s.view.cinema);
+  const timelineHeight = useStudio(s => s.view.tlh || 340);
   if (!project)
     return (
       <div className="empty" style={{ padding: 30 }}>
@@ -29,18 +32,13 @@ export default function App() {
     );
   return (
     <div
-      className={
-        'app' +
-        (view.showLibrary ? '' : ' nolib') +
-        (view.showInspector ? '' : ' noins') +
-        (view.cinema ? ' cinema' : '')
-      }
-      style={{ '--tlh': (view.tlh || 340) + 'px' }}
+      className={'app' + (showLibrary ? '' : ' nolib') + (showInspector ? '' : ' noins') + (cinema ? ' cinema' : '')}
+      style={{ '--tlh': timelineHeight + 'px' }}
     >
       <Toolbar />
-      {view.showLibrary && <Library />}
+      {showLibrary && <Library />}
       <Viewer />
-      {view.showInspector && <Inspector />}
+      {showInspector && <Inspector />}
       <Timeline />
       <Toast />
       <ShortcutSheet />

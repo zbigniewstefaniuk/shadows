@@ -3,8 +3,8 @@ import type { TargetData } from '../engine/engine.ts';
 import { VARIANTS } from '../model/project.ts';
 import type { MediaItem, Variant } from '../model/types.ts';
 import { coverDepth, depthLayers, loadDepth } from './depthLayers.ts';
-import { portrait } from './portrait.ts';
-import { coverPixels, loadImage, setParticle } from './sampling.ts';
+import { buildPhotoInWorker } from './photoPool.ts';
+import { coverPixels, loadImageElement, setParticle } from './sampling.ts';
 import {
   drawLogo,
   drawTitle,
@@ -37,7 +37,7 @@ async function combo(): Promise<TargetData> {
   const media = mediaList.find(item => item.id === COMBO_PHOTO);
   if (!media) throw new Error('unknown subject ' + COMBO_PHOTO);
   const grid = COMBO_GRID;
-  const image = await loadImage(media.src);
+  const image = await loadImageElement(media.src);
   const depth = await loadDepth(media, true);
   const layers = depthLayers(
     coverPixels(image, grid, grid, COMBO_FOCUS_X, COMBO_FOCUS_Y),
@@ -79,7 +79,7 @@ export async function buildTarget(id: string): Promise<TargetData> {
   if (id === 'combo') return combo();
   const media = mediaList.find(item => item.id === id);
   if (!media) throw new Error('unknown subject ' + id);
-  if (media.type === 'photo') return portrait(await loadImage(media.src), await loadDepth(media), media.fx, media.fy);
+  if (media.type === 'photo') return buildPhotoInWorker(media);
   const video = await getVideo(media);
   const stack = video.rgbd ? video.rgbd.stack || 2 : 1;
   const target = videoPlane(video.el.videoWidth / (video.el.videoHeight / stack), video.rgbd);
