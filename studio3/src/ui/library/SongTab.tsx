@@ -18,6 +18,7 @@ import { Popup } from '../controls/Popup.tsx';
 import { Section } from '../controls/Section.tsx';
 import { errMsg } from '../../util.ts';
 import { SERVER } from '../../constants.ts';
+import { RemoveSongDialog } from './RemoveSongDialog.tsx';
 
 type SongSection = SongMap['sections'][number];
 interface Draft {
@@ -47,6 +48,7 @@ export function SongTab() {
   const [songs, setSongs] = useState<SongMap[]>([SONG]);
   const [draft, setDraft] = useState<Draft>(() => draftOf(SONG));
   const [busy, setBusy] = useState('');
+  const [removing, setRemoving] = useState<SongMap | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const taps = useRef<number[]>([]);
   useEffect(() => {
@@ -89,10 +91,17 @@ export function SongTab() {
       );
       reloadOn(SONG.id);
     });
-  const remove = () =>
-    run(`Removing ${SONG.name}…`, async () => {
-      await serverJson(await fetch(`${SERVER.songs}/${SONG.id}`, { method: 'DELETE' }));
-      reloadOn(WYHI_SONG.id);
+  const removeSong = (song: SongMap) =>
+    run(`Removing ${song.name}…`, async () => {
+      const remaining = await serverJson<SongMap[]>(await fetch(`${SERVER.songs}/${song.id}`, { method: 'DELETE' }));
+      if (song.id === SONG.id) {
+        reloadOn(WYHI_SONG.id);
+        return;
+      }
+      setSongs(remaining);
+      setRemoving(null);
+      setBusy('');
+      setStatus(`Removed ${song.name}. Its files are in assets/songs/_removed.`);
     });
   const redetect = () =>
     run('Analysing the song again…', async () => {
@@ -157,12 +166,32 @@ export function SongTab() {
             }}
             title={s.id === SONG.id ? 'The song the studio is using' : 'Switch to this song (its own edit opens)'}
           >
-            <div>
+            <div className="li-main">
               <div className="nm">{s.name}</div>
               <div className="ds">
                 {s.bpm} BPM · {fmt(s.id === SONG.id ? DUR : s.duration)} · {s.sections.length} sections
               </div>
             </div>
+            {s.id === WYHI_SONG.id ? (
+              <span className="li-lock" title="The film's own song stays in the library">
+                film
+              </span>
+            ) : (
+              <button
+                className="li-remove"
+                title={`Remove ${s.name}`}
+                aria-label={`Remove ${s.name}`}
+                disabled={!!busy}
+                onClick={e => {
+                  e.stopPropagation();
+                  setRemoving(s);
+                }}
+              >
+                <svg viewBox="0 0 16 16" aria-hidden>
+                  <path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5M7 7v4M9 7v4" />
+                </svg>
+              </button>
+            )}
           </div>
         ))}
         <div className="actions song-actions">
@@ -171,19 +200,15 @@ export function SongTab() {
           </button>
         </div>
         <p className="help">Each song keeps its own edit. Switching saves this one and reloads the studio.</p>
-        {SONG.id !== WYHI_SONG.id && (
-          <div className="actions song-actions">
-            <button
-              className="tb danger"
-              disabled={!!busy}
-              onClick={remove}
-              title="Takes this song out of the library (kept in assets/songs/_removed) and opens Where Your Heart Is"
-            >
-              Remove this song
-            </button>
-          </div>
-        )}
       </Section>
+      {removing && (
+        <RemoveSongDialog
+          song={removing}
+          busy={!!busy}
+          onCancel={() => setRemoving(null)}
+          onRemove={song => void removeSong(song)}
+        />
+      )}
 
       <Section title="Adjust timing" initiallyOpen={false}>
         <div className="row">

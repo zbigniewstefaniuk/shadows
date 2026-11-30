@@ -712,6 +712,59 @@ optgroup {
   font-size: 10.5px;
   color: var(--t3);
 }
+.li-main {
+  flex: 1;
+  min-width: 0;
+}
+.li-remove {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--t3);
+  opacity: 0;
+  cursor: default;
+  transition:
+    opacity 0.12s,
+    background 0.12s,
+    color 0.12s;
+}
+.li:hover .li-remove,
+.li-remove:focus-visible {
+  opacity: 1;
+}
+.li-remove:hover {
+  background: rgba(255, 77, 79, 0.16);
+  color: var(--red);
+}
+.li-remove:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+.li-remove svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.li-lock {
+  flex: none;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--t3);
+  padding: 2px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--sep2);
+}
 
 .song-tab .li.on {
   background: var(--hover);
