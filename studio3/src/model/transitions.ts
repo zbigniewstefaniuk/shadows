@@ -1,9 +1,25 @@
 import { BEAT, clamp, smooth, easeIO, easeOut } from './song.ts';
 import type { FrameState, Shaft, TransitionSpan } from './derive.ts';
 import type { TransKind, Vec3 } from './types.ts';
-import { BEAM_TUNING, CO2_TUNING, TORNADO_TUNING } from '../constants.ts';
+import {
+  BEAM_TUNING,
+  CO2_TUNING,
+  FILM_BURN_TUNING,
+  PUSH_TUNING,
+  RACK_TUNING,
+  SMOKE_TUNING,
+  TORNADO_TUNING,
+} from '../constants.ts';
 
-export const TRANSITION_FX = { none: 0, beam: 1, gust: 2, tornado: 3, co2: 4 } as const;
+export const TRANSITION_FX = {
+  none: 0,
+  beam: 1,
+  gust: 2,
+  tornado: 3,
+  co2: 4,
+  push: 5,
+  smoke: 6,
+} as const;
 
 const SHAPES: ReadonlySet<string> = new Set(['nebula', 'title', 'js', 'eo', 'logo']);
 
@@ -235,6 +251,83 @@ function co2Blast(frameState: FrameState, c: TransitionContext, r: TransitionSpa
   frameState.shut = 1 + 0.6 * c.bell;
 }
 
+function rackFocus(frameState: FrameState, c: TransitionContext) {
+  burn(frameState, c, {
+    sw: [0, 0, 0, 0],
+    fl: [0, 0, 0.03, 0.05],
+    fo: 0,
+    ign: 0,
+    lo: 0.3,
+    hand: 0.02,
+    crest: 0,
+    curl: 0.2,
+    depthOrder: 1,
+  });
+  const rack = Math.pow(c.bell, 1.2);
+  frameState.mix = smooth((c.s - RACK_TUNING.swapStart) / RACK_TUNING.swapLength);
+  frameState.defocus = RACK_TUNING.defocus * rack;
+  frameState.fshift = RACK_TUNING.focusTravel * rack;
+  frameState.turb = 0;
+  frameState.glow = 0;
+}
+
+function filmBurn(frameState: FrameState, c: TransitionContext, r: TransitionSpan) {
+  const side = r.v.mirror;
+  burn(frameState, c, {
+    sw: [-side, 0.25, 0, 0.6],
+    fl: [0, 0.02, 0.04, 0.06],
+    fo: 0,
+    ign: 0,
+    lo: 0.22,
+    hand: 0.03,
+    crest: 0,
+    curl: 0.2,
+    depthOrder: 0.5,
+  });
+  const bloom = smooth(c.s / 0.45) * (1 - smooth((c.s - 0.5) / 0.5));
+  frameState.mix = smooth((c.s - FILM_BURN_TUNING.swapStart) / FILM_BURN_TUNING.swapLength);
+  frameState.leak = [side, -0.25, FILM_BURN_TUNING.reach * bloom, FILM_BURN_TUNING.power * bloom];
+  frameState.turb = 0;
+  frameState.glow = 0.25 * bloom;
+}
+
+function pushThrough(frameState: FrameState, c: TransitionContext, r: TransitionSpan) {
+  burn(frameState, c, {
+    sw: [0, 0, 1, 0.85],
+    swc: [r.v.cx * 0.3, r.v.cy * 0.3],
+    fl: [0, 0, 0, 1],
+    fo: 0,
+    ign: 0,
+    lo: 0.38,
+    hand: 0,
+    crest: 0.3,
+    curl: 0.1,
+  });
+  frameState.fx = TRANSITION_FX.push;
+  frameState.fxP = [PUSH_TUNING.travel, PUSH_TUNING.depth, 0, 0, 0, 0, 0, 0];
+  frameState.shut = 1 + 1.6 * c.bell;
+  frameState.turb = 0;
+  frameState.glow = 0;
+}
+
+function smoke(frameState: FrameState, c: TransitionContext) {
+  burn(frameState, c, {
+    sw: [0, 0, 0, 0.3],
+    fl: [0, 0, 0, 1],
+    fo: 0,
+    ign: 0,
+    lo: 0.45,
+    hand: 0.15,
+    crest: 0,
+    curl: 0,
+    depthOrder: 1,
+  });
+  frameState.fx = TRANSITION_FX.smoke;
+  frameState.fxP = [SMOKE_TUNING.travel, SMOKE_TUNING.scale, SMOKE_TUNING.rise, 0, 0, 0, 0, 0];
+  frameState.turb = 0;
+  frameState.glow = 0;
+}
+
 export function applyTransition(frameState: FrameState, r: TransitionSpan, c: TransitionContext): void {
   const { t, s, bell } = c;
   const v = r.v;
@@ -434,6 +527,18 @@ export function applyTransition(frameState: FrameState, r: TransitionSpan, c: Tr
       break;
     case 'co2':
       co2Blast(frameState, c, r);
+      break;
+    case 'rack':
+      rackFocus(frameState, c);
+      break;
+    case 'filmburn':
+      filmBurn(frameState, c, r);
+      break;
+    case 'push':
+      pushThrough(frameState, c, r);
+      break;
+    case 'smoke':
+      smoke(frameState, c);
       break;
   }
 }

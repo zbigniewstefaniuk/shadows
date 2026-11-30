@@ -15,7 +15,11 @@ export type TransKind =
   | 'beam'
   | 'gust'
   | 'tornado'
-  | 'co2';
+  | 'co2'
+  | 'rack'
+  | 'filmburn'
+  | 'push'
+  | 'smoke';
 export type CameraMove =
   | 'drift'
   | 'push'

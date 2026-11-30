@@ -77,6 +77,7 @@ uniform vec2 uHasMask;
 uniform float uSame,uCalm;
 uniform int uFx; uniform vec4 uFxP[2]; uniform vec3 uFxCol;
 const int FX_BEAM=${TRANSITION_FX.beam},FX_GUST=${TRANSITION_FX.gust},FX_TORNADO=${TRANSITION_FX.tornado},FX_CO2=${TRANSITION_FX.co2};
+const int FX_PUSH=${TRANSITION_FX.push},FX_SMOKE=${TRANSITION_FX.smoke};
 const int FALL_SAMPLES=${LIFE_CURVE_SAMPLES};
 uniform vec3 uFallCurves[FALL_SAMPLES],uFallOtherStops[FALL_SAMPLES],uFallFirstColor;
 uniform int uFallColor; uniform float uFallColorShare;
@@ -153,6 +154,10 @@ vec3 funnel(vec3 q,float k,float spread,float lift,float sense){
   float rad=mix(length(rel),mix(uFxP[1].z,uFxP[1].w,pow(hn,1.6))*(0.45+1.1*spread*spread),pull);
   float th=atan(rel.y,rel.x)+(spread-0.5)*2.5*pull+sense*uFxP[0].z*k*pull*pull/(rad+0.12);
   return vec3(uFxP[0].x+rad*cos(th),h,uFxP[0].y+rad*sin(th)); }
+vec3 pushAxis(){ return normalize(uEye-uC); }
+vec3 smokeDrift(vec3 q,float k){ vec3 p=q; float h=uFxP[0].x*k*0.2;
+  for(int j=0;j<5;j++) p+=(curl(p*uFxP[0].y+vec3(uSeed*0.37,0.0,uW*0.06),1)+vec3(0.0,uFxP[0].z,0.0))*h;
+  return p; }
 float fxOutGain(vec3 q){ return uFx==FX_CO2?0.5+1.8*(1.0-smoothstep(0.0,0.35,jetGap(q))):1.0; }
 float fxInGain(){ return uFx==FX_GUST?-0.75:uFx==FX_CO2?0.4:1.0; }
 float sweepK(vec3 q){
@@ -208,6 +213,8 @@ void main(){
     if(mi<=0.0){
       rest=qa; p=qa;
       if(uFx==FX_TORNADO) p=funnel(qa,mo,r2,r6,1.0);
+      else if(uFx==FX_PUSH) p=qa+pushAxis()*uFxP[0].x*mo*mo;
+      else if(uFx==FX_SMOKE) p=smokeDrift(qa,mo);
       else if(mo>0.0&&uFl.w>0.0005) p+=flowD(qa,r4,deb)*(mo*mo)*fxOutGain(qa);
       col=ca; vis=va; flag=A.w; smul=smA; gsel=0.0;
       side=1.0-smoothstep(0.12,0.7,mo); fl=smoothstep(0.0,0.2,mo); flightAge=mo; flightWeight=smoothstep(0.0,0.1,mo); flightColorWeight=flightWeight;
@@ -216,6 +223,8 @@ void main(){
     } else {
       float e=1.0-mi; rest=qb; p=qb;
       if(uFx==FX_TORNADO) p=funnel(qb,e,r2,r6,-1.0);
+      else if(uFx==FX_PUSH) p=qb-pushAxis()*uFxP[0].y*pow(e,1.5);
+      else if(uFx==FX_SMOKE) p=smokeDrift(qb,e);
       else if(e>0.0&&uFl.w>0.0005) p+=flowD(qb,r4,deb)*(e*e)*fxInGain();
       col=cb; vis=vb; flag=B.w; smul=smB; gsel=1.0;
       side=smoothstep(0.05,0.6,mi); fl=1.0-smoothstep(0.7,1.0,mi); flightAge=e; flightColorWeight=smoothstep(0.0,0.1,e);
@@ -330,6 +339,7 @@ void main(){
   else if(uFx==FX_TORNADO){ float inFunnel=smoothstep(0.0,0.4,flightAge)*(1.0-dustW); fxTint=0.6*inFunnel; alpha*=mix(1.0,mix(${TORNADO_TUNING.debrisOpacity.toFixed(3)},1.0,deb),inFunnel); }
   else if(uFx==FX_CO2){ fxTint=0.8*(1.0-smoothstep(0.0,0.3,jetGap(rest)))*smoothstep(0.0,0.4,flightAge)*(1.0-dustW); fxBoost=0.6*fxTint; }
   if(fxTint>0.001) lin=mix(lin,uFxCol*(l*1.3+0.25),clamp(fxTint,0.0,0.92));
+  if(uFx==FX_SMOKE){ float haze=smoothstep(0.0,0.5,flightAge)*(1.0-dustW); lin=mix(lin,vec3(l)*vec3(0.85,0.9,1.0)*0.45,0.8*haze); smul*=1.0+1.6*haze; alpha*=1.0-0.45*haze; }
   lin=mix(lin,mix(vec3(1.0,0.95,0.9)*1.1,uAcc*1.2,step(0.6,r3)),ring);
   float fth=mix(edgeF(A,uEdge.x),edgeF(B,uEdge.y),gsel);
   oC=vec4(lin*fth*mix(uBg,1.0,photoW)*vis*uGain*(1.0+1.3*glow*(1.0-0.8*ring))*(1.0+1.8*ig)*(1.0+1.1*crl)*(1.0+fxBoost),
@@ -497,7 +507,7 @@ export const FS_COMP = `#version 300 es
 precision highp float; uniform sampler2D uH,uB; uniform float uBI,uEx,uGrain,uT,uFade,uFlash,uAsp,uCVB,uVib,uHot,uCA; uniform vec2 uCore; uniform vec3 uAcc,uCV; in vec2 vUv; out vec4 o;
 uniform float uPal,uSplit; uniform vec3 uLook;
 const int MAX_SHAFTS=${MAX_SHAFTS};
-uniform int uShaftN; uniform vec4 uShaftAB[MAX_SHAFTS],uShaftW[MAX_SHAFTS]; uniform vec3 uShaftCol; uniform float uRays,uVeil,uClock;
+uniform int uShaftN; uniform vec4 uShaftAB[MAX_SHAFTS],uShaftW[MAX_SHAFTS]; uniform vec3 uShaftCol; uniform float uRays,uVeil,uClock; uniform vec4 uLeak;
 const vec3 LW=vec3(0.2126,0.7152,0.0722);
 float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f); const vec2 K=vec2(127.1,311.7);
   vec4 n=fract(sin(vec4(dot(i,K),dot(i+vec2(1.0,0.0),K),dot(i+vec2(0.0,1.0),K),dot(i+vec2(1.0,1.0),K)))*43758.5453);
@@ -521,6 +531,11 @@ vec3 stageLight(vec2 uv){
     sum+=shape.z*profile*rays*haze*smoothstep(0.0,0.03,along)*(1.0-smoothstep(0.7,1.2,along)); }
   float fog=uVeil*fbm(p*vec2(2.2,3.0)+vec2(0.0,-uClock*0.5))*smoothstep(0.8,0.0,uv.y);
   return uShaftCol*(sum+fog); }
+vec3 filmLeak(vec2 uv){
+  float d=0.5-dot(uv-0.5,normalize(uLeak.xy))+(fbm(uv*vec2(2.5,1.6)+vec2(uClock*0.15,uClock*0.07))-0.5)*0.35;
+  float leak=exp(-max(d,0.0)/max(uLeak.z*0.35,1e-3));
+  vec3 col=mix(vec3(0.9,0.12,0.03),vec3(1.0,0.5,0.12),smoothstep(0.1,0.5,leak));
+  return mix(col,vec3(1.0,0.88,0.7),smoothstep(0.55,0.95,leak))*leak*uLeak.w; }
 vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0); }
 float h(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233))+uT)*43758.5453); }
 vec2 hueV(vec3 c){ return vec2(c.r-0.5*(c.g+c.b),0.866*(c.g-c.b)); }
@@ -545,5 +560,6 @@ void main(){ vec2 d=vUv-0.5;
   c+=vec3(0.004,0.004,0.0055)*smoothstep(0.9,0.0,length(d*vec2(1.0,0.7)));
   l=dot(c,LW); float mx=max(c.r,max(c.g,c.b)),mn=min(c.r,min(c.g,c.b)),sat=(mx-mn)/max(mx,1e-4);
   c=max(vec3(l)+(c-vec3(l))*(1.0+uVib*(1.0-sat)),0.0);
+  if(uLeak.w>0.0){ vec3 lk=filmLeak(vUv); c=c*(1.0+2.2*dot(lk,LW))+lk*1.6; }
   c=aces(c*uEx); c=pow(c,vec3(1.0/2.2)); c=max(c-0.008,0.0)*1.008;
   c*=mix(0.74,1.0,smoothstep(0.9,0.25,length(d*vec2(0.95,0.7)))); c+=(h(gl_FragCoord.xy)-0.5)*uGrain; o=vec4(c*uFade,1.0); }`;

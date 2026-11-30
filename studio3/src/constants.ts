@@ -250,3 +250,24 @@ export const CO2_TUNING = {
   shotSeconds: 0.3,
 } as const;
 export const TRANSITION_WHITE = [1, 0.97, 0.94] as const;
+export const RACK_TUNING = {
+  defocus: 13,
+  focusTravel: 1.4,
+  swapStart: 0.32,
+  swapLength: 0.36,
+} as const;
+export const FILM_BURN_TUNING = {
+  reach: 1.4,
+  power: 1,
+  swapStart: 0.3,
+  swapLength: 0.4,
+} as const;
+export const PUSH_TUNING = {
+  travel: 2.6,
+  depth: 1.4,
+} as const;
+export const SMOKE_TUNING = {
+  travel: 0.7,
+  scale: 1.6,
+  rise: 0.25,
+} as const;

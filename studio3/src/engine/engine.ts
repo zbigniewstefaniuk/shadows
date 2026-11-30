@@ -813,6 +813,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       gl.uniform4fv(pr.u('uShaftAB'), shaftEnds);
       gl.uniform4fv(pr.u('uShaftW'), shaftShapes);
       gl.uniform3f(pr.u('uShaftCol'), ...transitionColour(compiled.variant.accent, frameState.fxAccent));
+      gl.uniform4f(pr.u('uLeak'), frameState.leak[0], frameState.leak[1], frameState.leak[2], frameState.leak[3]);
       f1(pr, [
         ['uRays', frameState.rays],
         ['uVeil', frameState.veil],
