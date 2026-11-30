@@ -72,7 +72,17 @@ export const TRANS: Record<TransKind, string> = {
   light: 'Light sweep',
   ripple: 'Ripple',
   slide: 'Depth slide',
+  beam: 'Light beam',
+  gust: 'Gust',
+  tornado: 'Tornado',
+  co2: 'CO2 blast',
 };
+const RETIRED_TRANS: ReadonlySet<TransKind> = new Set<TransKind>(['vortex', 'ripple']);
+export const ACCENT_TRANS: ReadonlySet<TransKind> = new Set<TransKind>(['beam', 'gust', 'tornado', 'co2']);
+export const transPicker = (current: TransKind): Partial<Record<TransKind, string>> =>
+  Object.fromEntries(
+    Object.entries(TRANS).filter(([kind]) => kind === current || !RETIRED_TRANS.has(kind as TransKind)),
+  );
 export const TRANS_LEN: Record<TransKind, number> = {
   none: 8,
   gather: 6.4,
@@ -84,6 +94,10 @@ export const TRANS_LEN: Record<TransKind, number> = {
   light: 4,
   ripple: 4,
   slide: 4,
+  beam: 6,
+  gust: 6,
+  tornado: 8,
+  co2: 6,
 };
 export const TRANS_LEAD: Record<TransKind, number> = {
   none: 0,
@@ -96,6 +110,10 @@ export const TRANS_LEAD: Record<TransKind, number> = {
   light: 0,
   ripple: 0,
   slide: 0,
+  beam: 0,
+  gust: 0,
+  tornado: 0,
+  co2: 0,
 };
 export const LOOKS: Record<LookKind, { label: string; v: number[] }> = {
   mono: { label: 'Black & white + accent', v: [1, 1, 1, 1, 0] },
@@ -1251,7 +1269,7 @@ const mkClip = (start: number, end: number, r: Row): Clip => ({
   subject: r[0],
   camera: r[2],
   look: r[3],
-  trans: { kind: r[1], beats: TRANS_LEN[r[1]], lead: TRANS_LEAD[r[1]], debris: null },
+  trans: { kind: r[1], beats: TRANS_LEN[r[1]], lead: TRANS_LEAD[r[1]], debris: null, accent: false },
 });
 const mkKey = (t: number, v: number, o: number, i: number): Key => ({ id: uid('k'), t, v, interp: 'ease', o, i });
 function windKeysFromRows(rows: Row[]): Key[] {
@@ -1434,6 +1452,7 @@ export function sanitize(p: unknown, mediaIds: string[] = []): Project | null {
           beats: clamp(Number(tr?.beats) || 4, 0, 32),
           lead: clamp(Number(tr?.lead) || 0, 0, 8),
           debris: tr && fin(tr.debris) && tr.debris !== null ? clamp(Number(tr.debris), 0, 100) : null,
+          accent: tr?.accent === true,
         },
       };
     })

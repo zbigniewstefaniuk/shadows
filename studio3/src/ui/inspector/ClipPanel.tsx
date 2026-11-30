@@ -1,8 +1,10 @@
+import { Checkbox } from '@base-ui/react/checkbox';
 import { useStudio, useProject, type MotionPreset } from '../../store.ts';
 import { Section } from '../controls/Section.tsx';
 import { ParamRow } from '../controls/ParamRow.tsx';
 import { Popup } from '../controls/Popup.tsx';
-import { ELEMENTS, TRANS, CAMP, LOOKS, MOTION_PARAMS } from '../../model/project.ts';
+import { Check } from '../controls/icons.tsx';
+import { ELEMENTS, transPicker, ACCENT_TRANS, CAMP, LOOKS, MOTION_PARAMS } from '../../model/project.ts';
 import { fmtBar, barT, BEAT } from '../../model/song.ts';
 import { setPlaying, seek } from '../../runtime.ts';
 import type { MediaItem } from '../../model/types.ts';
@@ -94,10 +96,27 @@ export function ClipPanel() {
         <div className="row">
           <div className="lab static">Type</div>
           <div className="ctl">
-            <Popup value={trans.kind} options={TRANS} onChange={v => setTransKind(id, v)} />
+            <Popup value={trans.kind} options={transPicker(trans.kind)} onChange={v => setTransKind(id, v)} />
           </div>
           <span />
         </div>
+        {ACCENT_TRANS.has(trans.kind) && (
+          <div className="row">
+            <div className="lab static">Red accent</div>
+            <div className="ctl">
+              <Checkbox.Root
+                className="bcheck"
+                checked={trans.accent}
+                onCheckedChange={checked => setClip(id, { trans: { accent: checked } })}
+              >
+                <Checkbox.Indicator className="bcheck-ind">
+                  <Check />
+                </Checkbox.Indicator>
+              </Checkbox.Root>
+            </div>
+            <span />
+          </div>
+        )}
         <NumRow
           label="Length"
           unit="beats"

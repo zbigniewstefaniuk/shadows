@@ -1,6 +1,9 @@
 import { BEAT, clamp, smooth, easeIO, easeOut } from './song.ts';
-import type { FrameState, TransitionSpan } from './derive.ts';
-import type { TransKind } from './types.ts';
+import type { FrameState, Shaft, TransitionSpan } from './derive.ts';
+import type { TransKind, Vec3 } from './types.ts';
+import { BEAM_TUNING, CO2_TUNING, TORNADO_TUNING } from '../constants.ts';
+
+export const TRANSITION_FX = { none: 0, beam: 1, gust: 2, tornado: 3, co2: 4 } as const;
 
 const SHAPES: ReadonlySet<string> = new Set(['nebula', 'title', 'js', 'eo', 'logo']);
 
@@ -83,6 +86,153 @@ function burn(frameState: FrameState, c: TransitionContext, st: BurnStyle) {
   frameState.lift *= 0.3;
   frameState.swirl *= st.swirl ?? 0.3;
   frameState.glow *= 0.25;
+}
+
+const sweepEnvelope = (s: number, attack: number, release: number) =>
+  smooth(s / attack) * (1 - smooth((s - (1 - release)) / release));
+
+function lightBeam(frameState: FrameState, c: TransitionContext, r: TransitionSpan) {
+  const mirror = r.v.mirror;
+  const lo = 0.16;
+  const hand = 0.04;
+  const sweepShare = 1 - lo - hand - 0.02;
+  burn(frameState, c, {
+    sw: [0, 0, 0, 0.94],
+    fl: [0.35 * mirror, 0.12, 0.2, 0.3],
+    fo: 0,
+    ign: 0,
+    lo,
+    hand,
+    crest: 0.5,
+    curl: 0.3,
+  });
+  const source: Vec3 = [-BEAM_TUNING.sourceX * mirror, BEAM_TUNING.sourceY, BEAM_TUNING.sourceZ];
+  const cornerAngle = (x: number, y: number) => Math.atan2(x - source[0], source[1] - y);
+  const corners = [-1, 1].flatMap(y =>
+    [-1, 1].map(x => cornerAngle(x * BEAM_TUNING.sweepHalfWidth, y * BEAM_TUNING.sweepHalfHeight)),
+  );
+  const low = Math.min(...corners) - BEAM_TUNING.halfAngle;
+  const high = Math.max(...corners) + BEAM_TUNING.halfAngle;
+  const start = mirror > 0 ? low : high;
+  const end = mirror > 0 ? high : low;
+  const front = (c.s - 0.2 * lo) / sweepShare;
+  const angle = start + front * (end - start);
+  const power = sweepEnvelope(c.s, 0.1, 0.14);
+  const reach = BEAM_TUNING.reach;
+  frameState.fx = TRANSITION_FX.beam;
+  frameState.fxAccent = r.accent ? 1 : 0;
+  frameState.fxP = [source[0], source[1], start, end, angle, BEAM_TUNING.halfAngle, power, source[2]];
+  frameState.shafts = [
+    {
+      from: source,
+      to: [source[0] + Math.sin(angle) * reach, source[1] - Math.cos(angle) * reach, source[2]],
+      widthFrom: BEAM_TUNING.lensWidth,
+      widthTo: Math.tan(BEAM_TUNING.halfAngle) * reach,
+      power: 0.55 * power,
+      billow: 0,
+    },
+  ];
+  frameState.rays = 1;
+  frameState.turb = 0;
+  frameState.glow = 0;
+}
+
+function gust(frameState: FrameState, c: TransitionContext, r: TransitionSpan) {
+  const v = r.v;
+  const [dx, dy] = rot(v.mirror, 0, v.angle * 0.3);
+  burn(frameState, c, {
+    sw: [dx, dy, 0, 0.92],
+    fl: [dx, dy + 0.03, 0.1, 1.5],
+    fo: 0,
+    ign: 0,
+    lo: 0.3,
+    hand: 0.03,
+    crest: 0.9,
+    curl: 0.6,
+    fz: 0.4,
+  });
+  frameState.fx = TRANSITION_FX.gust;
+  frameState.fxAccent = r.accent ? 1 : 0;
+  frameState.fxP = [dx, dy, 0, 0, 0, 0, 0, 0];
+  frameState.turb = 0.35 * c.bell;
+  frameState.shut = 1 + 1.4 * c.bell;
+  frameState.glow = 0.2 * c.bell;
+}
+
+function tornado(frameState: FrameState, c: TransitionContext, r: TransitionSpan) {
+  const v = r.v;
+  const axisX = v.cx * 0.3;
+  burn(frameState, c, {
+    sw: [0, 0, 1, 0.75],
+    swc: [axisX, -0.7],
+    fl: [0, 0, 0, 1],
+    fo: 0,
+    ign: 0,
+    lo: 0.5,
+    hand: 0.26,
+    crest: 0.25,
+    curl: 0,
+  });
+  frameState.fx = TRANSITION_FX.tornado;
+  frameState.fxAccent = r.accent ? 1 : 0;
+  frameState.fxP = [
+    axisX,
+    0,
+    TORNADO_TUNING.spin * v.mirror,
+    TORNADO_TUNING.rise,
+    TORNADO_TUNING.groundY,
+    TORNADO_TUNING.topY,
+    TORNADO_TUNING.baseRadius,
+    TORNADO_TUNING.topRadius,
+  ];
+  frameState.turb = 0.1 * c.bell;
+  frameState.shut = 1 + 0.8 * c.bell;
+  frameState.glow = 0.25 * c.bell;
+}
+
+function co2Blast(frameState: FrameState, c: TransitionContext, r: TransitionSpan) {
+  burn(frameState, c, {
+    sw: [0, 0, 0, 0.85],
+    fl: [0, 1.5, 0, 1.2],
+    fo: 0,
+    ign: 0,
+    lo: 0.22,
+    hand: 0.4,
+    crest: 0.8,
+    curl: 0.45,
+  });
+  const seconds = Math.max(0, c.t - r.tb);
+  const shot = easeOut(seconds / CO2_TUNING.shotSeconds);
+  const power = c.t < r.tb ? 0 : smooth(c.s / 0.03) * (1 - smooth((c.s - 0.3) / 0.4));
+  const firstX = -0.5 * CO2_TUNING.spacing * (CO2_TUNING.jets - 1) + r.v.cx * 0.1;
+  const shafts: Shaft[] = Array.from({ length: CO2_TUNING.jets }, (_, k) => {
+    const x = firstX + k * CO2_TUNING.spacing;
+    const height = CO2_TUNING.height * shot * (0.9 + 0.2 * ((k * 0.37 + r.v.seed) % 1));
+    return {
+      from: [x, CO2_TUNING.baseY, CO2_TUNING.baseZ],
+      to: [x * (1 + CO2_TUNING.fan * height), CO2_TUNING.baseY + height, CO2_TUNING.baseZ],
+      widthFrom: 0.02,
+      widthTo: 0.06 + 0.14 * c.s,
+      power: 1.1 * power,
+      billow: 1,
+    };
+  });
+  frameState.fx = TRANSITION_FX.co2;
+  frameState.fxAccent = r.accent ? 1 : 0;
+  frameState.fxP = [
+    firstX,
+    CO2_TUNING.spacing,
+    CO2_TUNING.fan,
+    CO2_TUNING.jets,
+    CO2_TUNING.baseY,
+    power,
+    CO2_TUNING.baseZ,
+    0,
+  ];
+  frameState.shafts = shafts;
+  frameState.veil = c.t < r.tb ? 0 : 0.22 * smooth(c.s / 0.12) * (1 - smooth((c.s - 0.3) / 0.55));
+  frameState.turb = 0.3 * c.bell;
+  frameState.shut = 1 + 0.6 * c.bell;
 }
 
 export function applyTransition(frameState: FrameState, r: TransitionSpan, c: TransitionContext): void {
@@ -273,5 +423,17 @@ export function applyTransition(frameState: FrameState, r: TransitionSpan, c: Tr
       frameState.shut = 1 + 0.6 * bell;
       break;
     }
+    case 'beam':
+      lightBeam(frameState, c, r);
+      break;
+    case 'gust':
+      gust(frameState, c, r);
+      break;
+    case 'tornado':
+      tornado(frameState, c, r);
+      break;
+    case 'co2':
+      co2Blast(frameState, c, r);
+      break;
   }
 }

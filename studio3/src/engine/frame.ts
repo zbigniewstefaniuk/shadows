@@ -1,9 +1,8 @@
-import { type Engine, type GpuTarget } from './engine.ts';
+import { type Engine, type GpuTarget, type ScreenShaft } from './engine.ts';
 import { DUR, smooth, fadeOutGain } from '../model/song.ts';
-import { emitterLive, type Compiled, type CompiledEmitter, type FrameState } from '../model/derive.ts';
+import { emitterLive, type Compiled, type CompiledEmitter, type FrameState, type Shaft } from '../model/derive.ts';
 import { DEPTH_REFERENCE_DISTANCE, MAX_PARTICLES } from '../constants.ts';
-
-type Vec3 = [number, number, number];
+import type { Vec3 } from '../model/types.ts';
 type Mat4 = Float32Array;
 
 function persp(f: number, a: number, n: number, fa: number): Mat4 {
@@ -91,12 +90,34 @@ const eyeLocal = (cm: CamMats) => {
   const s2 = motion[0][0] ** 2 + motion[1][0] ** 2 + motion[2][0] ** 2 || 1;
   return [0, 1, 2].map(j => (motion[0][j] * d[0] + motion[1][j] * d[1] + motion[2][j] * d[2]) / s2);
 };
-const project = (viewProjection: Mat4, p: number[]) => {
+const project = (viewProjection: Mat4, p: number[]): [number, number] => {
   const x = viewProjection[0] * p[0] + viewProjection[4] * p[1] + viewProjection[8] * p[2] + viewProjection[12];
   const y = viewProjection[1] * p[0] + viewProjection[5] * p[1] + viewProjection[9] * p[2] + viewProjection[13];
   const w = viewProjection[3] * p[0] + viewProjection[7] * p[1] + viewProjection[11] * p[2] + viewProjection[15];
   return w > 0.05 ? [0.5 + (0.5 * x) / w, 0.5 + (0.5 * y) / w] : [0.5, 0.55];
 };
+const toWorld = (motion: number[][], p: number[]) =>
+  [0, 1, 2].map(i => motion[i][0] * p[0] + motion[i][1] * p[1] + motion[i][2] * p[2] + motion[i][3]);
+const projectLocal = (cm: CamMats, p: number[]) => project(cm.viewProjection, toWorld(cm.motion, p));
+function screenShafts(cm: CamMats, shafts: Shaft[], aspect: number): ScreenShaft[] {
+  const span = (a: [number, number], b: [number, number]) => Math.hypot((a[0] - b[0]) * aspect, a[1] - b[1]);
+  return shafts.map(shaft => {
+    const dx = shaft.to[0] - shaft.from[0];
+    const dy = shaft.to[1] - shaft.from[1];
+    const length = Math.hypot(dx, dy) || 1;
+    const across = (p: number[], width: number) => [p[0] - (dy / length) * width, p[1] + (dx / length) * width, p[2]];
+    const from = projectLocal(cm, shaft.from);
+    const to = projectLocal(cm, shaft.to);
+    return {
+      from,
+      to,
+      widthFrom: span(from, projectLocal(cm, across(shaft.from, shaft.widthFrom))),
+      widthTo: span(to, projectLocal(cm, across(shaft.to, shaft.widthTo))),
+      power: shaft.power,
+      billow: shaft.billow,
+    };
+  });
+}
 
 function focusDist(cm: CamMats, g: GpuTarget | undefined, depth: number): number {
   const fp = g?.fp;
@@ -213,12 +234,18 @@ export function drawFrame(
   const c = camMats(compiled, t, width, height);
   const motion = c.motion;
   const core = [0, 0.1, 0.12];
-  const cw = [0, 1, 2].map(
-    i => motion[i][0] * core[0] + motion[i][1] * core[1] + motion[i][2] * core[2] + motion[i][3],
-  );
+  const cw = toWorld(motion, core);
   const fade =
     smooth(t / 0.36) *
     (1 - smooth((t - (DUR - 1.5)) / 1.5)) *
     fadeOutGain(compiled.val('fadeStart', t), compiled.val('fadeLen', t), t);
-  engine.finish(compiled, t, fade, S0.flash, project(c.viewProjection, cw), S0);
+  engine.finish(
+    compiled,
+    t,
+    fade,
+    S0.flash,
+    project(c.viewProjection, cw),
+    S0,
+    screenShafts(c, S0.shafts, width / height),
+  );
 }

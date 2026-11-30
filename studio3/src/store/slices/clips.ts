@@ -44,7 +44,7 @@ export const clipsSlice: StudioSlice<ClipsSlice> = (set, get) => ({
         ...clone(head),
         id: newId,
         start: bar,
-        trans: { kind: 'none', beats: TRANS_LEN.none, lead: 0, debris: null },
+        trans: { kind: 'none', beats: TRANS_LEN.none, lead: 0, debris: null, accent: false },
       };
       head.end = bar;
       q.clips.splice(index + 1, 0, tail);

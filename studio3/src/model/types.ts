@@ -11,7 +11,11 @@ export type TransKind =
   | 'focus'
   | 'light'
   | 'ripple'
-  | 'slide';
+  | 'slide'
+  | 'beam'
+  | 'gust'
+  | 'tornado'
+  | 'co2';
 export type CameraMove =
   | 'drift'
   | 'push'
@@ -27,6 +31,7 @@ export type CameraMove =
   | 'reveal';
 export type LookKind = 'mono' | 'colour' | 'warm' | 'cool' | 'vibrance';
 export type ParamValue = number | string | boolean;
+export type Vec3 = [number, number, number];
 
 export interface Key {
   id: string;
@@ -43,6 +48,7 @@ export interface Transition {
   beats: number;
   lead: number;
   debris: number | null;
+  accent: boolean;
 }
 export interface VideoTrim {
   start: number;

@@ -1,4 +1,5 @@
-import { LIFE_CURVE_SAMPLES } from '../constants.ts';
+import { LIFE_CURVE_SAMPLES, MAX_SHAFTS, TORNADO_TUNING } from '../constants.ts';
+import { TRANSITION_FX } from '../model/transitions.ts';
 
 const NOISE = `
 vec3 mod289(vec3 x){return x-floor(x*(1.0/289.0))*289.0;}
@@ -74,6 +75,8 @@ uniform float uMaskOcc;
 uniform vec2 uHasMask;
 
 uniform float uSame,uCalm;
+uniform int uFx; uniform vec4 uFxP[2]; uniform vec3 uFxCol;
+const int FX_BEAM=${TRANSITION_FX.beam},FX_GUST=${TRANSITION_FX.gust},FX_TORNADO=${TRANSITION_FX.tornado},FX_CO2=${TRANSITION_FX.co2};
 const int FALL_SAMPLES=${LIFE_CURVE_SAMPLES};
 uniform vec3 uFallCurves[FALL_SAMPLES],uFallOtherStops[FALL_SAMPLES],uFallFirstColor;
 uniform int uFallColor; uniform float uFallColorShare;
@@ -139,7 +142,22 @@ float edgeF(vec4 P,float kind){
   vec2 f=min(vec2(uFeather,uFeather*1.15),vec2(0.105,0.14));
   if(f.x<=0.0) return kind<1.5?1.0:step(0.0,min(d.x,d.y));
   return smoothstep(-f.x,0.0,d.x)*smoothstep(-f.y,0.0,d.y); }
+vec2 onPlane(vec3 q,float z){ float dz=uEye.z-q.z; return abs(dz)<0.05?q.xy:uEye.xy+(q.xy-uEye.xy)*(uEye.z-z)/dz; }
+float beamAngle(vec3 q){ vec2 s=onPlane(q,uFxP[1].w); return atan(s.x-uFxP[0].x,uFxP[0].y-s.y); }
+float jetGap(vec3 q){ q.xy=onPlane(q,uFxP[1].z); float u=q.x/(1.0+uFxP[0].z*max(q.y-uFxP[1].x,0.0));
+  float k=clamp(floor((u-uFxP[0].x)/uFxP[0].y+0.5),0.0,uFxP[0].w-1.0); return abs(u-uFxP[0].x-k*uFxP[0].y)/uFxP[0].y; }
+vec3 funnel(vec3 q,float k,float spread,float lift,float sense){
+  vec2 rel=vec2(q.x-uFxP[0].x,q.z-uFxP[0].y);
+  float pull=smoothstep(0.0,0.4,k), ride=mix(uFxP[1].x,uFxP[1].y,sqrt(lift));
+  float h=mix(q.y,ride,pull)+0.2*k+uFxP[0].w*smoothstep(0.65,1.0,k)*(0.6+0.8*lift), hn=clamp((h-uFxP[1].x)/(uFxP[1].y-uFxP[1].x),0.0,1.0);
+  float rad=mix(length(rel),mix(uFxP[1].z,uFxP[1].w,pow(hn,1.6))*(0.45+1.1*spread*spread),pull);
+  float th=atan(rel.y,rel.x)+(spread-0.5)*2.5*pull+sense*uFxP[0].z*k*pull*pull/(rad+0.12);
+  return vec3(uFxP[0].x+rad*cos(th),h,uFxP[0].y+rad*sin(th)); }
+float fxOutGain(vec3 q){ return uFx==FX_CO2?0.5+1.8*(1.0-smoothstep(0.0,0.35,jetGap(q))):1.0; }
+float fxInGain(){ return uFx==FX_GUST?-0.75:uFx==FX_CO2?0.4:1.0; }
 float sweepK(vec3 q){
+  if(uFx==FX_BEAM) return clamp((beamAngle(q)-uFxP[0].z)/(uFxP[0].w-uFxP[0].z),0.0,1.0);
+  if(uFx==FX_CO2) return clamp(0.6*smoothstep(0.0,0.5,jetGap(q))+0.4*clamp((q.y+1.0)*0.5,0.0,1.0),0.0,1.0);
   float ln=0.5+0.5*dot(q.xy,uSw.xy), rd=clamp(length((q.xy-uSwC)*vec2(1.0,0.8))/(1.0+0.6*length(uSwC)),0.0,1.0); if(uSw.z<0.0) rd=1.0-rd;
   return clamp(mix(ln,rd,abs(uSw.z)),0.0,1.0); }
 vec3 flowD(vec3 q,float r,float deb){
@@ -180,20 +198,25 @@ void main(){
     if(uFl.w>0.0005&&fl>0.001) p+=flowD(mix(qa,qb,0.5),r4,deb)*fl;
   } else {
     float nBo=clamp(0.5+0.9*snoiseGrad(B.xyz*1.1+vec3(3.1,1.7,uSeed)).w,0.0,1.0);
-    float oB=clamp(mix(0.9*nBo+0.1*r1,sweepK(B.xyz),uSw.w),0.0,1.0);
+    float sB=sweepK(B.xyz); if(uFx==FX_CO2) sB=1.0-sB;
+    float oB=clamp(mix(0.9*nBo+0.1*r1,sB,uSw.w),0.0,1.0);
     if(uDepthOrder>0.0) oB=mix(oB,0.3*oB+0.7*(1.0-clamp((qb.z+1.0)/1.6,0.0,1.0)),uDepthOrder);
 
     float Lo=uLo, sO=max(1.0-Lo-uHand-0.02,0.05), aO=oA*sO, mo=clamp((uMix-aO)/Lo,0.0,1.0);
     float aIn=oB*sO+uHand, aG=aO+0.6*Lo; bool onTime=hh(fi*0.2617+19.3)<0.5;
     float aI=onTime?aIn:max(aIn,aG), Li=max(min(Lo,1.0-aI),0.05), mi=clamp((uMix-aI)/Li,0.0,1.0);
     if(mi<=0.0){
-      rest=qa; p=qa; if(mo>0.0&&uFl.w>0.0005) p+=flowD(qa,r4,deb)*(mo*mo);
+      rest=qa; p=qa;
+      if(uFx==FX_TORNADO) p=funnel(qa,mo,r2,r6,1.0);
+      else if(mo>0.0&&uFl.w>0.0005) p+=flowD(qa,r4,deb)*(mo*mo)*fxOutGain(qa);
       col=ca; vis=va; flag=A.w; smul=smA; gsel=0.0;
       side=1.0-smoothstep(0.12,0.7,mo); fl=smoothstep(0.0,0.2,mo); flightAge=mo; flightWeight=smoothstep(0.0,0.1,mo); flightColorWeight=flightWeight;
       if(aI<aG) side*=1.0-smoothstep(max(aI-0.06,0.0),aI,uMix);
       ign=smoothstep(0.0,0.08,mo)*(1.0-smoothstep(0.2,0.6,mo)); cr=smoothstep(0.05,0.55,mo)*side;
     } else {
-      float e=1.0-mi; rest=qb; p=qb; if(e>0.0&&uFl.w>0.0005) p+=flowD(qb,r4,deb)*(e*e);
+      float e=1.0-mi; rest=qb; p=qb;
+      if(uFx==FX_TORNADO) p=funnel(qb,e,r2,r6,-1.0);
+      else if(e>0.0&&uFl.w>0.0005) p+=flowD(qb,r4,deb)*(e*e)*fxInGain();
       col=cb; vis=vb; flag=B.w; smul=smB; gsel=1.0;
       side=smoothstep(0.05,0.6,mi); fl=1.0-smoothstep(0.7,1.0,mi); flightAge=e; flightColorWeight=smoothstep(0.0,0.1,e);
       ign=0.4*smoothstep(0.35,0.6,mi)*(1.0-smoothstep(0.65,1.0,mi)); cr=(1.0-smoothstep(0.1,0.65,mi))*side;
@@ -300,11 +323,16 @@ void main(){
   float ig=clamp(ign*uIgn,0.0,1.5)*(1.0-dustW);
   if(ig>0.001) lin=mix(lin,mix(uAcc*1.3,vec3(1.0,0.93,0.86),step(0.7,r3)*deb)*(l*1.6+0.02),clamp(ig*0.8,0.0,0.85));
   float crl=clamp(cr*uCrest,0.0,1.5)*(1.0-dustW);
-  if(crl>0.001) lin=mix(lin,vec3(1.0,0.97,0.94)*(l*1.3+0.04),clamp(crl*0.6,0.0,0.7));
+  if(crl>0.001) lin=mix(lin,uFxCol*(l*1.3+0.04),clamp(crl*0.6,0.0,0.7));
+  float fxTint=0.0, fxBoost=0.0;
+  if(uFx==FX_BEAM){ float off=(beamAngle(rest)-uFxP[1].x)/uFxP[1].y, hit=exp(-off*off)*uFxP[1].z*(1.0-dustW); fxTint=0.85*hit; fxBoost=2.2*hit; }
+  else if(uFx==FX_TORNADO){ float inFunnel=smoothstep(0.0,0.4,flightAge)*(1.0-dustW); fxTint=0.35*inFunnel; alpha*=mix(1.0,mix(${TORNADO_TUNING.debrisOpacity.toFixed(3)},1.0,deb),inFunnel); }
+  else if(uFx==FX_CO2){ fxTint=0.8*(1.0-smoothstep(0.0,0.3,jetGap(rest)))*smoothstep(0.0,0.4,flightAge)*(1.0-dustW); fxBoost=0.6*fxTint; }
+  if(fxTint>0.001) lin=mix(lin,uFxCol*(l*1.3+0.25),clamp(fxTint,0.0,0.92));
   lin=mix(lin,mix(vec3(1.0,0.95,0.9)*1.1,uAcc*1.2,step(0.6,r3)),ring);
   float fth=mix(edgeF(A,uEdge.x),edgeF(B,uEdge.y),gsel);
-  oC=vec4(lin*fth*mix(uBg,1.0,photoW)*vis*uGain*(1.0+1.3*glow*(1.0-0.8*ring))*(1.0+1.8*ig)*(1.0+1.1*crl),
-          smul*(1.0+0.7*glow*(1.0-ring))*(1.0-0.3*clamp(ig,0.0,1.0))*(1.0+uSizeVar*(2.0*r3-1.0)));
+  oC=vec4(lin*fth*mix(uBg,1.0,photoW)*vis*uGain*(1.0+1.3*glow*(1.0-0.8*ring))*(1.0+1.8*ig)*(1.0+1.1*crl)*(1.0+fxBoost),
+          smul*(1.0+0.7*glow*(1.0-ring))*(1.0-0.3*clamp(ig,0.0,1.0))*(1.0+uSizeVar*(2.0*r3-1.0))*(1.0+0.25*fxBoost));
 
   float solid=(settled&&mov<0.05&&torn<0.5&&spray<0.05&&dissolve<0.05&&dustW<0.5&&ring<0.002&&alpha>0.5)?1.0:0.0, test=(bd<0.05&&ring<0.002)?(photoW<0.5?2.0:1.0):0.0;
   oP=vec4(pw,clamp(alpha,0.0,3.9)+4.0*(solid+2.0*test));
@@ -467,7 +495,31 @@ void main(){ vec2 t=uTx; vec3 c=texture(uT,vUv+vec2(-2.0*t.x,0.0)).rgb+texture(u
 export const FS_COMP = `#version 300 es
 precision highp float; uniform sampler2D uH,uB; uniform float uBI,uEx,uGrain,uT,uFade,uFlash,uAsp,uCVB,uVib,uHot,uCA; uniform vec2 uCore; uniform vec3 uAcc,uCV; in vec2 vUv; out vec4 o;
 uniform float uPal,uSplit; uniform vec3 uLook;
+const int MAX_SHAFTS=${MAX_SHAFTS};
+uniform int uShaftN; uniform vec4 uShaftAB[MAX_SHAFTS],uShaftW[MAX_SHAFTS]; uniform vec3 uShaftCol; uniform float uRays,uVeil,uClock;
 const vec3 LW=vec3(0.2126,0.7152,0.0722);
+float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f); const vec2 K=vec2(127.1,311.7);
+  vec4 n=fract(sin(vec4(dot(i,K),dot(i+vec2(1.0,0.0),K),dot(i+vec2(0.0,1.0),K),dot(i+vec2(1.0,1.0),K)))*43758.5453);
+  return mix(mix(n.x,n.y,f.x),mix(n.z,n.w,f.x),f.y); }
+float fbm(vec2 p){ return 0.5*vn(p)+0.3*vn(p*2.07+vec2(5.2,1.3))+0.2*vn(p*4.13+vec2(1.7,9.2)); }
+vec3 stageLight(vec2 uv){
+  vec2 p=uv*vec2(uAsp,1.0); float sum=0.0;
+  for(int k=0;k<MAX_SHAFTS;k++){ if(k>=uShaftN) break;
+    vec4 ends=uShaftAB[k],shape=uShaftW[k];
+    vec2 a=ends.xy*vec2(uAsp,1.0),ab=ends.zw*vec2(uAsp,1.0)-a; float len=max(length(ab),1e-4); vec2 dir=ab/len;
+    float along=dot(p-a,dir)/len, across=dot(p-a,vec2(-dir.y,dir.x));
+    if(along<=0.0||along>1.2) continue;
+    float lane=float(k)*7.31;
+    float billow=shape.w*(fbm(vec2(along*9.0-uClock*4.0,lane+across*20.0))-0.5)*2.0;
+    float edge=across/max(mix(shape.x,shape.y,clamp(along,0.0,1.0))*(1.0+1.4*billow),1e-4);
+    float rays=mix(1.0,0.25+1.5*vn(vec2(atan(across,along*len)*260.0,lane+uClock*0.6)),uRays);
+    float haze=0.25+1.5*fbm(p*vec2(4.0,3.0)+vec2(uClock*0.12+lane,-uClock*(0.3+1.2*shape.w)));
+    float gas=fbm(vec2(across*14.0/max(shape.y,0.05),along*7.0-uClock*5.0)+lane);
+    float plume=smoothstep(1.0,0.2,abs(edge)*(0.7+0.8*gas))*(0.35+1.3*gas*gas)+0.6*exp(-edge*edge*9.0);
+    float profile=mix(exp(-edge*edge*7.0)+0.3*exp(-edge*edge*1.1),plume*(1.0-0.65*clamp(along,0.0,1.0)),shape.w);
+    sum+=shape.z*profile*rays*haze*smoothstep(0.0,0.03,along)*(1.0-smoothstep(0.7,1.2,along)); }
+  float fog=uVeil*fbm(p*vec2(2.2,3.0)+vec2(0.0,-uClock*0.5))*smoothstep(0.8,0.0,uv.y);
+  return uShaftCol*(sum+fog); }
 vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0); }
 float h(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233))+uT)*43758.5453); }
 vec2 hueV(vec3 c){ return vec2(c.r-0.5*(c.g+c.b),0.866*(c.g-c.b)); }
@@ -475,6 +527,7 @@ void main(){ vec2 d=vUv-0.5;
   float ca=uCA*(1.0+1.5*uFlash);
   vec3 c=ca>1e-5?vec3(texture(uH,vUv-d*ca).r,texture(uH,vUv).g,texture(uH,vUv+d*ca).b):texture(uH,vUv).rgb;
   c+=texture(uB,vUv).rgb*uBI;
+  if(uShaftN>0||uVeil>0.0) c+=stageLight(vUv);
   vec2 q=(vUv-uCore)*vec2(uAsp,1.0); float q2=dot(q,q);
   c+=uFlash*(vec3(1.0,0.96,0.92)*(exp(-q2*320.0)*2.6+exp(-q2*22.0)*0.22)+mix(vec3(1.0,0.92,0.88),uAcc,0.4)*exp(-q.y*q.y*90000.0)*exp(-abs(q.x)*1.7)*1.2);
 

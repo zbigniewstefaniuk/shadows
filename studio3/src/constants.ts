@@ -220,3 +220,33 @@ export const SPRAY_DEFAULT_LENGTH = 0.6;
 export const SPRAY_DEFAULT_SENSITIVITY = 60;
 export const SPRAY_DEFAULT_LIFE = 1.2;
 export const SPRAY_SHORTEST_LIFE = 0.3;
+export const MAX_SHAFTS = 6;
+export const BEAM_TUNING = {
+  sourceX: 0.75,
+  sourceY: 2.1,
+  sourceZ: 0.1,
+  halfAngle: 0.045,
+  reach: 6,
+  lensWidth: 0.015,
+  sweepHalfWidth: 0.4,
+  sweepHalfHeight: 0.8,
+} as const;
+export const TORNADO_TUNING = {
+  groundY: -1.0,
+  topY: 1.3,
+  baseRadius: 0.03,
+  topRadius: 0.5,
+  rise: 1.6,
+  spin: 8,
+  debrisOpacity: 0.3,
+} as const;
+export const CO2_TUNING = {
+  jets: 5,
+  spacing: 0.2,
+  fan: 0.2,
+  baseY: -1.1,
+  baseZ: 0.15,
+  height: 2.8,
+  shotSeconds: 0.3,
+} as const;
+export const TRANSITION_WHITE = [1, 0.97, 0.94] as const;

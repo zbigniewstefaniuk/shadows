@@ -2,7 +2,7 @@ import { BEAT, DUR, barT, tBar, clamp, smooth, easeOut, worldTime, SECTIONS, typ
 import { pulseAt } from './pulse.ts';
 import { evalKeys, trackFrom, type Lerpable } from './ease.ts';
 import { LOOKS, VARIANTS, type VariantInfo } from './project.ts';
-import type { Clip, Emitter, Project, TransKind } from './types.ts';
+import type { Clip, Emitter, Project, TransKind, Vec3 } from './types.ts';
 import { applyTransition, variationFor, type Variation } from './transitions.ts';
 import { bakeColors, compileFallOff, type BakedColors, type CompiledFallOff } from './lifeCurves.ts';
 import { buildCameraPath, cameraInImage, type CameraPose } from './camera.ts';
@@ -26,6 +26,15 @@ export interface TransitionSpan {
   clip: string;
   v: Variation;
   intro: boolean;
+  accent: boolean;
+}
+export interface Shaft {
+  from: Vec3;
+  to: Vec3;
+  widthFrom: number;
+  widthTo: number;
+  power: number;
+  billow: number;
 }
 export interface FrameState {
   a: string;
@@ -59,6 +68,12 @@ export interface FrameState {
   curl: number;
   fz: number;
   depthOrder: number;
+  fx: number;
+  fxP: number[];
+  fxAccent: number;
+  shafts: Shaft[];
+  rays: number;
+  veil: number;
   aTurb: number;
   aSwirl: number;
   aLift: number;
@@ -216,6 +231,7 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
       debris: c.trans.debris ?? sc.debris,
       clip: c.id,
       intro: k === 0,
+      accent: c.trans.accent,
       v: variationFor(c.id, transitionSpans.length),
     });
   });
@@ -293,6 +309,12 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
       curl: 1,
       fz: 0,
       depthOrder: 0,
+      fx: 0,
+      fxP: [0, 0, 0, 0, 0, 0, 0, 0],
+      fxAccent: 0,
+      shafts: [],
+      rays: 0,
+      veil: 0,
       defocus: 0,
       fshift: 0,
       dustK: 1,

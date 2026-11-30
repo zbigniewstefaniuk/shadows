@@ -37,6 +37,8 @@ import {
   SPRAY_SHORTEST_LIFE,
   VIBRANCE_HOT_HIGHLIGHTS,
   DEFAULT_PALETTE,
+  MAX_SHAFTS,
+  TRANSITION_WHITE,
 } from '../constants.ts';
 
 const orNum = (x: number, d: number) => (Number.isFinite(x) ? x : d);
@@ -51,6 +53,19 @@ const hexLin = (hex: string): [number, number, number] => {
   const lin = (c: number) => Math.pow(c / 255, 2.2);
   return [lin((n >> 16) & 255), lin((n >> 8) & 255), lin(n & 255)];
 };
+export interface ScreenShaft {
+  from: [number, number];
+  to: [number, number];
+  widthFrom: number;
+  widthTo: number;
+  power: number;
+  billow: number;
+}
+const transitionColour = (accent: readonly number[], amount: number): [number, number, number] => [
+  TRANSITION_WHITE[0] + (accent[0] * 1.25 - TRANSITION_WHITE[0]) * amount,
+  TRANSITION_WHITE[1] + (accent[1] * 1.25 - TRANSITION_WHITE[1]) * amount,
+  TRANSITION_WHITE[2] + (accent[2] * 1.25 - TRANSITION_WHITE[2]) * amount,
+];
 const TYPES: Record<EmitterType, number> = { point: 0, box: 1, sphere: 2, disc: 3, layer: 4, logo: 5 };
 const DIRS: Record<Emitter['dir'], number> = { outwards: 0, uniform: 1, directional: 2, disc: 3, motion: 4, trail: 5 };
 const OPACITY_LIFE_CODE: Record<Emitter['opLife'], number> = { fade: 0, inout: 1, constant: 2 };
@@ -148,7 +163,15 @@ export interface Engine {
     e?: CompiledEmitter,
   ): void;
   endDraw(): void;
-  finish(compiled: Compiled, t: number, fade: number, flash: number, core: number[], frameState: FrameState): void;
+  finish(
+    compiled: Compiled,
+    t: number,
+    fade: number,
+    flash: number,
+    core: number[],
+    frameState: FrameState,
+    shafts: ScreenShaft[],
+  ): void;
   sync(): void;
   setJitter(amount: number, seed: number): void;
   setSegment(index: number, n: number): void;
@@ -557,6 +580,9 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       gl.uniform4f(pr.u('uFl'), fl[0], fl[1], fl[2], fl[3]);
       gl.uniform3f(pr.u('uTint'), frameState.tint[0], frameState.tint[1], frameState.tint[2]);
       gl.uniform3f(pr.u('uAcc'), ...compiled.variant.accent);
+      gl.uniform1i(pr.u('uFx'), frameState.fx);
+      gl.uniform4fv(pr.u('uFxP'), frameState.fxP);
+      gl.uniform3f(pr.u('uFxCol'), ...transitionColour(compiled.variant.accent, frameState.fxAccent));
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
     evalEmitter(e, slot, compiled, t, src) {
@@ -713,7 +739,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
     endDraw() {
       gl.disable(gl.BLEND);
     },
-    finish(compiled, t, fade, flash, core, frameState) {
+    finish(compiled, t, fade, flash, core, frameState, shafts) {
       if (out16On && !out16) {
         const t32 = mkTex(width, height, gl.RGBA32F, gl.RGBA, gl.FLOAT, null, gl.NEAREST);
         const f32 = gl.createFramebuffer();
@@ -775,6 +801,22 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       gl.uniform2f(pr.u('uCore'), core[0], core[1]);
       gl.uniform3f(pr.u('uAcc'), ...compiled.variant.accent);
       gl.uniform3f(pr.u('uCV'), cv[0], cv[1], cv[2]);
+      const shaftEnds = new Float32Array(MAX_SHAFTS * 4);
+      const shaftShapes = new Float32Array(MAX_SHAFTS * 4);
+      const shown = shafts.slice(0, MAX_SHAFTS);
+      shown.forEach((shaft, k) => {
+        shaftEnds.set([...shaft.from, ...shaft.to], k * 4);
+        shaftShapes.set([shaft.widthFrom, shaft.widthTo, shaft.power, shaft.billow], k * 4);
+      });
+      gl.uniform1i(pr.u('uShaftN'), shown.length);
+      gl.uniform4fv(pr.u('uShaftAB'), shaftEnds);
+      gl.uniform4fv(pr.u('uShaftW'), shaftShapes);
+      gl.uniform3f(pr.u('uShaftCol'), ...transitionColour(compiled.variant.accent, frameState.fxAccent));
+      f1(pr, [
+        ['uRays', frameState.rays],
+        ['uVeil', frameState.veil],
+        ['uClock', t],
+      ]);
       const lk = frameState.tint;
       const ll = Math.max(0.05, 0.2126 * lk[0] + 0.7152 * lk[1] + 0.0722 * lk[2]);
       gl.uniform3f(pr.u('uLook'), lk[0] / ll, lk[1] / ll, lk[2] / ll);
