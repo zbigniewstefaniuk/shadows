@@ -2,9 +2,9 @@
 import { NumberField } from '@base-ui/react/number-field';
 import { Checkbox } from '@base-ui/react/checkbox';
 import { useStudio, usePlay, playState, useProject } from '../../store.ts';
-import { paramSpec } from '../../model/project.ts';
+import { paramSpec, sceneDefaults } from '../../model/project.ts';
 import { tBar } from '../../model/song.ts';
-import type { BoolSpec, ColorSpec, Key, ParamSpec, ParamValue, SelectSpec } from '../../model/types.ts';
+import type { BoolSpec, ColorSpec, Key, ParamSpec, ParamValue, Scene, SelectSpec, Variant } from '../../model/types.ts';
 import { Check } from './icons.tsx';
 import { KeyframeNav } from './KeyframeNav.tsx';
 import { numberFormat } from './numberFormat.ts';
@@ -42,6 +42,20 @@ function AnimatedRow({ path, label, override }: ParamRowProps) {
   return <RowBody path={path} label={label} override={override} value={value} t={t} keys={keys} />;
 }
 
+/* a scene setting's default depends on the variant (its accent colours, its wind mode); built once per variant */
+const DEFAULTS = new Map<Variant, Scene>();
+function defaultFor(path: string, spec: ParamSpec, variant: Variant): ParamValue {
+  if (path.includes('.') || path.includes(':')) return spec.def; // motion and emitter params
+  let d = DEFAULTS.get(variant);
+  if (!d) DEFAULTS.set(variant, (d = sceneDefaults(variant)));
+  return path in d ? d[path] : spec.def;
+}
+/** a value that differs from its default (numbers by more than half a step) */
+const differs = (v: ParamValue, def: ParamValue, spec: ParamSpec) =>
+  spec.type === 'num' && typeof v === 'number' && typeof def === 'number'
+    ? Math.abs(v - def) > spec.step / 2
+    : String(v).toLowerCase() !== String(def).toLowerCase();
+
 const ScrubCursor = () => (
   <NumberField.ScrubAreaCursor className="scrubcursor">
     <svg viewBox="0 0 20 12">
@@ -61,13 +75,18 @@ function RowBody({
   const spec = override || paramSpec(path);
   const setParam = useStudio(s => s.setParam),
     setFocus = useStudio(s => s.setFocusParam),
-    focus = useStudio(s => s.focusParam);
+    focus = useStudio(s => s.focusParam),
+    variant = useProject(p => p.variant);
   if (!spec) return null;
   const now = () => animatedT ?? playState().t; // static rows read the playhead only when clicked
   const set = (v: ParamValue) => setParam(path, v, now());
   const keyList = keys && keys.length ? keys : null,
     animated = !!keyList;
-  const rowClass = 'row' + (animated ? ' animated' : '') + (focus === path && animated ? ' focus' : '');
+  const def = defaultFor(path, spec, variant),
+    /* the dot marks scene settings you changed (emitter presets set many values on purpose, so they get none) */
+    changed = !path.includes(':') && !animated && differs(value, def, spec);
+  const rowClass =
+    'row' + (animated ? ' animated' : '') + (focus === path && animated ? ' focus' : '') + (changed ? ' changed' : '');
   const name = label || spec.label;
   const focusIfAnimated = () => {
     if (animated) setFocus(path);
@@ -94,7 +113,7 @@ function RowBody({
           pixelSensitivity={2}
           title={(spec.help ? spec.help + '\n' : '') + 'Drag to scrub · double-click to reset'}
         >
-          <span onDoubleClick={() => set(spec.def)} onClick={focusIfAnimated}>
+          <span onDoubleClick={() => set(def)} onClick={focusIfAnimated}>
             {name}
           </span>
           <ScrubCursor />
@@ -111,8 +130,8 @@ function RowBody({
     );
   }
   return (
-    <div className={rowClass} title={spec.help || ''}>
-      <div className="lab static" onClick={focusIfAnimated}>
+    <div className={rowClass} title={(spec.help ? spec.help + '\n' : '') + 'Double-click the name to reset'}>
+      <div className="lab static" onClick={focusIfAnimated} onDoubleClick={() => set(def)}>
         {name}
       </div>
       <div className="ctl">

@@ -68,12 +68,12 @@ export default function Viewer() {
     </div>
   );
 }
-/* overlay on the picture: section name, air speed vs. grip, share tearing off, build status */
+/* overlay on the picture: the section name; with the physics overlay on, also air speed vs. grip and the share tearing off */
 function Hud() {
   const t = usePlay(s => Math.round(s.t * 15) / 15);
   const grip = useStudio(s => Number(s.valueAt('grip', t))),
     gripVar = useProject(p => p.scene.gripVar),
-    status = useStudio(s => s.status),
+    showPhysics = useStudio(s => !!s.view.hud),
     emitters = useProject(p => p.emitters);
   const speed = RT.C ? RT.C.speedAt(t) : 0,
     layer = RT.C ? RT.C.layerSpeedAt(t) : 0,
@@ -83,9 +83,15 @@ function Hud() {
   // speed-triggered emitters in range: are any of them past their threshold right now?
   const armed = emitters.filter(e => e.enabled !== false && e.trigger === 'speed' && bar >= e.start && bar <= e.end),
     firing = armed.filter(e => layer >= e.trigMph);
+  if (!showPhysics)
+    return (
+      <div className="hud">
+        <span className="hud-section">{sectionName}</span>
+      </div>
+    );
   return (
     <div className="hud">
-      <span>{sectionName}</span>
+      <span className="hud-section">{sectionName}</span>
       <span
         className={firing.length ? 'hot' : ''}
         title={
@@ -107,7 +113,6 @@ function Hud() {
           {Math.round(share * 100)}% tearing off
         </span>
       )}
-      {status ? <span>{status}</span> : null}
     </div>
   );
 }
@@ -116,6 +121,7 @@ function Transport() {
   const t = usePlay(s => s.t),
     playing = usePlay(s => s.playing),
     quality = useStudio(s => s.view.quality),
+    hud = useStudio(s => !!s.view.hud),
     setView = useStudio(s => s.setView),
     clips = useProject(p => p.clips);
   const cuts = [0, ...clips.slice(1).map(c => barT(c.start)), DUR];
@@ -149,9 +155,19 @@ function Transport() {
         </button>
       </div>
       <div className="tr-quality">
+        <button
+          className={'tb icon' + (hud ? ' on' : '')}
+          title="Physics overlay: air speed, fall-off and tearing (H)"
+          onClick={() => setView({ hud: !hud })}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden>
+            <path d="M2.5 11.5a5.5 5.5 0 0 1 11 0" />
+            <path d="M8 11.5l3-4" />
+          </svg>
+        </button>
         <Popup
           value={String(quality)}
-          options={{ 1: 'Preview · 131k', 2: 'Preview · 262k', 4: 'Preview · 524k (full)' }}
+          options={{ 1: 'Fast preview', 2: 'Better preview', 4: 'Best preview' }}
           onChange={v => setView({ quality: v === '4' ? 4 : v === '2' ? 2 : 1 })}
         />
       </div>

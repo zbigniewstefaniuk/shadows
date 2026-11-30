@@ -77,6 +77,8 @@ function plainShortcut({ e, k, S, P, proj, keyIds }: Press): ShortcutAction | nu
   if (e.code === 'ArrowDown') return () => seek(cutTimes(proj).find(c => c > P.t + 0.05) ?? DUR - 0.01);
   if (e.code === 'Home') return () => seek(0);
   if (e.code === 'End') return () => seek(DUR - 0.05);
+  if (e.key === '?') return () => S.setView({ help: true });
+  if (k === 'h' && !e.altKey) return () => S.setView({ hud: !S.view.hud });
   if (k === 'b') return () => S.splitAt(P.t);
   if (k === 'c') return () => S.setView({ blade: !S.view.blade }); // cut tool: click a clip to split it there
   if (e.code === 'Delete' || e.code === 'Backspace') return deleteSelection(S);

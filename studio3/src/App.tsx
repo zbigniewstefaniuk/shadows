@@ -12,6 +12,7 @@ import { shortcutFor } from './app/shortcuts.ts';
 import { useStatusAutoClear } from './app/useStatusAutoClear.ts';
 import { useAccentColor } from './app/useAccentColor.ts';
 import Toast from './app/Toast.tsx';
+import { ShortcutSheet } from './app/ShortcutSheet.tsx';
 
 export default function App() {
   const bootMessage = useBootProject();
@@ -38,6 +39,7 @@ export default function App() {
       {view.showInspector && <Inspector />}
       <Timeline />
       <Toast />
+      <ShortcutSheet />
     </div>
   );
 }

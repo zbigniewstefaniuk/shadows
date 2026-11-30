@@ -2,8 +2,8 @@
 import { useRef, useState } from 'react';
 import { useStudio, studio, playState, currentProject, type StudioState } from '../../store.ts';
 import { seek } from '../../runtime.ts';
-import { BAR_END, barT, fmtBar, fmt } from '../../model/song.ts';
-import { ELEMENTS } from '../../model/project.ts';
+import { BAR_END, BEAT, barT, fmtBar, fmt, clamp } from '../../model/song.ts';
+import { CAMP, ELEMENTS, LOOKS, TRANS } from '../../model/project.ts';
 import type { Clip, MediaItem, Selection } from '../../model/types.ts';
 import type { MenuEntry } from '../controls/ContextMenu.tsx';
 import { captureDrag } from './pointer.ts';
@@ -34,6 +34,7 @@ export function ClipsLane({
 }) {
   const moveBoundary = useStudio(s => s.moveBoundary),
     assignSubject = useStudio(s => s.assignSubject),
+    setClip = useStudio(s => s.setClip),
     setView = useStudio(s => s.setView);
   /** the clip a subject is being dragged over */
   const [dropTarget, setDropTarget] = useState<string | null>(null),
@@ -79,6 +80,25 @@ export function ClipsLane({
           title: 'Cut',
           text: `bar ${fmtBar(now)} · ${fmt(barT(now))}`,
           delta: `Δ ${beats >= 0 ? '+' : ''}${beats.toFixed(2)} beats`,
+        });
+      },
+      () => studio().setDrag(null),
+    );
+  /** drag the transition band's right end to change its length in beats (half-beat steps; Alt: free) */
+  const startTransitionDrag = (clip: Clip) =>
+    captureDrag(
+      () => clip.trans.beats,
+      (dx, beats0, ev) => {
+        const raw = beats0 + dx / ((toX(1) - toX(0)) / 4),
+          beats = clamp(ev.altKey ? Math.round(raw * 100) / 100 : Math.round(raw * 2) / 2, 0.5, 32);
+        setClip(clip.id, { trans: { beats } }, 'trlen' + clip.id);
+        const d = beats - beats0;
+        studio().setDrag({
+          x: ev.clientX,
+          y: ev.clientY,
+          title: TRANS[clip.trans.kind],
+          text: `${beats} beats · ${(beats * BEAT).toFixed(2)} s`,
+          delta: `Δ ${d >= 0 ? '+' : ''}${d} beats`,
         });
       },
       () => studio().setDrag(null),
@@ -148,21 +168,30 @@ export function ClipsLane({
                 select('clip', clip.id);
               }
             }}
-            title={`${label} · transition ${clip.trans.kind} · ${clip.camera} · ${clip.look}`}
+            title={`${label} · ${TRANS[clip.trans.kind]} in · ${CAMP[clip.camera]?.label ?? clip.camera} · ${LOOKS[clip.look]?.label ?? clip.look}`}
           >
             {item && item.type === 'photo' && (
-              <div className="thumb" style={{ backgroundImage: `url(/${item.src})` }} />
+              <div className="thumb strip" style={{ backgroundImage: `url(/${item.src})` }} />
+            )}
+            {item && item.type === 'video' && (
+              <video className="thumb vid" src={`/${item.src}#t=0.5`} muted preload="metadata" />
             )}
             {transitionWidth > 0 && (
               <div
-                className="tr"
+                className={'tr' + (clip.trans.kind === 'none' ? ' soft' : '')}
                 style={{ left: Math.max(0, transitionLeft), width: transitionWidth + Math.min(0, transitionLeft) }}
-              />
+              >
+                <span className="tr-name">{TRANS[clip.trans.kind]}</span>
+                <div
+                  className="tr-grip"
+                  title="Drag to change the transition length (Alt: no snapping)"
+                  onPointerDown={startTransitionDrag(clip)}
+                />
+              </div>
             )}
             <div className="cl">{label}</div>
             <div className="cs">
-              {clip.trans.kind !== 'none' ? '◆ ' + clip.trans.kind + ' · ' : ''}
-              {clip.camera} · {clip.look}
+              {CAMP[clip.camera]?.label ?? clip.camera} · {LOOKS[clip.look]?.label ?? clip.look}
             </div>
           </div>
         );

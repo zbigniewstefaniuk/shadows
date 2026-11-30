@@ -28,7 +28,7 @@ export const HEAD = 156;
 /** where bar 1 starts: after the header column and the pad */
 export const LEFT = HEAD + PAD;
 /** lane heights in px (ovRow: one row of the overview lane, em: one emitter lane) */
-export const LANE = { ruler: 28, clips: 70, audio: 52, ovRow: 17, graph: 132, air: 108, em: 26 };
+export const LANE = { ruler: 28, clips: 92, audio: 52, ovRow: 17, graph: 132, air: 108, em: 26, folded: 30 };
 /** the furthest you can zoom in */
 export const MAX_PX_PER_BAR = 220;
 /* one shared empty list (stable for effects): no selected key ids, no keys */

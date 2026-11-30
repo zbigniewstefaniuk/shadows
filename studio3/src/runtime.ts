@@ -15,7 +15,7 @@ import {
 import { useStudio, usePlay, type PlayState, type Quality } from './store.ts';
 import { DUR, SONG, clamp, fadeOutGain, fadeOutSpan } from './model/song.ts';
 import type { Format, Project, Variant } from './model/types.ts';
-import { PHONE } from './model/project.ts';
+import { PHONE, formatPreset } from './model/project.ts';
 import { errMsg } from './util.ts';
 
 /* ---------- types ---------- */
@@ -389,14 +389,25 @@ const seekVideoTo = (el: HTMLVideoElement, vt: number) =>
   });
 
 /* ---------- render (frames → studio server → ffmpeg) ---------- */
+/** where a format's final MP4 is usually going, for the render menu */
+const DESTINATION: Record<string, string> = {
+  phone: 'Reels, TikTok, Shorts',
+  phone4k: 'Reels, TikTok, Shorts',
+  desktop: 'YouTube',
+  desktop4k: 'YouTube 4K',
+  square: 'Instagram feed',
+  portrait: 'Instagram feed',
+  cinema: 'Cinema screen',
+};
 /** the render qualities for an output format: drafts at half size, final and master at full size */
 export function renderPresets(f: Format) {
   const [dw, dh] = halfSize(f),
-    full = `${f.w}×${f.h}`;
+    full = `${f.w}×${f.h}`,
+    dest = DESTINATION[formatPreset(f) ?? ''] ?? 'sharing';
   return {
-    draft: { label: `Draft · ${dw}×${dh} · 30 fps · MP4`, fps: 30, sub: 1, w: dw, h: dh, count: NMAX / 2, passes: 1 },
+    draft: { label: `Quick check · ${dw}×${dh} · 30 fps`, fps: 30, sub: 1, w: dw, h: dh, count: NMAX / 2, passes: 1 },
     final: {
-      label: `Final · ${full} · 60 fps · MP4 · 4 passes`,
+      label: `For ${dest} · ${full} · 60 fps MP4`,
       fps: 60,
       sub: 3,
       w: f.w,
@@ -405,7 +416,7 @@ export function renderPresets(f: Format) {
       passes: 4,
     },
     master: {
-      label: `Master · ${full} · 60 fps · ProRes 10-bit + MP4 · 8 passes`,
+      label: `Master for editing · ${full} · ProRes 10-bit + MP4`,
       fps: 60,
       sub: 3,
       w: f.w,

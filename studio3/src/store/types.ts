@@ -36,6 +36,13 @@ export interface View {
   tlh?: number;
   /** timeline cut tool: clicking a clip splits it there */
   blade?: boolean;
+  /** the viewer's physics overlay (air speed, fall-off, tearing); off by default */
+  hud?: boolean;
+  /** the timeline's expert lanes, collapsed to one line until opened */
+  graphOpen?: boolean;
+  airOpen?: boolean;
+  /** the keyboard shortcut sheet */
+  help?: boolean;
 }
 export interface FoundKey {
   path: string;

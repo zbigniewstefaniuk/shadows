@@ -31,6 +31,7 @@ export function OverviewLane({
 }) {
   const selectKeys = useStudio(s => s.selectKeys),
     setFocusParam = useStudio(s => s.setFocusParam),
+    setView = useStudio(s => s.setView),
     ROW = LANE.ovRow;
   if (!paths.length)
     return (
@@ -50,7 +51,9 @@ export function OverviewLane({
           onPointerDown={() => setFocusParam(path)}
         >
           <div className="ovname">
-            <span>{paramLabel({ emitters }, path)}</span>
+            <span title="Show its graph" onClick={() => setView({ graphOpen: true })}>
+              {paramLabel({ emitters }, path)}
+            </span>
           </div>
           {anim[path].map(k => (
             <div

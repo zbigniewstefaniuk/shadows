@@ -48,6 +48,7 @@ export function GraphLane({
   width,
   selectedKeyIds,
   openKeyMenu,
+  onCollapse,
 }: {
   keys: Key[] | undefined;
   emitters: Emitter[];
@@ -57,6 +58,8 @@ export function GraphLane({
   width: number;
   selectedKeyIds: string[];
   openKeyMenu: OpenKeyMenu;
+  /** fold the lane back to one line */
+  onCollapse: () => void;
 }) {
   const spec = paramSpec(path),
     keys = keysIn || NO_KEYS;
@@ -171,7 +174,7 @@ export function GraphLane({
   if (!spec || !spec.anim)
     return (
       <div className="lane" style={{ height: 30 }}>
-        <LaneHead title="Graph" tone="graph" meta="this setting can’t be animated" />
+        <LaneHead title="Graph" tone="graph" meta="this setting can’t be animated" open onToggle={onCollapse} />
       </div>
     );
   return (
@@ -189,7 +192,9 @@ export function GraphLane({
         title={paramLabel({ emitters }, path)}
         tone="graph"
         meta={`${formatValue(lo, spec)} – ${formatValue(hi, spec)}`}
-        hint="Graph · double-click to add a key, drag to move, Shift locks the axis, Alt skips snapping"
+        hint="Graph · double-click to add a key, drag to move, Shift locks the axis, Alt skips snapping · click the name to fold the lane"
+        open
+        onToggle={onCollapse}
       />
       <canvas className="curve" ref={canvasRef} />
       {keys.map((k, i) => {

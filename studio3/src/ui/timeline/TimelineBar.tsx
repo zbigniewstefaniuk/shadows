@@ -68,7 +68,10 @@ export function TimelineBar({
               paramLabel({ emitters }, path) + (anim[path] ? ` · ${anim[path].length} keys` : ''),
             ]),
           )}
-          onChange={setFocusParam}
+          onChange={path => {
+            setFocusParam(path);
+            setView({ graphOpen: true });
+          }}
         />
       </div>
       <span className="tl-div" />

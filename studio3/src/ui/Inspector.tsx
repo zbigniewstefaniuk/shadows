@@ -6,6 +6,7 @@ import { EmitterPanel } from './inspector/EmitterPanel.tsx';
 import { KeyPanel } from './inspector/KeyPanel.tsx';
 import { TearMeter } from './inspector/TearMeter.tsx';
 import { ParamGroups } from './inspector/ParamGroups.tsx';
+import { SelectionHeader } from './inspector/SelectionHeader.tsx';
 
 /* right-hand panel: the selection (clip, emitter or keyframes), scene physics, or the look */
 export default function Inspector() {
@@ -22,9 +23,10 @@ export default function Inspector() {
           onChange={v => setView({ inspector: v })}
         />
       </div>
+      {tab === 'selection' && <SelectionHeader />}
       {tab === 'selection' &&
         (selection.kind === 'emitter' ? (
-          <EmitterPanel id={selection.id} />
+          <EmitterPanel key={selection.id} id={selection.id} />
         ) : selection.kind === 'key' ? (
           <KeyPanel ids={selection.ids} />
         ) : (

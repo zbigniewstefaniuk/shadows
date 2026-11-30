@@ -15,8 +15,8 @@
   /* text */
   --t1: #f4f4f7;
   --t2: rgba(236, 236, 245, 0.64);
-  --t3: rgba(236, 236, 245, 0.38);
-  --t4: rgba(236, 236, 245, 0.22);
+  --t3: rgba(236, 236, 245, 0.52);
+  --t4: rgba(236, 236, 245, 0.3);
   /* interaction blue, status colours, and the variant's brand colour (set at runtime) */
   --blue: #4d8dff;
   --blue-ring: rgba(77, 141, 255, 0.35);
@@ -228,14 +228,18 @@ select {
     color 0.12s;
 }
 .tb.icon {
+  /* also beats the bare .icon rule for svg glyphs further down */
+  display: inline-flex;
   padding: 0;
   width: 30px;
+  height: 30px;
   color: var(--t2);
 }
 .tb.icon:hover {
   color: var(--t1);
 }
-.tb.small {
+.tb.small,
+.tb.icon.small {
   height: 26px;
   min-width: 26px;
   width: 26px;
@@ -1103,11 +1107,50 @@ optgroup {
 }
 .clip .tr {
   position: absolute;
-  left: 0;
+  top: 0;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  background: linear-gradient(90deg, rgba(255, 210, 74, 0.42), rgba(255, 210, 74, 0.12));
+  border-bottom: 1px solid rgba(255, 210, 74, 0.45);
+  clip-path: polygon(0 100%, 10px 0, 100% 0, 100% 100%);
+  z-index: 1;
+}
+.clip .tr.soft {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.04));
+  border-bottom-color: rgba(255, 255, 255, 0.22);
+}
+.tr-name {
+  padding: 0 14px 0 12px;
+  font-size: 10px;
+  font-weight: 600;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+}
+.tr-grip {
+  position: absolute;
+  right: 0;
   top: 0;
   bottom: 0;
-  background: linear-gradient(90deg, rgba(255, 214, 10, 0.28), rgba(255, 214, 10, 0));
-  pointer-events: none;
+  width: 10px;
+  cursor: ew-resize;
+}
+.tr-grip::after {
+  content: '';
+  position: absolute;
+  right: 3px;
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.75);
+}
+.clip:hover .tr-grip::after {
+  background: #fff;
 }
 .edge {
   position: absolute;
@@ -2366,4 +2409,245 @@ canvas.curve {
 }
 .section {
   scroll-margin-top: 54px;
+}
+
+/* ---------- polish pass: viewer overlay, folded lanes, film strips, selection header, song tab, shortcuts ---------- */
+.hud .hud-section {
+  color: var(--t2);
+  background: rgba(10, 10, 12, 0.45);
+}
+.tr-quality {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+}
+.tr-quality > :last-child {
+  width: 150px;
+}
+.tr-quality .tb.icon.on {
+  color: var(--yellow);
+}
+/* film strip: the photo repeated along the clip; videos show one frame */
+.clip .thumb.strip {
+  background-size: auto 100%;
+  background-repeat: repeat-x;
+  background-position: left center;
+}
+.clip .thumb.vid {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: left center;
+}
+.clip .cl {
+  font-size: 11.5px;
+}
+/* expert lanes folded to one line */
+.lane.folded {
+  cursor: pointer;
+}
+.lane.folded:hover {
+  background: rgba(255, 255, 255, 0.025);
+}
+.lane-name > .lh.toggle {
+  cursor: pointer;
+}
+.lane-name > .lh.toggle:hover b {
+  color: #fff;
+}
+.lane.folded .lane-name > .lh {
+  height: 30px;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding-top: 0;
+}
+.lane.folded .lane-name > .lh small {
+  flex: 1;
+  min-width: 0;
+}
+.lh b {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.lh-chev {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  fill: none;
+  stroke: var(--t2);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.15s;
+}
+.lh-chev.open {
+  transform: rotate(90deg);
+}
+/* the inspector's selection header */
+.selhead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-bottom: 1px solid var(--sep);
+}
+.selhead-thumb {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 9px;
+  overflow: hidden;
+  background: var(--panel2);
+  border: 1px solid var(--sep2);
+  display: grid;
+  place-items: center;
+}
+.selhead-thumb img,
+.selhead-thumb video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.selhead-thumb.emitter {
+  color: var(--tone-emitter);
+  background: rgba(167, 139, 250, 0.12);
+}
+.selhead-thumb.key {
+  color: var(--yellow);
+  background: rgba(255, 210, 74, 0.1);
+}
+.selhead-icon {
+  font-style: normal;
+  font-size: 18px;
+  line-height: 1;
+}
+.selhead-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.selhead-text b {
+  font: 650 13.5px/1.25 var(--font-display);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.selhead-text small {
+  color: var(--t2);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* a setting changed from its default: a small dot before its name */
+.row.changed > .lab::before {
+  content: '';
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin: 0 5px 1px 0;
+  border-radius: 50%;
+  background: var(--blue);
+  vertical-align: middle;
+}
+/* toolbar: the autosave note */
+.saved {
+  font-size: 11px;
+  color: var(--t3);
+  padding: 0 4px;
+  white-space: nowrap;
+}
+/* library rows: no keyframe column, a narrower label */
+.library .row {
+  grid-template-columns: 96px minmax(0, 1fr);
+}
+.song-tab .song-nudge-row {
+  display: grid;
+  gap: 6px;
+  margin: 6px 0 2px;
+}
+.song-tab .song-nudge-row .lab {
+  color: var(--t2);
+  font-size: 11.5px;
+}
+.song-tab .seg.song-nudge {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+}
+.song-tab .seg.song-nudge .tb {
+  height: 26px;
+  padding: 0 4px;
+  font-size: 11px;
+  border-radius: 7px;
+}
+.song-tab .song-apply {
+  position: sticky;
+  bottom: 0;
+  align-items: center;
+  background: var(--panel);
+  padding: 10px 8px;
+}
+.song-changed {
+  flex: 1;
+  font-size: 11px;
+  color: var(--yellow);
+}
+/* the keyboard shortcut sheet */
+.sheet.keys-sheet {
+  width: 720px;
+  max-width: calc(100vw - 40px);
+  max-height: calc(100vh - 60px);
+  overflow: auto;
+}
+.keys-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px 28px;
+  margin-top: 12px;
+}
+.keys-grid h4 {
+  margin: 0 0 8px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--t3);
+}
+.keys-row {
+  display: grid;
+  grid-template-columns: 150px 1fr;
+  gap: 10px;
+  align-items: baseline;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--sep);
+  font-size: 12px;
+}
+.keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.keys-alt {
+  display: inline-flex;
+  gap: 3px;
+}
+.keys kbd {
+  font: 600 10.5px var(--font);
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--raised);
+  border: 1px solid var(--sep2);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5);
+  color: var(--t1);
+  white-space: nowrap;
+}
+.keys-what {
+  color: var(--t2);
+}
+.keys-text {
+  color: var(--t1);
+  font-weight: 500;
 }
