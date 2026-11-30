@@ -537,7 +537,21 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         ['uBreathe', (Math.max(0, orNum(val('breathe'), 50)) / 100) * BREATHE_AMPLITUDE],
         ['uTwinkle', (clamp(orNum(val('twinkle'), 25), 0, 100) / 100) * TWINKLE_GAIN],
         ['uFeather', sc.feather ?? 0.24],
+        ['uSubjectHold', clamp(orNum(val('subjectHold'), 0), 0, 100) / 100],
+        ['uBgDissolve', clamp(orNum(val('bgDissolve'), 0), 0, 100) / 100],
+        ['uBgDrift', Math.max(0, orNum(val('bgDrift'), 0))],
+        ['uGlint', Math.max(0, orNum(val('glint'), 0))],
+        ['uGlintSharp', Math.max(1, sc.glintSharp)],
       ]);
+      const lightAzimuth = (orNum(val('glintAz'), 0) * Math.PI) / 180;
+      const lightElevation = (orNum(val('glintEl'), 0) * Math.PI) / 180;
+      gl.uniform3f(
+        pr.u('uGlintLight'),
+        Math.sin(lightAzimuth) * Math.cos(lightElevation),
+        Math.sin(lightElevation),
+        Math.cos(lightAzimuth) * Math.cos(lightElevation),
+      );
+      gl.uniform3f(pr.u('uGlintColor'), ...hexLin(sc.glintColor));
       gl.uniform2f(pr.u('uEdge'), edge(targetA), edge(targetB));
       gl.uniform4f(pr.u('uSw'), sw[0], sw[1], sw[2], sw[3]);
       gl.uniform4f(pr.u('uFl'), fl[0], fl[1], fl[2], fl[3]);

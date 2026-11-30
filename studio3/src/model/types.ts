@@ -79,6 +79,14 @@ export interface Scene {
   sprayLength: number;
   spraySens: number;
   sprayLife: number;
+  subjectHold: number;
+  bgDissolve: number;
+  bgDrift: number;
+  glint: number;
+  glintSharp: number;
+  glintAz: number;
+  glintEl: number;
+  glintColor: string;
   float: number;
   floatSpeed: number;
   breathe: number;

@@ -67,6 +67,7 @@ uniform vec2 uJit;
 uniform float uTurbA,uSwirlA,uLiftA,uGlowA,uDustK;
 uniform float uPush,uPushSwirl,uPushFade;
 uniform float uSpray,uSprayLength,uSprayFrom,uSprayLife;
+uniform float uSubjectHold,uBgDissolve,uBgDrift,uGlint,uGlintSharp; uniform vec3 uGlintLight,uGlintColor;
 uniform float uBreathe,uTwinkle;
 uniform float uFeather; uniform vec2 uEdge;
 uniform float uMaskOcc;
@@ -226,11 +227,21 @@ void main(){
         travel+=curl(base*2.5+vec3(0.0,0.0,uW*0.8),1)*0.6;
         sprayShift=travel*uSprayLength*sprayAge; } } }
 
+  float subjectW=mix(uEdge.x,uEdge.y,gsel)>1.5?smoothstep(-0.02,0.12,mix(A.z,B.z,gsel)):photoW;
+  float holdK=1.0-0.8*uSubjectHold*subjectW;
+  float dissolve=0.0,dissolveAge=0.0; vec3 dissolveShift=vec3(0.0);
+  if(uBgDissolve>0.0&&dustW<0.5){
+    dissolve=smoothstep(0.0,0.05,uBgDissolve*(1.0-subjectW)-hh(fi*0.6131+51.7))*(1.0-fl)*(1.0-spray);
+    if(dissolve>0.0){
+      dissolveAge=fract(uW/(3.5*(0.7+0.6*r6))+r9);
+      vec3 drift=curl(base*1.2+vec3(0.0,0.0,uW*0.15),1)*0.9+vec3((r2-0.5)*0.3,0.45,(r3-0.5)*0.4);
+      dissolveShift=drift*uBgDrift*dissolveAge; } }
+
   float loc=mix(1.0,fl,uLocal), ampA=mix(0.08,1.0,deb);
   float amp=mix(ampA,mix(0.4,1.0,deb)*fl,uLocal), alpha=uOpacity*side*(1.0-(1.0-deb)*0.85*uBell*(1.0-uLocal));
   vec3 rd=normalize(p-uC+(vec3(r2,r3,r4)-0.5)*0.9+vec3(0.0,0.0,0.001)), rb=normalize(vec3(rd.xy,rd.z*0.35-0.18));
   float bd=uBurst*(0.35+1.65*r4*r4)*amp; p+=rb*bd; float burstFade=1.0/(1.0+0.9*bd*bd);
-  float tu=uTurb*amp+uTurbA*ampA, lf=uLift*amp+uLiftA*ampA, swk=uSwirl*amp+uSwirlA*ampA;
+  float tu=(uTurb*amp+uTurbA*ampA)*holdK, lf=uLift*amp+uLiftA*ampA, swk=uSwirl*amp+uSwirlA*ampA;
 
   float nB=0.5; if(tu>0.0005||swk!=0.0||lf!=0.0) nB=clamp(0.5+0.9*snoiseGrad(base*0.7+vec3(-5.3,2.9,1.3)).w,0.0,1.0);
   if(tu>0.0005) p+=curl(base*uNST*0.8+vec3(0.0,0.0,uW*uEvo),min(uOct,2))*tu*(0.35+1.3*nB*nB+0.15*r2);
@@ -241,22 +252,26 @@ void main(){
   bool settled=fl<0.3||distance(qa,qb)<0.05;
   float ring=0.0,torn=0.0; vec3 fallLife=vec3(1.0),fallOther=vec3(0.0);
   if(r2<0.07&&uRing>0.002){ float a=r1*6.2832,rr=uRingR*(0.9+0.2*r3); vec3 rp=uC+vec3(cos(a)*rr,(r4-0.5)*0.02*rr+sin(a)*rr*0.55,sin(a)*rr*0.83); p=mix(p,rp,clamp(uRing*1.5,0.0,1.0)); ring=uRing; }
-  if(uBreathe>0.0&&dustW<0.5) p+=curl(rest*1.4+vec3(0.0,0.0,uW*0.11),1)*uBreathe*(1.0-0.55*photoW)*(0.75+0.5*r5);
+  if(uBreathe>0.0&&dustW<0.5) p+=curl(rest*1.4+vec3(0.0,0.0,uW*0.11),1)*uBreathe*(1.0-0.55*photoW)*(0.75+0.5*r5)*holdK;
 
-  vec3 pw; float L=uLife*(1.0+uLifeVar*(2.0*r6-1.0)), ph=r5*L, k=floor((uT-ph)/L), tb=ph+k*L, grip=uGrip*(1.0+uGripVar*(2.0*r7-1.0));
+  vec3 pw; float L=uLife*(1.0+uLifeVar*(2.0*r6-1.0)), ph=r5*L, k=floor((uT-ph)/L), tb=ph+k*L, grip=uGrip*(1.0+uGripVar*(2.0*r7-1.0))*(1.0+3.0*uSubjectHold*subjectW);
   bool canTear=uCalm<0.5&&hh(fi*0.3011+21.7)<uTearMax;
   if(canTear&&airspeedAt(tb,rest)>grip){
-    torn=1.0; spray=0.0;
+    torn=1.0; spray=0.0; dissolve=0.0;
     float wb=motRow(3,tb).w, e=max(uW-wb,0.0), age=uT-tb;
     vec3 p0=motApply(tb,p), v0=(p0-motApply(tb-1.0/30.0,p))*30.0*uInherit;
     pw=p0+flight(p0,v0,e,wb); fallLife=fallCurvesAt(age/L,fallOther); alpha*=fallLife.y*(1.0-smoothstep(0.9,1.0,age/L)); smul*=fallLife.x;
   } else {
-    pw=motApply(uT,p+sprayShift*spray);
+    pw=motApply(uT,p+sprayShift*spray+dissolveShift*dissolve);
     if(canTear&&airspeedAt(tb-L,rest)>grip){ float a=clamp((uT-tb)/uReform,0.0,1.0); alpha*=a*a*(3.0-2.0*a); }
     if(spray>0.0){
       vec3 sprayOther; vec3 sprayLife=fallCurvesAt(sprayAge,sprayOther);
       alpha*=mix(1.0,sprayLife.y*(1.0-smoothstep(0.9,1.0,sprayAge)),spray); smul*=mix(1.0,sprayLife.x,spray);
       if(spray>0.5){ torn=1.0; fallLife=sprayLife; fallOther=sprayOther; } }
+    if(dissolve>0.0){
+      vec3 dustOther; vec3 dustLife=fallCurvesAt(dissolveAge,dustOther);
+      alpha*=mix(1.0,dustLife.y*(1.0-smoothstep(0.9,1.0,dissolveAge)),dissolve); smul*=mix(1.0,dustLife.x,dissolve);
+      if(dissolve>0.5){ torn=1.0; fallLife=dustLife; fallOther=dustOther; } }
   }
   vec3 flightLife=vec3(1.0),flightOther=vec3(0.0);
   flightWeight*=(1.0-dustW)*(1.0-torn); flightColorWeight*=(1.0-dustW)*(1.0-torn);
@@ -273,10 +288,14 @@ void main(){
   float red=clamp((col.r-max(col.g,col.b))*2.2,0.0,1.0);
   lin=mix(lin,mix(vec3(l),lin,red),uMono)*uTint*mix(uGA,uGB,gsel);
   lin=mix(lin,vec3(1.0,0.92,0.86)*max(l,0.25),clamp(glow*0.3,0.0,0.5));
-  if(uTwinkle>0.0) lin*=1.0+uTwinkle*(1.0-dustW)*step(0.75,r9)*pow(0.5+0.5*sin(uW*(0.8+1.6*r9)+r8*6.2832),12.0);
+  if(uTwinkle>0.0) lin*=1.0+uTwinkle*holdK*(1.0-dustW)*step(0.75,r9)*pow(0.5+0.5*sin(uW*(0.8+1.6*r9)+r8*6.2832),12.0);
   if(r1>0.95) lin=mix(lin,uAcc*1.4,clamp(glow*0.9,0.0,1.0));
   lin*=1.0+pushed*(0.5+1.5*r6*r6);
   lin*=1.0+spray*(1.2+2.5*r6*r6); smul*=1.0-0.45*spray;
+  if(uGlint>0.0&&dustW<0.5){
+    vec3 facet=normalize(vec3(r2-0.5,r3-0.5,0.0)*1.6+vec3(0.0,0.0,1.0)+0.2*vec3(sin(uW*0.7+r5*6.2832),cos(uW*0.9+r6*6.2832),0.0));
+    float spec=pow(max(dot(facet,normalize(uGlintLight+normalize(uEye-rest))),0.0),uGlintSharp);
+    lin+=uGlintColor*spec*uGlint*(0.2+l); }
 
   float ig=clamp(ign*uIgn,0.0,1.5)*(1.0-dustW);
   if(ig>0.001) lin=mix(lin,mix(uAcc*1.3,vec3(1.0,0.93,0.86),step(0.7,r3)*deb)*(l*1.6+0.02),clamp(ig*0.8,0.0,0.85));
@@ -287,7 +306,7 @@ void main(){
   oC=vec4(lin*fth*mix(uBg,1.0,photoW)*vis*uGain*(1.0+1.3*glow*(1.0-0.8*ring))*(1.0+1.8*ig)*(1.0+1.1*crl),
           smul*(1.0+0.7*glow*(1.0-ring))*(1.0-0.3*clamp(ig,0.0,1.0))*(1.0+uSizeVar*(2.0*r3-1.0)));
 
-  float solid=(settled&&mov<0.05&&torn<0.5&&spray<0.05&&dustW<0.5&&ring<0.002&&alpha>0.5)?1.0:0.0, test=(bd<0.05&&ring<0.002)?(photoW<0.5?2.0:1.0):0.0;
+  float solid=(settled&&mov<0.05&&torn<0.5&&spray<0.05&&dissolve<0.05&&dustW<0.5&&ring<0.002&&alpha>0.5)?1.0:0.0, test=(bd<0.05&&ring<0.002)?(photoW<0.5?2.0:1.0):0.0;
   oP=vec4(pw,clamp(alpha,0.0,3.9)+4.0*(solid+2.0*test));
 }`;
 
