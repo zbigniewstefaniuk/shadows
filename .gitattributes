@@ -1,0 +1,8 @@
+# Line endings: LF everywhere, whatever core.autocrlf says on this machine.
+# Without this, autocrlf=true re-checks files out as CRLF after a branch switch or merge,
+# and `npm run check` (oxfmt --check) then fails on files nobody edited.
+* text=auto eol=lf
+
+# Windows batch files run in cmd.exe, which needs CRLF in the working copy.
+*.cmd text eol=crlf
+*.bat text eol=crlf
