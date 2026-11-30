@@ -3129,14 +3129,66 @@ body.dragging-subject .lane.clips .clip {
   right: -2px;
   border-radius: 0 7px 7px 0;
 }
-.vtrim-scale {
-  display: flex;
-  justify-content: space-between;
-  font-size: 10.5px;
-  color: var(--t3);
-  font-variant-numeric: tabular-nums;
-  margin-bottom: 6px;
+.vtrim-handle:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
 }
-.vtrim-scale span:nth-child(2) {
+.vtrim-wrap {
+  position: relative;
+  margin-bottom: 8px;
+}
+.vtrim {
+  cursor: crosshair;
+}
+.vtrim-now {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: #fff;
+  box-shadow: 0 0 6px rgba(0, 0, 0, 0.8);
+  pointer-events: none;
+}
+.vtrim-loupe {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  width: 176px;
+  transform: translateX(-50%);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #000;
+  border: 1px solid var(--sep2);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s;
+  z-index: 5;
+}
+.vtrim-loupe.shown {
+  opacity: 1;
+}
+.vtrim-loupe canvas {
+  display: block;
+  width: 176px;
+  height: 99px;
+}
+.vtrim-loupe span {
+  position: absolute;
+  left: 50%;
+  bottom: 6px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(10, 10, 12, 0.72);
+  font: 600 11px var(--font);
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  white-space: nowrap;
+}
+.vtrim-loupe b {
   color: var(--yellow);
+  font-weight: 600;
 }
