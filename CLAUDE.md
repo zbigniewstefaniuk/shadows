@@ -2,6 +2,18 @@
 
 A fan motion-graphics film for John Summit's "Where Your Heart Is". **studio3** is the editor and renderer: Vite 8, React 19 with React Compiler (oxc, no Babel), Zustand + immer, and a WebGL2 particle engine. A local Python server (`tools/studio_server.py`, port 8771) serves it and does all file, ffmpeg and AI work. Git repo: `main` branch, pushed to GitHub `shadows`.
 
+## STRICT code rules (the user's; they override the existing code's style)
+- No `useMemo` / `useCallback` / `React.memo`: React Compiler handles memoization. Today: 0 uses. Keep it that way.
+- No comments in code, docstrings included. Self-documenting names. Delete comments in every file you touch (today: about 720 comment lines in `src`).
+- One constants file, `src/constants.ts`, is the single source of truth for shared literals: formats (1080×1920…), default BPM 133.92 and downbeat 0.36 s, particle counts, limits, server endpoints and storage keys. Python keeps its constants at the top of the module. When you touch a magic number, move it there.
+- YAGNI: only what the request needs. Delete dead code.
+- TypeScript strict (`strict`, plus `noUnusedLocals`/`noUnusedParameters`, which are clean today), written as TypeScript:
+  - one declaration per `const` (today: about 270 comma-chained declarations);
+  - descriptive names instead of the runtime handles `R`/`E`/`C`/`T`/`P`;
+  - named object types instead of tuples;
+  - no `any`.
+- `noUncheckedIndexedAccess` would raise 726 errors today: a separate decision, so don't turn it on as a side effect.
+
 ## Where to change what (go straight there; Grep with -n, then Read with offset)
 
 | You want to change… | File(s) |
