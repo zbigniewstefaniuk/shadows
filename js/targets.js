@@ -208,7 +208,7 @@ function portrait(img, D, fx, fy) {
   for (let y = 0; y < He; y++) { const o = y * We; let s = 0; for (let x = 0; x < We; x++) { s += dens[o + x]; colC[o + x] = s; } for (let x = 0; x < We; x++) colC[o + x] /= s; rowC[y + 1] = rowC[y] + s; }
   for (let y = 1; y <= He; y++) rowC[y] /= rowC[He];
   const mean = tot / n, sz = r => Math.min(200, Math.round(64 * Math.sqrt(mean / r)));   // size byte for a layer of relative density r (64 = 1x; brightness as before)
-  let ls = 0, ln = 0;
+  let ls = 0, ln = 0; const fX = [], fY = [], fZ = [];   // subject positions -> the focus point (median)
   for (let i = 0; i < NMAX; i++) {
     // the R2 point warped through the density's inverse CDF: still low-discrepancy, so every prefix (preview / draft counts) stays even
     const a = r2v(i), b = r2u(i); let lo = 0, hi = He - 1; while (lo < hi) { const md = (lo + hi) >> 1; if (rowC[md + 1] < a) lo = md + 1; else hi = md; }
@@ -229,8 +229,12 @@ function portrait(img, D, fx, fy) {
     const z = plate ? L.plate[4 * k + 3] : L.z[k], s = (DREF - z) / DREF;   // ray-correct: slide each particle along its camera ray, so layers line up from the front
     T.pos.set([(u * 2 - 1) * .75 * s, (1 - 2 * v) * s, z, plate ? .25 : .25 + .75 * f], 4 * i);
     T.col[4 * i] = c[ci]; T.col[4 * i + 1] = c[ci + 1]; T.col[4 * i + 2] = c[ci + 2]; T.col[4 * i + 3] = sz(plate ? BGD : f > .5 ? f : BGD + f);
-    if (f > .5 && !plate && i % 7 === 0) { ls += .2126 * (c[ci] / 255) ** 2.2 + .7152 * (c[ci + 1] / 255) ** 2.2 + .0722 * (c[ci + 2] / 255) ** 2.2; ln++; }
+    if (f > .5 && !plate && i % 7 === 0) { ls += .2126 * (c[ci] / 255) ** 2.2 + .7152 * (c[ci + 1] / 255) ** 2.2 + .0722 * (c[ci + 2] / 255) ** 2.2; ln++;
+      if (i % 49 === 0) { fX.push(T.pos[4 * i]); fY.push(T.pos[4 * i + 1]); fZ.push(z); } }
   }
+  // focus point (studio3 autofocus): the subject's median position, so deep relief and spins keep the artist sharp
+  const med = a => { a.sort((p, q) => p - q); return a.length ? a[a.length >> 1] : 0; };
+  if (fZ.length > 50) T.fp = [med(fX), med(fY), med(fZ)];
   T.gain = clamp(.2 / Math.max(.02, ls / Math.max(1, ln)), .55, 2.4); T.mask = L.mask; T.maskW = L.MW; T.maskH = L.MH; T.zs = L.zs; return T;
 }
 /* ========== baked two-layer photos (tools/bake_layers.py) ==========

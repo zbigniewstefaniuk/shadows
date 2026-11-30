@@ -72,7 +72,10 @@ uniform float uDepth,uThick,uOpacity,uSizeVar,uGrip,uGripVar,uInherit,uLife,uLif
 uniform vec3 uC,uTint,uAcc; uniform vec2 uZsA,uZsB; uniform vec3 uEye; uniform float uDref;
 uniform int uMode; uniform float uLocal,uIgn,uFo,uSeed,uLo,uHand,uCrest,uWave,uCurl,uFz; uniform vec4 uSw,uFl; uniform vec2 uSwC;   // transition style (see main)
 uniform vec2 uJit;   // supersampling: x = particle spacing at size byte 64 (0 = off), y = pass seed
+uniform float uTurbA,uSwirlA,uLiftA,uGlowA,uDustK;   // ambient forces: always on, in and out of transitions (never gated by uLocal)
+uniform float uFeather; uniform vec2 uEdge;   // edge feather width; per target 0 = shape, 1 = photo (ray-corrected), 2 = video
 uniform float uMaskOcc;   // 1 = 2.5D mask occlusion (only when depth compositing is off)
+uniform vec2 uHasMask;   // x / y: target A / B has a subject mask (photos with a cut-out subject)
 // oP.w = alpha + 4 * (solid + 2 * test): solid = rests on the image surface (writes the front depth),
 // test = can be hidden behind it (0 never, 1 as subject volume, 2 as background plate)
 layout(location=0) out vec4 oP; layout(location=1) out vec4 oC;
@@ -95,16 +98,41 @@ void unpack(inout vec4 P,inout vec3 c,sampler2D vid){
   c=texture(vid,vu).rgb; float l=dot(c,vec3(0.3,0.59,0.11));
   P=vec4((uv.x*2.0-1.0)*0.75,1.0-2.0*uv.y,(l-0.4)*0.3,1.0); } }
 float airspeedAt(float tb,vec3 rest){ vec3 a=motApply(tb,rest),b=motApply(tb-1.0/30.0,rest); vec3 v=(a-b)*30.0; return length(v-windField(a,motRow(3,tb).xyz,centreAt(tb))); }
-vec3 relief(vec3 q,float sm,float fl,float r){   // AI-depth relief + volume thickness of one target
+/* 1 inside the subject, 0 on its outline (soft 1/3-res mask at the particle's rest position). Volume thickness tapers
+   to nothing at the silhouette: scattering outline particles through depth spreads them sideways on screen, so arms and
+   fists frayed into dark fuzz. Targets without a subject mask keep their full volume. */
+float bodyK(vec3 q,sampler2D M,float has){
+  if(has<0.5) return 1.0;
+  float s=(uDref-q.z)/uDref; vec2 uv=vec2((q.x/0.75/s+1.0)*0.5,(1.0-q.y/s)*0.5);
+  return smoothstep(0.55,0.95,textureLod(M,uv,0.0).r); }
+/* AI-depth relief + volume thickness of one target. The volume scatter runs mostly along the camera's line of sight
+   (uEye is the camera in the target's space): a particle moved along its view ray stays on the same pixel, so close
+   and wide cameras (fly-in) no longer smear the image, while the depth spread that drives focus blur and the solid
+   compositing is unchanged. A quarter stays along z, so orbits still show some parallax volume. */
+const float VOL_PARALLAX=0.25;
+/* Depth relief k scales z ray-correctly: each particle slides along its reference-camera ray (from (0,0,uDref)), so the
+   front view stays pixel-exact at any depth and only orbits and spins show the extra depth. Photos are baked
+   ray-corrected for k = 1 (xy already holds (D-z)/D); videos are flat in xy. Shapes (kind 0) scale z only. */
+vec3 relief(vec3 q,float sm,float fl,float r,float body,float kind){
   float dW=smoothstep(1.6,2.2,sm)*step(0.99,fl), pW=clamp((fl-0.25)/0.75,0.0,1.0);
-  q.z*=mix(uDepth,1.0,dW); q.z+=(r-0.5)*uThick*(1.0-dW)*(0.35+0.65*pW); return q; }
+  float k=mix(uDepth,1.0,dW), z1=q.z*k;
+  if(kind>0.5){ float z0=kind<1.5?q.z:0.0; q.xy*=max(uDref-z1,0.2)/max(uDref-z0,0.2); }
+  q.z=z1;
+  float off=(r-0.5)*uThick*(1.0-dW)*(0.35+0.65*pW)*mix(1.0,body,pW);
+  vec3 ray=uEye-q; float rz=abs(ray.z)<0.2?(ray.z<0.0?-0.2:0.2):ray.z;   // grazing views: cap the sideways slope
+  vec3 dir=mix(ray/rz,vec3(0.0,0.0,1.0),VOL_PARALLAX);   // z component 1: the depth change is exactly off
+  return q+dir*off; }
+float edgeF(vec4 P,float kind){   // photos and videos fade into the dark at their borders (light only: depth still writes)
+  if(kind<0.5||uFeather<=0.0) return 1.0;
+  vec2 xy=kind<1.5?P.xy*uDref/(uDref-P.z):P.xy, d=vec2(0.75,1.0)-abs(xy);   // photos: undo the ray-correct scaling
+  return smoothstep(0.0,uFeather,d.x)*smoothstep(0.0,uFeather*1.15,d.y); }
 float sweepK(vec3 q){   // wavefront order: linear along uSw.xy, radial from uSwC when |uSw.z|=1 (negative = edges first)
   float ln=0.5+0.5*dot(q.xy,uSw.xy), rd=clamp(length((q.xy-uSwC)*vec2(1.0,0.8))/(1.0+0.6*length(uSwC)),0.0,1.0); if(uSw.z<0.0) rd=1.0-rd;
   return clamp(mix(ln,rd,abs(uSw.z)),0.0,1.0); }
 vec3 flowD(vec3 q,float r,float deb){   // where the transition flow carries a particle: a bias, out/in from the core, coherent curl
   vec3 d=uFl.xyz+normalize(q-uC+vec3(0.0,0.0,0.001))*uFo;
   if(uCurl>0.001) d+=curl(q*1.3+vec3(uSeed*0.37,0.0,uW*0.25),1)*0.85*uCurl;
-  return d*uFl.w*(0.6+1.4*r)*mix(0.45,1.0,deb)*max(0.0,1.0+uFz*q.z*3.0); }   // uFz: near layers travel further (parallax)
+  return d*uFl.w*(0.6+1.4*r)*mix(0.45,1.0,deb)*exp(uFz*q.z*2.0); }   // uFz: near layers travel further, deep ones less (parallax), none stand still
 void main(){
   ivec2 tc=ivec2(gl_FragCoord.xy); int i=tc.y*1024+tc.x;
   vec4 A=texelFetch(uPA,tc,0),B=texelFetch(uPB,tc,0),CA=texelFetch(uCA,tc,0),CB=texelFetch(uCB,tc,0);
@@ -118,12 +146,13 @@ void main(){
                out of the same flow and settles; two photos never smear into one another.
      uLocal 1 = the transition forces (turbulence, swirl, lift, glow) act only on particles that are in flight. */
   float smA=CA.a*4.0, smB=CB.a*4.0;
-  vec3 qa=relief(A.xyz,smA,A.w,r9), qb=relief(B.xyz,smB,B.w,r9);
+  vec3 qa=relief(A.xyz,smA,A.w,r9,bodyK(A.xyz,uMaskA,uHasMask.x),uEdge.x), qb=relief(B.xyz,smB,B.w,r9,bodyK(B.xyz,uMaskB,uHasMask.y),uEdge.y);
   if(uJit.x>0.0){   // each render pass samples the surface at other points: the dot pattern (grain) averages out
     vec2 jt=(vec2(hh(fi*0.0713+uJit.y*1.37),hh(fi*0.0917+uJit.y*2.11))-0.5)*uJit.x;
-    if(smA<1.6) qa.xy+=jt*smA; if(smB<1.6) qb.xy+=jt*smB; }
-  float nA=clamp(0.5+0.9*snoiseGrad(A.xyz*1.1+vec3(3.1,1.7,uSeed)).w,0.0,1.0);   // uSeed: every cut burns in its own pattern
-  float oA=clamp(mix(0.9*nA+0.1*r1,sweepK(A.xyz),uSw.w),0.0,1.0);
+    if(smoothstep(1.6,2.2,smA)*step(0.99,A.w)<0.5) qa.xy+=jt*smA; if(smoothstep(1.6,2.2,smB)*step(0.99,B.w)<0.5) qb.xy+=jt*smB; }
+  float nA=clamp(0.5+0.9*snoiseGrad(A.xyz*1.1+vec3(3.1,1.7,0.0)).w,0.0,1.0);   // drives lift: never reseeded (no jump at a cut)
+  float nAs=uSeed==0.0?nA:clamp(0.5+0.9*snoiseGrad(A.xyz*1.1+vec3(3.1,1.7,uSeed)).w,0.0,1.0);   // burn order: each cut its own pattern
+  float oA=clamp(mix(0.9*nAs+0.1*r1,sweepK(A.xyz),uSw.w),0.0,1.0);
   float deb=step(r8,uDebris), m, fl, ign, side=1.0, gsel, vis, flag, smul, cr=0.0;   // cr: on the wavefront crest
   vec3 p, col, rest;
   if(uMode==0){
@@ -145,7 +174,7 @@ void main(){
       rest=qa; p=qa; if(mo>0.0&&uFl.w>0.0005) p+=flowD(qa,r4,deb)*(mo*mo);
       col=ca; vis=va; flag=A.w; smul=smA; gsel=0.0;
       side=1.0-smoothstep(0.12,0.7,mo); fl=smoothstep(0.0,0.2,mo);
-      if(aI<aG) side*=1.0-smoothstep(aI-0.06,aI,uMix);   // released early to B: fade out of A just before
+      if(aI<aG) side*=1.0-smoothstep(max(aI-0.06,0.0),aI,uMix);   // released early to B: fade out of A just before
       ign=smoothstep(0.0,0.08,mo)*(1.0-smoothstep(0.2,0.6,mo)); cr=smoothstep(0.05,0.55,mo)*side;
     } else {       // condensing into B: decelerates into place
       float e=1.0-mi; rest=qb; p=qb; if(e>0.0&&uFl.w>0.0005) p+=flowD(qb,r4,deb)*(e*e);
@@ -160,13 +189,14 @@ void main(){
   vec3 base=rest;
   float nB=clamp(0.5+0.9*snoiseGrad(base*0.7+vec3(-5.3,2.9,1.3)).w,0.0,1.0);
   // a share of particles fly as debris; the rest move quietly. Global transitions dim the quiet ones a little.
-  float loc=mix(1.0,fl,uLocal);
-  float amp=mix(mix(0.08,1.0,deb),mix(0.4,1.0,deb)*fl,uLocal), alpha=uOpacity*side*(1.0-(1.0-deb)*0.85*uBell*(1.0-uLocal));
+  float loc=mix(1.0,fl,uLocal), ampA=mix(0.08,1.0,deb);   // ampA: ambient forces, identical to every non-transition frame
+  float amp=mix(ampA,mix(0.4,1.0,deb)*fl,uLocal), alpha=uOpacity*side*(1.0-(1.0-deb)*0.85*uBell*(1.0-uLocal));
   vec3 rd=normalize(p-uC+(vec3(r2,r3,r4)-0.5)*0.9+vec3(0.0,0.0,0.001)), rb=normalize(vec3(rd.xy,rd.z*0.35-0.18));
   float bd=uBurst*(0.35+1.65*r4*r4)*amp; p+=rb*bd; float burstFade=1.0/(1.0+0.9*bd*bd);
-  if(uTurb>0.0005) p+=curl(base*uNST*0.8+vec3(0.0,0.0,uW*uEvo),min(uOct,2))*uTurb*amp*(0.35+1.3*nB*nB+0.15*r2);
-  float sw=uSwirl*amp*(0.35+1.1*nB+0.1*r3)/(1.0+0.35*dot(p.xz-uC.xz,p.xz-uC.xz)); p=rotY(p-uC,sw)+uC;
-  p.y+=uLift*amp*(0.25+1.2*nA+0.2*r1); p.xz+=(vec2(nB,r3)-0.5)*uLift*amp*0.9;
+  float tu=uTurb*amp+uTurbA*ampA, lf=uLift*amp+uLiftA*ampA;
+  if(tu>0.0005) p+=curl(base*uNST*0.8+vec3(0.0,0.0,uW*uEvo),min(uOct,2))*tu*(0.35+1.3*nB*nB+0.15*r2);
+  float sw=(uSwirl*amp+uSwirlA*ampA)*(0.35+1.1*nB+0.1*r3)/(1.0+0.35*dot(p.xz-uC.xz,p.xz-uC.xz)); p=rotY(p-uC,sw)+uC;
+  p.y+=lf*(0.25+1.2*nA+0.2*r1); p.xz+=(vec2(nB,r3)-0.5)*lf*0.9;
   p=mix(p,uC+(vec3(r2,r3,r4)-0.5)*0.03,uCollapse*(0.82+0.18*r2));
   float mov=length(p-rest);   // how far transitions, flow and bursts have carried it off its place in the image
   bool settled=fl<0.3||distance(qa,qb)<0.05;
@@ -183,8 +213,8 @@ void main(){
     pw=motApply(uT,p);
     if(airspeedAt(tb-L,rest)>grip){ float a=clamp((uT-tb)/uReform,0.0,1.0); alpha*=a*a*(3.0-2.0*a); }   // re-materialise after a flight
   }
-  float glow=uGlow*(0.6+0.8*r4)*loc;
-  alpha*=burstFade*mix(1.0,0.18+2.2*pow(r6,6.0),dustW);
+  float glow=(uGlow*loc+uGlowA)*(0.6+0.8*r4);
+  alpha*=burstFade*mix(1.0,(0.18+2.2*pow(r6,6.0))*uDustK,dustW);   // uDustK: dust brightness (dark opening)
   vec3 lin=pow(max(col,vec3(0.0)),vec3(2.2)); float l=dot(lin,vec3(0.2126,0.7152,0.0722));
   float red=clamp((col.r-max(col.g,col.b))*2.2,0.0,1.0);
   lin=mix(lin,mix(vec3(l),lin,red),uMono)*uTint*mix(uGA,uGB,gsel);
@@ -196,7 +226,8 @@ void main(){
   float crl=clamp(cr*uCrest,0.0,1.5)*(1.0-dustW);
   if(crl>0.001) lin=mix(lin,vec3(1.0,0.97,0.94)*(l*1.3+0.04),clamp(crl*0.6,0.0,0.7));
   lin=mix(lin,mix(vec3(1.0,0.95,0.9)*1.1,uAcc*1.2,step(0.6,r3)),ring);
-  oC=vec4(lin*mix(uBg,1.0,photoW)*vis*uGain*(1.0+1.3*glow*(1.0-0.8*ring))*(1.0+1.8*ig)*(1.0+1.1*crl),
+  float fth=mix(edgeF(A,uEdge.x),edgeF(B,uEdge.y),gsel);
+  oC=vec4(lin*fth*mix(uBg,1.0,photoW)*vis*uGain*(1.0+1.3*glow*(1.0-0.8*ring))*(1.0+1.8*ig)*(1.0+1.1*crl),
           smul*(1.0+0.7*glow*(1.0-ring))*(1.0-0.3*clamp(ig,0.0,1.0))*(1.0+uSizeVar*(2.0*r3-1.0)));
   // depth compositing: resting image particles form the front surface; burst sparks and the shockwave ring always glow
   // hidden-behind test: 1 = subject (tolerance covers its whole volume), 2 = background plate (spread thinner: tighter tolerance)
@@ -253,7 +284,7 @@ void main(){
 }`;
 
 const EMIT = `
-uniform mat4 uVP1,uVP0; uniform vec2 uRes; uniform float uPx,uFocus,uAper,uMaxLen,uFog,uBokeh,uSpark;
+uniform mat4 uVP1,uVP0; uniform vec2 uRes; uniform float uPx,uFocus,uAper,uMaxLen,uFog,uBokeh,uSpark,uSegN;   // uSegN: streak segments per frame (passes x sub)
 out vec2 vL; out float vHL; out float vR; out vec3 vCol; out vec3 vK;   // vK: taper, bokeh, hot head
 out float vD; flat out float vOcc;   // view depth, and how it fades behind the front surface (0 never, 1 subject, 2 plate)
 float gOcc=1.0;   // set before emit()
@@ -268,7 +299,7 @@ void emit(vec3 p1,vec3 p0,float rad,vec3 col,float tk){
   vec2 u=L>0.001?dv/L:vec2(1.0,0.0),n=vec2(-u.y,u.x);
   if(L>uMaxLen){ L=uMaxLen; s0=s1-u*L; }
   float d=c1.w,rb=rad*uPx/d,coc=0.5*uAper*uPx*abs(d-uFocus)/d;
-  float spk=clamp(tk*uSpark,0.0,1.0), thin=spk*smoothstep(1.5,10.0,L/max(rb,0.3));
+  float spk=clamp(tk*uSpark,0.0,1.0), Lf=L*max(uSegN,1.0), thin=spk*smoothstep(1.5,10.0,Lf/max(rb,0.3));   // judged on the whole exposure
   float r=clamp(rb*(1.0-0.55*thin)+coc,0.5,0.094*uRes.y);   // CoC cap scales with the frame: draft and final match
   float energy=rb*rb/(r*r+r*L);
   energy*=1.0-0.45*smoothstep(0.03*uRes.y,0.09*uRes.y,r);   // discs right at the lens stay a veil, not a wall
@@ -277,7 +308,8 @@ void emit(vec3 p1,vec3 p0,float rad,vec3 col,float tk){
   if(dot(vCol,vec3(1.0))<1e-5){ hide(); return; }
   float sx=(gl_VertexID&1)==0?-1.0:1.0,sy=(gl_VertexID&2)==0?-1.0:1.0;
   vec2 loc=vec2(sx*(0.5*L+r),sy*r),sp=0.5*(s0+s1)+u*loc.x+n*loc.y;
-  vK=vec3(spk*L/(L+2.0*r+0.001),uBokeh*smoothstep(2.5,9.0,coc)*clamp(coc/max(rb,0.01)-1.0,0.0,1.0),spk);
+  float tp=spk*Lf/(Lf+2.0*r+0.001);
+  vK=vec3(tp,uBokeh*smoothstep(2.5,9.0,coc)*clamp(coc/max(rb,0.01)-1.0,0.0,1.0),tp);
   vL=loc; vHL=0.5*L; vR=r; gl_Position=vec4(sp/uRes*2.0-1.0,0.0,1.0);
 }`;
 export const VS_DRAW = `#version 300 es
@@ -313,16 +345,17 @@ void main(){
 }`;
 export const FS_STREAK = `#version 300 es
 precision highp float; precision highp sampler2D; in vec2 vL; in float vHL; in float vR; in vec3 vCol; in vec3 vK; in float vD; flat in float vOcc; out vec4 o;
-uniform sampler2D uFront; uniform vec2 uRes; uniform vec4 uOccP; uniform float uOccPlate;   // depth compositing: on, depth range, tolerance (subject), softness; tolerance (plate)
+uniform sampler2D uFront; uniform vec2 uRes; uniform vec4 uOccP; uniform float uOccPlate; uniform float uSegI,uSegN;   // depth compositing: on, depth range, tolerance (subject), softness; tolerance (plate)
 void main(){ float ax=max(abs(vL.x)-vHL,0.0); float d2=(ax*ax+vL.y*vL.y)/(vR*vR); if(d2>1.0) discard;
   float occ=1.0;
   if(uOccP.x>0.5&&vOcc>0.5){   // behind the subject's front surface: fade out
     float zf=texture(uFront,gl_FragCoord.xy/uRes).r*uOccP.y, eps=vOcc>1.5?uOccPlate:uOccP.z;
     occ=exp(-max(vD-zf-eps,0.0)/uOccP.w); if(occ<0.003) discard; }
-  float g=exp(-d2*3.2)*occ;
+  float g=exp(-d2*3.2);
   if(vK.y>0.001){ float rr=sqrt(d2); g=mix(g,0.26*(1.0-smoothstep(0.84,1.0,rr))*(1.0+0.65*smoothstep(0.5,0.93,rr)),vK.y); }   // lens bokeh: flat body, bright rim, same light
+  g*=occ;   // bokeh fades behind the subject too
   vec3 c=vCol*g;
-  if(vK.x>0.001){ float u=clamp((vL.x+vHL+vR)/(2.0*(vHL+vR)),0.0,1.0);   // 0 = tail (where it was), 1 = head (where it is)
+  if(vK.x>0.001){ float sn=max(uSegN,1.0), u=(sn-uSegI-1.0+clamp((vL.x+vHL+vR)/(2.0*(vHL+vR)),0.0,1.0))/sn;   // along the whole exposure: 0 = tail, 1 = head
     c*=mix(1.0,0.3+1.4*u,vK.x);
     c=mix(c,vec3(max(c.r,max(c.g,c.b)))*vec3(1.0,0.96,0.92),vK.z*smoothstep(0.55,1.0,u)*0.7); }
   o=vec4(c,1.0); }`;
@@ -371,15 +404,30 @@ void main(){ vec3 s=vec3(0.0); float ws=0.0;
   o=vec4(s/ws,1.0); }`;
 export const FS_COMP = `#version 300 es
 precision highp float; uniform sampler2D uH,uB,uA; uniform float uBI,uEx,uGrain,uT,uFade,uFlash,uAsp,uCVB,uVib,uHot,uAna,uCA; uniform vec2 uCore; uniform vec3 uAcc,uCV; in vec2 vUv; out vec4 o;
+uniform float uPal,uSplit; uniform vec3 uLook;   // film grade: palette pull, split tone, the clip's look tint (luminance 1)
 const vec3 LW=vec3(0.2126,0.7152,0.0722);
 vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0); }
 float h(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233))+uT)*43758.5453); }
+vec2 hueV(vec3 c){ return vec2(c.r-0.5*(c.g+c.b),0.866*(c.g-c.b)); }   // opponent chroma plane: its angle is the hue
 void main(){ vec2 d=vUv-0.5;
   float ca=uCA*(1.0+1.5*uFlash);   // lateral chromatic aberration: red spreads out, blue in, toward the frame edge
   vec3 c=ca>1e-5?vec3(texture(uH,vUv-d*ca).r,texture(uH,vUv).g,texture(uH,vUv+d*ca).b):texture(uH,vUv).rgb;
   c+=texture(uB,vUv).rgb*uBI+texture(uA,vUv).rgb*uAna*mix(vec3(1.0,0.97,1.0),uAcc,0.3);
   vec2 q=(vUv-uCore)*vec2(uAsp,1.0); float q2=dot(q,q);
   c+=uFlash*(vec3(1.0,0.96,0.92)*(exp(-q2*320.0)*2.6+exp(-q2*22.0)*0.22)+mix(vec3(1.0,0.92,0.88),uAcc,0.4)*exp(-q.y*q.y*90000.0)*exp(-abs(q.x)*1.7)*1.2);
+  /* film grade: every clip into one palette (obsidian / white / accent). Hues close to the accent keep their colour,
+     everything else falls toward luminance (so a purple or teal video no longer breaks the palette); shadows lean
+     cool and deep, highlights warm. The clip's look tint goes back on top, so warm / cool clips stay recognisable. */
+  if(uPal>0.001||uSplit>0.001){
+    float lg=dot(c,LW); vec3 ch=c-vec3(lg);
+    vec2 hp=hueV(c), ha=hueV(uAcc); float cl=length(ch), sat=cl/max(lg+cl,1e-4), cd=dot(hp,ha)/max(length(hp)*length(ha),1e-5);
+    // within ±6° of the accent hue keeps its colour, beyond ±14° goes neutral: crimson and pink stay, red-orange
+    // stage light (~12° off) and skin (~19°) do not
+    float keep=smoothstep(0.9703,0.9945,cd)*smoothstep(0.06,0.3,sat);
+    c=mix(c,vec3(lg)+ch*mix(0.1,1.0,keep),uPal)*mix(vec3(1.0),uLook,uPal);
+    float sh=1.0-smoothstep(0.0,0.3,lg), hi=smoothstep(0.35,1.6,lg);
+    c*=mix(vec3(1.0),vec3(0.84,0.92,1.14),sh*uSplit)*mix(vec3(1.0),vec3(1.05,1.0,0.93),hi*uSplit);
+  }
   float l=dot(c,LW); vec3 tcv=uCV*(l/max(dot(uCV,LW),0.04))*smoothstep(0.002,0.06,l); tcv=mix(tcv,vec3(l),smoothstep(0.7,3.5,l)*uHot); c=mix(c,tcv,uCVB);
   c+=vec3(0.004,0.004,0.0055)*smoothstep(0.9,0.0,length(d*vec2(1.0,0.7)));
   l=dot(c,LW); float mx=max(c.r,max(c.g,c.b)),mn=min(c.r,min(c.g,c.b)),sat=(mx-mn)/max(mx,1e-4);

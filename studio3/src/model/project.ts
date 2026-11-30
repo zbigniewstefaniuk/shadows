@@ -170,6 +170,14 @@ export const CAMP: Record<CameraMove, CameraPreset> = {
     az: 0.07,
     label: 'Fly in',
   },
+  reveal: {
+    // made for openings: a shape framed with room around it (~2/3 of the frame's width), then a slow push through it
+    s: [0.05, 4.3, 0.12, 42, 0],
+    m: [0.03, 3.4, 0.04, 41, 0.01],
+    e: [0.01, 2.2, -0.03, 38, 0],
+    az: 0.025,
+    label: 'Reveal · push through',
+  },
 };
 export const MPH = 20; // 1 scene unit per second = 20 mph (the subject is 2 units tall)
 
@@ -225,6 +233,28 @@ export const SCENE_GROUPS: ParamGroup[] = [
         'Spreads particles through depth so the image has volume.',
       ),
       N('opacity', 'Opacity', 0, 100, 1, '%', 100, true),
+      N(
+        'fill',
+        'Fill the frame',
+        0,
+        100,
+        1,
+        '%',
+        50,
+        false,
+        'How close the camera comes to photos and videos: 100% = the image covers the vertical frame, 0% = the original distances (more dark space around it).',
+      ),
+      N(
+        'feather',
+        'Edge feather',
+        0,
+        0.5,
+        0.01,
+        '',
+        0.24,
+        false,
+        'Photos and videos fade into the dark at their borders instead of ending in a hard edge.',
+      ),
       N(
         'solid',
         'Solid subjects',
@@ -373,6 +403,33 @@ export const LOOK_GROUPS: ParamGroup[] = [
     ],
   ],
   [
+    'Film grade',
+    [
+      N(
+        'palette',
+        'Palette',
+        0,
+        100,
+        1,
+        '%',
+        85,
+        true,
+        'Pulls every clip into one palette: hues near the accent keep their colour, the rest fall toward black and white.',
+      ),
+      N(
+        'split',
+        'Split tone',
+        0,
+        100,
+        1,
+        '%',
+        50,
+        false,
+        'Shadows lean cool and deep (obsidian), highlights warm white.',
+      ),
+    ],
+  ],
+  [
     'Color Vibrance',
     [
       N('vib', 'Vibrance', -100, 100, 1, '', 30),
@@ -407,6 +464,44 @@ export const LOOK_GROUPS: ParamGroup[] = [
   [
     'Easing · state changes',
     [N('ease', 'Change length', 0, 16, 1, 'beats', 4), N('infl', 'Ease influence', 0, 100, 1, '%', 66)],
+  ],
+  [
+    'Music',
+    [
+      N(
+        'pulse',
+        'Beat pulse',
+        0,
+        100,
+        1,
+        '%',
+        35,
+        true,
+        'The air swells into each new section and releases on its downbeat; the drops flash and throw a shockwave.',
+      ),
+      N(
+        'fadeStart',
+        'Song fade-out from bar',
+        1,
+        200,
+        0.25,
+        '',
+        100,
+        false,
+        'The bar number on the ruler where the sound and the picture start fading out.',
+      ),
+      N(
+        'fadeLen',
+        'Song fade-out length',
+        0,
+        32,
+        0.25,
+        'bars',
+        0,
+        false,
+        '0 = no fade. Applies to playback and to renders; after the fade the film is silent and black.',
+      ),
+    ],
   ],
 ];
 export const EMITTER_GROUPS: ParamGroup[] = [

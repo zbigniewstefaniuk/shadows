@@ -3,7 +3,8 @@
    the same. Pure functions of (state, span, time): the compiled project stays seekable and frame-exact.
 
    Shader modes (FS_FORM): 0 = morph (shapes rearrange on arcs), 1 = burn off / condense along a wavefront.
-   Two photos never morph into each other (their particle order is random, so a morph smears one across the other). */
+   Two photos never morph into each other (their particle order is random, so a morph smears one across the other),
+   except in the supernova, whose implosion hides the cross-over. */
 import { BEAT, clamp, smooth, easeIO, easeOut } from './song.ts';
 import type { FrameState, TransitionSpan } from './derive.ts';
 import type { TransKind } from './types.ts';
@@ -106,7 +107,8 @@ function burn(S: FrameState, c: TransitionContext, st: BurnStyle) {
   S.curl = st.curl ?? 1;
   S.fz = st.fz ?? 0;
   // the flow carries the particles; heavy turbulence would only make them hover as haze
-  S.turb = 0.02 + 0.12 * c.bell;
+  // (ambient drift lives in S.aTurb and keeps going for every particle)
+  S.turb = 0.12 * c.bell;
   S.lift *= 0.3;
   S.swirl *= st.swirl ?? 0.3;
   S.glow *= 0.25;
@@ -120,6 +122,11 @@ export function applyTransition(S: FrameState, r: TransitionSpan, c: TransitionC
     photo = !(SHAPES.has(r.a) && SHAPES.has(r.b)) || REFINED.has(r.kind),
     pre = (t - r.t0) / Math.max(0.01, r.tb - r.t0); // anticipation progress, before the cut
   S.seed = v.seed;
+  if (r.intro) {
+    // the opening: a dark void with a few motes, the ignition on the downbeat, the dust brightening as the logo forms
+    S.dustK = t < r.tb ? 0.25 : 0.25 + 0.75 * smooth(s);
+    if (t >= r.tb) S.flash = Math.max(S.flash, 0.75 * Math.exp(-(t - r.tb) * 5));
+  }
   switch (r.kind) {
     case 'none': {
       S.mix = smooth(s);
@@ -155,11 +162,11 @@ export function applyTransition(S: FrameState, r: TransitionSpan, c: TransitionC
     }
     case 'vortex': {
       S.mix = s;
-      S.swirl = 3.2 * bell * m;
+      // the anticipation swirl (0.6) carries on past the cut and fades, so the twist never jumps
+      S.swirl = (t < r.tb ? 0.6 * pre * pre : 3.2 * bell + 0.6 * (1 - smooth(s / 0.2))) * m;
       S.turb += 0.3 * bell;
       S.glow = 0.6 * bell;
       S.shut = 1 + 0.5 * bell;
-      if (t < r.tb) S.swirl = 0.6 * pre * pre * m;
       if (photo)
         burn(S, c, {
           sw: [0, 0, 1, 0.75],
@@ -169,6 +176,8 @@ export function applyTransition(S: FrameState, r: TransitionSpan, c: TransitionC
           ign: 0.7,
           swirl: 1,
         }); // centre first, twisting out (clockwise or not, per cut)
+      // before the cut nothing is in flight yet: the anticipation twist moves the whole image, then hands over
+      if (photo) S.local = t < r.tb ? 0 : smooth(s / 0.15);
       break;
     }
     case 'stream': {
@@ -224,7 +233,7 @@ export function applyTransition(S: FrameState, r: TransitionSpan, c: TransitionC
         crest: 0,
         curl: 0.5,
       });
-      S.turb = 0.02;
+      S.turb = 0;
       S.glow = 0;
       break;
     }
@@ -242,7 +251,7 @@ export function applyTransition(S: FrameState, r: TransitionSpan, c: TransitionC
         wave: 0.06,
         curl: 0.15,
       });
-      S.turb = 0.02;
+      S.turb = 0;
       S.glow = 0;
       break;
     }
@@ -260,7 +269,7 @@ export function applyTransition(S: FrameState, r: TransitionSpan, c: TransitionC
         wave: 0.32,
         curl: 0.2,
       });
-      S.turb = 0.02;
+      S.turb = 0;
       S.glow = 0;
       break;
     }
@@ -278,7 +287,7 @@ export function applyTransition(S: FrameState, r: TransitionSpan, c: TransitionC
         curl: 0.15,
         fz: 1.2,
       });
-      S.turb = 0.02;
+      S.turb = 0;
       S.glow = 0;
       S.shut = 1 + 0.6 * bell;
       break;

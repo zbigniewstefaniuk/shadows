@@ -1,4 +1,5 @@
-import { BEAT, DUR, barT, tBar, clamp, worldTime, SECTIONS } from './song.ts';
+import { BEAT, DUR, barT, tBar, clamp, smooth, easeOut, worldTime, SECTIONS } from './song.ts';
+import { pulseAt } from './pulse.ts';
 import { evalKeys, trackFrom, type Lerpable } from './ease.ts';
 import { CAMP, LOOKS, VARIANTS, MPH, type VariantInfo } from './project.ts';
 import type { Clip, Emitter, Project, TransKind } from './types.ts';
@@ -23,6 +24,8 @@ export interface TransitionSpan {
   clip: string;
   /** per-cut variation (seed, mirror, sweep angle, radial centre) */
   v: Variation;
+  /** the film's opening transition (out of the nebula) */
+  intro: boolean;
 }
 /** what the image is doing at one instant: subjects a → b, the morph between them and the frame's look */
 export interface FrameState {
@@ -68,9 +71,16 @@ export interface FrameState {
   curl: number;
   /** depth parallax of the flow */
   fz: number;
+  /** ambient forces: always on (base drift, gap and build ramps), never gated to particles in flight */
+  aTurb: number;
+  aSwirl: number;
+  aLift: number;
+  aGlow: number;
   /** aperture boost and focus shift (rack-focus transitions) */
   defocus: number;
   fshift: number;
+  /** brightness of dust particles: the opening keeps the void dark until the ignition */
+  dustK: number;
   debris: number;
   /** world time (slow-motion clock) */
   w: number;
@@ -200,8 +210,33 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
     inf,
   );
 
-  /* ---- camera: cubic Hermite through clip poses, never a jump ---- */
-  const pose = (c: CompiledClip) => CAMP[c.camera] || CAMP.float,
+  /* ---- camera: cubic Hermite through clip poses, never a jump ----
+     Photos and videos are 3:4 planes in a 9:16 frame: a camera further than the "cover" distance shows their
+     borders as a floating rectangle. On media clips each move is re-scaled so its widest pose just covers the frame
+     (visible half-height COVER at the subject) and the other poses follow on a gentle curve (^0.6), so a push still
+     pushes and an orbit still orbits. Shapes (logo, titles, combo, nebula) keep their moves: they float by design. */
+  type Preset = (typeof CAMP)[keyof typeof CAMP];
+  const FLOATING = new Set(['nebula', 'title', 'js', 'eo', 'logo', 'combo']),
+    fillK = clamp((sc.fill ?? 50) / 100, 0, 1),
+    COVER = 0.9,
+    framed = new Map<string, Preset>();
+  const cover = (base: Preset): Preset => {
+    const hh = (p: number[]) => p[1] * Math.tan((p[3] * Math.PI) / 360),
+      top = Math.max(hh(base.s), hh(base.m), hh(base.e));
+    if (top <= COVER || fillK <= 0) return base;
+    const fit = (p: number[]) => {
+      const d = (COVER * Math.pow(hh(p) / top, 0.6)) / Math.tan((p[3] * Math.PI) / 360);
+      return [p[0], p[1] + (d - p[1]) * fillK, p[2], p[3], p[4]];
+    };
+    return { ...base, s: fit(base.s), m: fit(base.m), e: fit(base.e) };
+  };
+  const pose = (c: CompiledClip): Preset => {
+      const base = CAMP[c.camera] || CAMP.float;
+      if (FLOATING.has(c.subject)) return base;
+      let p = framed.get(c.camera);
+      if (!p) framed.set(c.camera, (p = cover(base)));
+      return p;
+    },
     cam: number[][] = []; // [t, az, el, dist, ty, roll, fov, turn]
   let az = -0.9,
     tLast = 0;
@@ -257,7 +292,7 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
       from = k === 0 ? 'nebula' : clips[k - 1].subject;
     if (k === 0 && (kind === 'none' || c.subject === 'nebula')) return;
     if (k > 0 && from === c.subject && kind === 'none') return;
-    const tb = k === 0 ? 1.2 : c.t0,
+    const tb = k === 0 ? barT(0) : c.t0, // the opening resolves on the song's first downbeat
       len = Math.max(0.25, c.trans.beats) * BEAT,
       pre = c.trans.lead * BEAT;
     TR.push({
@@ -269,19 +304,45 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
       kind,
       debris: c.trans.debris ?? sc.debris,
       clip: c.id,
+      intro: k === 0,
       v: variationFor(c.id, TR.length),
     });
   });
   for (let i = 0; i < TR.length - 1; i++) TR[i].t1 = Math.max(TR[i].tb + 0.1, Math.min(TR[i].t1, TR[i + 1].t0 - 0.02));
-  const ramp = (c: CompiledClip | null, t: number, f: (p: number) => number) => {
-    if (!c) return 0;
-    if (t < c.t0) return 0;
-    if (t <= c.t1) return f((t - c.t0) / (c.t1 - c.t0));
-    return f(1) * Math.exp(-(t - c.t1) / (1.2 * BEAT));
+  /** f(progress 0..1) across a span, then fading out over ~1 beat */
+  const ramp = (span: { t0: number; t1: number }, t: number, f: (p: number) => number) => {
+    if (t < span.t0) return 0;
+    if (t <= span.t1) return f((t - span.t0) / (span.t1 - span.t0));
+    return f(1) * Math.exp(-(t - span.t1) / (1.2 * BEAT));
   };
   const flowK = (sc.flow ?? 100) / 100;
-  const buildClip = clips.find(c => Math.abs(c.start - 86) < 0.01) || null,
-    gapClip = clips.find(c => Math.abs(c.start - 20) < 0.01) || null;
+  /* the build and the gap follow the song's sections, not the clips: moving a cut never switches them off */
+  const sectionSpan = (label: string) => {
+    const s = SECTIONS.find(x => x[2] === label);
+    return s ? { t0: barT(s[0]), t1: barT(s[1]) } : { t0: Infinity, t1: Infinity };
+  };
+  const buildSpan = sectionSpan('Build'),
+    gapSpan = sectionSpan('Gap');
+
+  /* ---- beat pulse (scene 'pulse', %): the air swells into each section and releases on its downbeat;
+         the two drops also flash and throw a shockwave. Ambient forces only, so it never fights a transition. ---- */
+  const applyPulse = (S: FrameState, t: number) => {
+    const k = clamp(val('pulse', t) / 100, 0, 1) || 0;
+    if (!k) return;
+    const p = pulseAt(t);
+    S.aTurb += k * (0.06 * p.beat + 0.18 * p.swell + 0.25 * p.hit);
+    S.aLift += k * 0.05 * p.swell;
+    S.aGlow += k * (0.05 * p.beat + 0.12 * p.swell + 0.35 * p.hit);
+    const dt = p.sinceDrop;
+    if (dt < 3 * BEAT) {
+      const drop = Math.min(1, 2 * k); // the drops land even at a subtle setting
+      S.flash = Math.max(S.flash, 0.6 * drop * Math.exp(-dt * 5.5));
+      if (S.ring < 0.01) {
+        S.ring = drop * Math.exp(-dt * 1.6) * (1 - smooth(dt / (3 * BEAT)));
+        S.ringR = 0.25 + 4.2 * easeOut(dt / (2 * BEAT));
+      }
+    }
+  };
 
   function stateAt(t: number): FrameState {
     const c = clipAt(t),
@@ -291,7 +352,11 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
         mix: 0,
         stagger: 0.45,
         burst: 0,
-        turb: 0.02,
+        turb: 0,
+        aTurb: 0.02,
+        aSwirl: 0,
+        aLift: 0,
+        aGlow: 0,
         swirl: 0,
         lift: 0,
         collapse: 0,
@@ -318,6 +383,7 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
         fz: 0,
         defocus: 0,
         fshift: 0,
+        dustK: 1,
         debris: sc.debris,
         w: worldTime(t),
         // look: set below
@@ -328,7 +394,10 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
         bg: 0,
       };
     const r = TR.find(x => t >= x.t0 && t < x.t1) || null;
-    if (!r && TR.length && TR[0].a === 'nebula' && clips[0].subject !== 'nebula' && t < TR[0].t0) S.a = S.b = 'nebula';
+    if (!r && TR.length && TR[0].a === 'nebula' && clips[0].subject !== 'nebula' && t < TR[0].t0) {
+      S.a = S.b = 'nebula';
+      if (TR[0].intro) S.dustK = 0.25; // before the ignition only a few motes hang in the dark
+    }
     if (r) {
       S.a = r.a;
       S.b = r.b;
@@ -338,11 +407,12 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
       S.bell = t < r.tb ? 0 : bell;
       applyTransition(S, r, { t, s, bell, flowK }); // choreography per kind: model/transitions.ts
     }
-    S.swirl += ramp(buildClip, t, p => 0.6 * p * p * p);
-    S.turb += ramp(buildClip, t, p => 0.2 * p * p);
-    S.glow += ramp(buildClip, t, p => 0.3 * p * p * p);
-    S.turb += ramp(gapClip, t, g => 0.12 * g * g);
-    S.lift += ramp(gapClip, t, g => 0.06 * g * g);
+    S.aSwirl += ramp(buildSpan, t, p => 0.6 * p * p * p);
+    S.aTurb += ramp(buildSpan, t, p => 0.2 * p * p);
+    S.aGlow += ramp(buildSpan, t, p => 0.3 * p * p * p);
+    S.aTurb += ramp(gapSpan, t, g => 0.12 * g * g);
+    S.aLift += ramp(gapSpan, t, g => 0.06 * g * g);
+    applyPulse(S, t);
     const L = look(t);
     S.mono = L[0];
     S.tint = [L[1], L[2], L[3]];

@@ -1,5 +1,5 @@
 import { NMAX, type Engine, type GpuTarget } from './engine.ts';
-import { DUR, smooth } from '../model/song.ts';
+import { DUR, smooth, fadeOutGain } from '../model/song.ts';
 import type { Compiled, CompiledEmitter, FrameState } from '../model/derive.ts';
 
 type Vec3 = [number, number, number];
@@ -70,6 +70,8 @@ export interface CamMats {
   centre: Vec3;
   drift: Float32Array;
   focus: number;
+  /** focus distance (view depth of the subject); unset = 0.2 in front of the image centre */
+  fd?: number;
 }
 /* world-space camera (stars and the air are the world; the image is moved by its transform M) */
 export function camMats(C: Compiled, t: number, W: number, H: number): CamMats {
@@ -104,6 +106,22 @@ const project = (VP: Mat4, p: number[]) => {
     w = VP[3] * p[0] + VP[7] * p[1] + VP[11] * p[2] + VP[15];
   return w > 0.05 ? [0.5 + (0.5 * x) / w, 0.5 + (0.5 * y) / w] : [0.5, 0.55];
 };
+
+/* Autofocus on the subject: the view depth of the target's focus point after depth relief (scaled ray-correctly, as in
+   the shader's relief()) and the image's motion. With deep relief and spins the subject leaves the old fixed focus plane
+   (0.2 in front of the image centre) and went soft; shapes and videos, which carry no focus point, keep that plane. */
+const DREF = 3.2;
+function focusDist(cm: CamMats, g: GpuTarget | undefined, depth: number): number {
+  const fp = g?.fp;
+  if (!fp) return cm.dist - 0.2;
+  const z1 = fp[2] * depth,
+    s = Math.max(DREF - z1, 0.2) / Math.max(DREF - fp[2], 0.2),
+    q = [fp[0] * s, fp[1] * s, z1],
+    M = cm.M,
+    w = [0, 1, 2].map(i => M[i][0] * q[0] + M[i][1] * q[1] + M[i][2] * q[2] + M[i][3]),
+    VP = cm.VP;
+  return Math.max(0.1, VP[3] * w[0] + VP[7] * w[1] + VP[11] * w[2] + VP[15]); // clip w = view depth
+}
 
 export interface FrameOptions {
   /** motion-blur samples across the shutter */
@@ -153,10 +171,11 @@ export function drawFrame(
     // ±1.25 particle spacings: wide enough to close the holes the hidden background-plate particles leave in a
     // subject (the "sandpaper" grain); narrower jitter barely helped, ±1.5 started to soften detail
     E.setJitter(np > 1 ? 2.5 * Math.sqrt(3 / count) : 0, pass + 1);
-    drawPass(t - pass * sub * pdt, pdt, 1 / np);
+    drawPass(t - pass * sub * pdt, pdt, 1 / np, pass);
   }
   E.setJitter(0, 0);
-  function drawPass(t1: number, sdt: number, pw: number) {
+  E.setSegment(0, 1);
+  function drawPass(t1: number, sdt: number, pw: number, pass: number) {
     let prev: Sample | null = null,
       slot = 0;
     for (let j = 0; j <= sub; j++) {
@@ -167,6 +186,11 @@ export function drawFrame(
         cm = camMats(C, tt, W, H),
         formOK = !!(A && B);
       cm.focus += S.fshift; // rack focus (defocus dissolve)
+      if (A?.fp || B?.fp) {
+        const k = C.val('depth', tt),
+          m = smooth(S.mix);
+        cm.fd = focusDist(cm, A, k) * (1 - m) + focusDist(cm, B, k) * m;
+      }
       if (formOK) E.evalForm(slot, C, S, A, B, count, tt, eyeLocal(cm));
       const emOK = ems.map(e => {
         const src = srcFor(e, S);
@@ -196,9 +220,12 @@ export function drawFrame(
       };
       const me: Sample = { slot, cm, S, formOK, emOK };
       if (sdt <= 0) {
+        E.setSegment(0, 1);
         drawPair(slot, slot, cm, cm, me, me, 0, pw);
         break;
       }
+      // segment index along the whole exposure (0 = newest): sparks taper once per frame, not once per segment
+      E.setSegment(pass * sub + j - 1, np * sub);
       if (prev) drawPair(prev.slot, slot, prev.cm, cm, prev, me, sdt, pw / sub);
       prev = me;
       slot ^= 1;
@@ -208,5 +235,10 @@ export function drawFrame(
     M = c.M,
     core = [0, 0.1, 0.12],
     cw = [0, 1, 2].map(i => M[i][0] * core[0] + M[i][1] * core[1] + M[i][2] * core[2] + M[i][3]);
-  E.finish(C, t, smooth(t / 1.2) * (1 - smooth((t - (DUR - 1.5)) / 1.5)), S0.flash, project(c.VP, cw), S0);
+  // fade in from black at the start, out at the very end, and along the song fade-out if one is set
+  const fade =
+    smooth(t / 0.36) *
+    (1 - smooth((t - (DUR - 1.5)) / 1.5)) *
+    fadeOutGain(C.val('fadeStart', t), C.val('fadeLen', t), t);
+  E.finish(C, t, fade, S0.flash, project(c.VP, cw), S0);
 }

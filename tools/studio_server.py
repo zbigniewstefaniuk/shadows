@@ -2,8 +2,8 @@
   GET    /...                          static files from the film folder (with HTTP Range for seeking)
   PUT    /frames/NNNNN.jpg             store a rendered frame
   POST   /clear                        delete all stored frames
-  POST   /encode  {t0,t1,fps,name}     frames + matching audio -> renders/<name>.mp4
-  POST   /master/start {w,h,fps,t0,t1,name}  starts a ProRes 422 HQ master (renders/<name>.mov, 10-bit, BT.709)
+  POST   /encode  {t0,t1,fps,name,fade?} frames + matching audio -> renders/<name>.mp4 (fade: [start s, length s] song time)
+  POST   /master/start {w,h,fps,t0,t1,name,fade?}  starts a ProRes 422 HQ master (renders/<name>.mov, 10-bit, BT.709)
   PUT    /master/frame                 one raw rgb48le frame (w*h*6 bytes), streamed straight into ffmpeg
   POST   /master/finish {delivery}     closes the master, then makes an H.264 delivery file from it (renders/<name>.mp4)
   POST   /master/abort                 stops a master render
@@ -17,6 +17,7 @@ Usage: python -I studio_server.py <film_dir> <frames_dir> <audio.wav> <port>
 """
 import http.server
 import json
+import math
 import os
 import queue
 import re
@@ -133,6 +134,22 @@ def master_kill(partial=True):
     MASTER.clear()
 
 
+def fade_args(body, t0):
+    """optional song fade-out, "fade": [start s, length s] in song time -> a linear volume ramp on the render's audio.
+    A volume expression rather than afade, so a render that starts inside the fade is still exact."""
+    f = body.get("fade")
+    if not (isinstance(f, (list, tuple)) and len(f) == 2):
+        return []
+    try:
+        start, length = float(f[0]), float(f[1])
+    except (TypeError, ValueError):
+        return []
+    if not (length > 0 and math.isfinite(start) and math.isfinite(length)):
+        return []
+    s = start - t0   # the render's audio starts at song time t0
+    return ["-af", f"volume='if(lt(t,{s:.4f}),1,max(0,1-(t-{s:.4f})/{length:.4f}))':eval=frame"]
+
+
 def master_start(body):
     w, h, fps = int(body["w"]), int(body["h"]), int(body["fps"])
     t0, t1 = float(body["t0"]), float(body["t1"])
@@ -150,7 +167,7 @@ def master_start(body):
            "-ss", f"{t0:.3f}", "-t", f"{t1 - t0:.3f}", "-i", audio, "-map", "0:v", "-map", "1:a",
            "-vf", TO709,
            "-c:v", "prores_ks", "-profile:v", "3", "-pix_fmt", "yuv422p10le", "-vendor", "apl0",
-           "-c:a", "pcm_s16le", "-shortest", out]
+           *fade_args(body, t0), "-c:a", "pcm_s16le", "-shortest", out]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=log)
     MASTER.update(proc=proc, w=w, h=h, frames=0, total=frames_n, out=out, name=name, log=log)
     return {"ok": True, "out": out, "frames": frames_n, "estimate_gb": round(need / 1e9, 1)}
@@ -434,7 +451,8 @@ class H(http.server.SimpleHTTPRequestHandler):
             cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-framerate", str(fps), "-i", os.path.join(frames, "%05d.jpg"),
                    "-ss", f"{t0:.3f}", "-t", f"{t1 - t0:.3f}", "-i", audio, "-map", "0:v", "-map", "1:a",
                    "-vf", TO709,
-                   "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "256k",
+                   "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-pix_fmt", "yuv420p",
+                   *fade_args(body, t0), "-c:a", "aac", "-b:a", "256k",
                    "-shortest", "-movflags", "+faststart", out]
             r = subprocess.run(cmd, capture_output=True, text=True)
             if r.returncode != 0:

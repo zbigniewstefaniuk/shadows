@@ -4,13 +4,15 @@ import type { SnapMode } from './types.ts';
 export const BPM = 133.92,
   BEAT = 60 / BPM,
   BAR = 4 * BEAT,
-  T0 = 0.36,
-  DUR = 178.4;
+  T0 = 0.36;
 /** bars → seconds */
 export const barT = (b: number) => T0 + b * BAR;
 /** seconds → bars */
 export const tBar = (t: number) => (t - T0) / BAR;
-export const BAR_START = tBar(0),
+export const BAR_START = tBar(0);
+/** the song's length (s) and its last bar. Live bindings: the boot sets them from the song file (tools/song_edit.py
+    can make the song longer) before the editor first renders, and they don't change after that. */
+export let DUR = 178.4,
   BAR_END = tBar(DUR);
 export const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -55,6 +57,24 @@ export const SECTIONS: Section[] = [
   [86, 94, 'Build'],
   [94, BAR_END, 'Drop 2'],
 ];
+/** the song fade-out (scene fadeStart = bar number as the ruler shows it, 1-based; fadeLen in bars):
+    [start, length] in song seconds, or null when there is none */
+export function fadeOutSpan(rulerBar: number, lenBars: number): [number, number] | null {
+  return lenBars > 0 && Number.isFinite(rulerBar) ? [barT(rulerBar - 1), lenBars * BAR] : null;
+}
+/** the fade-out's gain at time t: 1 before it, 0 after it. A straight ramp, the same as the studio server's render
+    filter (volume='1-(t-S)/L'), so the preview, the picture and the rendered audio fade alike. */
+export function fadeOutGain(rulerBar: number, lenBars: number, t: number): number {
+  const span = fadeOutSpan(rulerBar, lenBars);
+  return span ? 1 - clamp((t - span[0]) / span[1], 0, 1) : 1;
+}
+/** sets the song's length (s) from the song file; the last section runs to the new end */
+export function setSongLength(seconds: number) {
+  if (!(seconds > 1)) return;
+  DUR = seconds;
+  BAR_END = tBar(DUR);
+  SECTIONS[SECTIONS.length - 1][1] = BAR_END;
+}
 export const sectionAt = (bar: number): Section => SECTIONS.find(s => bar < s[1]) || SECTIONS[SECTIONS.length - 1];
 /** the slowed-down world clock: 8% in the gap, ramping down through the build */
 export function worldTime(t: number) {

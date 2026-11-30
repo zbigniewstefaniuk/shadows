@@ -62,6 +62,8 @@ export interface TargetData {
   maskW?: number;
   maskH?: number;
   zs?: number[];
+  /** focus point: the subject's median position (photos with a cut-out subject), in target space at depth relief 1 */
+  fp?: number[];
 }
 /** a target uploaded to the GPU */
 export interface GpuTarget {
@@ -71,6 +73,7 @@ export interface GpuTarget {
   c: WebGLTexture;
   mask: WebGLTexture;
   zs: number[];
+  fp: number[] | null;
 }
 interface Program {
   p: WebGLProgram;
@@ -154,6 +157,8 @@ export interface Engine {
   sync(): void;
   /** supersampling jitter for the next evalForm calls: amount = particle spacing at size byte 64 (0 = off), seed = pass */
   setJitter(amount: number, seed: number): void;
+  /** which streak segment of the frame's exposure the next draws are (0 = newest), of n in total */
+  setSegment(index: number, n: number): void;
   /** when on, finish() also renders the final image into a 16-bit float target (for readFrame16) */
   setOutput16(on: boolean): void;
   /** the last finished frame as 16-bit RGB: W·H·3 values 0..65535, rows top-down, gamma-encoded like the canvas.
@@ -276,7 +281,8 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
   const zeroMask = mkTex(1, 1, gl.R8, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array([0]), gl.LINEAR);
   const zeroF = mkTex(1, 1, gl.RGBA32F, gl.RGBA, gl.FLOAT, new Float32Array(4), gl.NEAREST);
   /* supersampling jitter, and the optional 16-bit copy of the final image (master renders) */
-  const jit = [0, 0];
+  const jit = [0, 0],
+    seg = [0, 1];
   let out16On = false,
     out16: RenderTarget | null = null,
     read32 = new Float32Array(0),
@@ -383,6 +389,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
             ? mkTex(T.maskW, T.maskH, gl.R8, gl.RED, gl.UNSIGNED_BYTE, T.mask, gl.LINEAR)
             : zeroMask,
         zs: T.zs || [0, 0],
+        fp: T.fp || null,
       };
       if (g.video && !g.video.tex)
         g.video.tex = mkTex(1, 1, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]), gl.LINEAR);
@@ -493,6 +500,8 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         zb = B.zs || [0, 0];
       gl.uniform2f(pr.u('uZsA'), za[0], za[1]);
       gl.uniform2f(pr.u('uZsB'), zb[0], zb[1]);
+      // volume thickness tapers to the subject's outline only where a real mask exists (zeroMask = none)
+      gl.uniform2f(pr.u('uHasMask'), A.mask && A.mask !== zeroMask ? 1 : 0, B.mask && B.mask !== zeroMask ? 1 : 0);
       gl.uniform3f(pr.u('uEye'), eyeLocal[0], eyeLocal[1], eyeLocal[2]);
       gl.uniform3f(pr.u('uC'), 0, 0.1, 0.12);
       const sw = S.sw || Z4,
@@ -513,6 +522,17 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       const swc = S.swc || Z4;
       gl.uniform2f(pr.u('uSwC'), swc[0], swc[1]);
       gl.uniform2f(pr.u('uJit'), jit[0], jit[1]);
+      // ambient forces (always on) and the photo / video edge feather
+      const edge = (g: GpuTarget) => (g.video ? 2 : g.mask !== zeroMask ? 1 : 0);
+      f1(pr, [
+        ['uTurbA', S.aTurb * val('turb')],
+        ['uSwirlA', S.aSwirl],
+        ['uLiftA', S.aLift],
+        ['uGlowA', S.aGlow],
+        ['uDustK', S.dustK],
+        ['uFeather', sc.feather ?? 0.24],
+      ]);
+      gl.uniform2f(pr.u('uEdge'), edge(A), edge(B));
       gl.uniform4f(pr.u('uSw'), sw[0], sw[1], sw[2], sw[3]);
       gl.uniform4f(pr.u('uFl'), fl[0], fl[1], fl[2], fl[3]);
       gl.uniform3f(pr.u('uTint'), S.tint[0], S.tint[1], S.tint[2]);
@@ -618,12 +638,14 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       gl.uniform2f(pr.u('uRes'), W, H);
       f1(pr, [
         ['uPx', c1.pxs],
-        ['uFocus', c1.dist - 0.2 + c1.focus],
+        ['uFocus', (c1.fd ?? c1.dist - 0.2) + c1.focus],
         ['uMaxLen', 0.3 * H],
         ['uFog', sc.fog],
         ['uAper', aper],
         ['uBokeh', sc.bokeh ?? 0.7],
         ['uSpark', (sc.spark ?? 70) / 100],
+        ['uSegI', seg[0]],
+        ['uSegN', seg[1]],
       ]);
       bindT(pr, 'uFront', targets().z.t, 3);
       gl.uniform4f(pr.u('uOccP'), occ[0], occ[1], occ[2], occ[3]);
@@ -746,10 +768,15 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         ['uCVB', blend],
         ['uVib', sc.vib / 100],
         ['uHot', sc.hot],
+        ['uPal', clamp((C.val('palette', t) ?? 85) / 100, 0, 1)],
+        ['uSplit', (sc.split ?? 50) / 100],
       ]);
       gl.uniform2f(pr.u('uCore'), core[0], core[1]);
       gl.uniform3f(pr.u('uAcc'), ...C.variant.accent);
       gl.uniform3f(pr.u('uCV'), cv[0], cv[1], cv[2]);
+      const lk = S.tint,
+        ll = Math.max(0.05, 0.2126 * lk[0] + 0.7152 * lk[1] + 0.0722 * lk[2]);
+      gl.uniform3f(pr.u('uLook'), lk[0] / ll, lk[1] / ll, lk[2] / ll);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       if (out16On) {
         // the same composite once more, into a float target: a 16-bit master frame with no 8-bit rounding
@@ -757,6 +784,10 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       }
+    },
+    setSegment(index, n) {
+      seg[0] = index;
+      seg[1] = Math.max(1, n);
     },
     setJitter(amount, seed) {
       jit[0] = amount;

@@ -13,7 +13,7 @@ import {
   type Targets,
 } from './engine/bridge.ts';
 import { useStudio, usePlay, type PlayState, type Quality } from './store.ts';
-import { DUR, clamp } from './model/song.ts';
+import { DUR, clamp, fadeOutGain, fadeOutSpan } from './model/song.ts';
 import type { Project, Variant } from './model/types.ts';
 import { errMsg } from './util.ts';
 
@@ -221,10 +221,12 @@ function loop() {
   if (play.playing || RT.needDraw) drawPreview(interacting);
   requestAnimationFrame(loop);
 }
-/** while playing, the audio clock drives the playhead; stop at the end of the song */
+/** while playing, the audio clock drives the playhead (and the song fade-out the volume); stop at the end of the song */
 function followAudio(play: PlayState, audio: HTMLAudioElement) {
-  const t = audio.currentTime;
+  const t = audio.currentTime,
+    scene = useStudio.getState().project?.scene;
   play.setT(t);
+  audio.volume = scene ? fadeOutGain(scene.fadeStart, scene.fadeLen, t) : 1;
   if (audio.ended || t >= DUR - 0.02) setPlaying(false);
 }
 function drawPreview(interacting: boolean) {
@@ -458,11 +460,13 @@ export async function renderRange(
   const giveBack = borrowEngine(E, w, h);
   if (master) E.setOutput16(true);
   let streaming = false;
+  // the song fade-out, [start, length] in song seconds: the server ramps the render's audio down the same way
+  const fade = fadeOutSpan(C0.P.scene.fadeStart, C0.P.scene.fadeLen) ?? undefined;
   try {
     await T.ensureAll([...new Set(clipSubjects(C0.P))]);
     if (master) {
       await serverJson(
-        await fetch('/master/start', { method: 'POST', body: JSON.stringify({ w, h, fps, t0, t1, name }) }),
+        await fetch('/master/start', { method: 'POST', body: JSON.stringify({ w, h, fps, t0, t1, name, fade }) }),
       );
       streaming = true;
     } else await serverJson(await fetch('/clear', { method: 'POST' }));
@@ -491,7 +495,7 @@ export async function renderRange(
       if (r.delivery_error) throw new Error('the master is done, but the MP4 copy failed: ' + r.delivery_error);
     } else {
       const r = await serverJson<{ path?: string }>(
-        await fetch('/encode', { method: 'POST', body: JSON.stringify({ t0, t1, fps, name }) }),
+        await fetch('/encode', { method: 'POST', body: JSON.stringify({ t0, t1, fps, name, fade }) }),
       );
       render.file = r.path;
     }

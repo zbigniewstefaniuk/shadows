@@ -26,7 +26,8 @@ export type CameraMove =
   | 'swing-out'
   | 'pull-out'
   | 'float'
-  | 'fly-in';
+  | 'fly-in'
+  | 'reveal';
 export type LookKind = 'mono' | 'colour' | 'warm' | 'cool' | 'vibrance';
 /** any parameter value: numbers, select options and colours (strings), toggles */
 export type ParamValue = number | string | boolean;
@@ -113,6 +114,11 @@ export interface Scene {
   spdhi: number;
   ease: number;
   infl: number;
+  /** beat pulse, %: swell into each section, release on its downbeat, flash on the drops (model/pulse.ts) */
+  pulse: number;
+  /** song fade-out: from this bar number (as the ruler shows it, 1-based), over fadeLen bars (0 = none) */
+  fadeStart: number;
+  fadeLen: number;
   /** transition flow, % */
   flow: number;
   spark: number;
@@ -122,6 +128,13 @@ export interface Scene {
   /** chromatic aberration */
   ca: number;
   bokeh: number;
+  /** soft border of photos and videos, scene units */
+  feather: number;
+  /** camera moves on media clips scaled to cover the frame, % */
+  fill: number;
+  /** film grade: palette pull and split tone, % */
+  palette: number;
+  split: number;
 }
 
 export type EmitterType = 'point' | 'box' | 'sphere' | 'disc' | 'layer' | 'logo';
