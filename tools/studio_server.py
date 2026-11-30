@@ -145,7 +145,7 @@ def flat_depth_png(path: str, v: int = 128) -> None:
 
 # the media file and everything made from it: depth maps, RGB-D clips (+ motion push), baked photo layers
 MADE_FROM = (
-    r"(_depth\.png|_depthL\.png|_rgbd\.mp4|_rgbd\.json|_rgbdp\.mp4|_rgbdp\.json"
+    r"(_depth\.png|_depthL\.png|_geo\.json|_rgbd\.mp4|_rgbd\.json|_rgbdp\.mp4|_rgbdp\.json"
     r"|_fgL\.png|_bgL\.png|_fg\.jpg|_plate\.jpg|\.[A-Za-z0-9]+)$"
 )
 
@@ -179,13 +179,13 @@ def probe_duration(path: str) -> float:
 
 
 def depth_job(mid: str, src: str, out_dir: str, pid: str, video: bool, timeout: float) -> None:
-    """Photos: <id>_depth.png (+ _depthL.png). Videos: <id>_rgbd.mp4 (colour on top, AI depth below) + <id>_rgbd.json,
+    """Photos: <id>_depth.png + _depthL.png + _geo.json (real scale). Videos: <id>_rgbd.mp4 (colour on top, AI depth below) + <id>_rgbd.json,
     which js/targets.js prefers over the plain clip. The .json is written last, so a half-made clip is never used."""
     JOBS[mid] = "running"
     try:
         if not (os.path.isfile(DEPTH_PY) and os.path.isfile(DEPTH_TOOL)):
             raise RuntimeError("depth tool not installed")
-        args = ["--video", src, out_dir, pid] if video else [src, out_dir, pid]
+        args = ["--video", src, out_dir, pid] if video else [src, out_dir, pid, "--geo"]  # photos: + Large map + real scale
         r = subprocess.run(
             [DEPTH_PY, "-I", DEPTH_TOOL, *args],
             cwd=ROOT,

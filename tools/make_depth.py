@@ -276,12 +276,14 @@ def main(argv):
             info = bl.bake(img, d, net, media, pid, layers, _check_dir(media)) if layers else {}
             print(pid, "%dx%d" % img.size, "hi=%s" % net.hi_used, info, "%.1fs" % (time.time() - t), flush=True)
         return 0
-    # single photo: the Small model's <id>_depth.png (what the studio uses). --large also writes the Large model's 16-bit
-    # <id>_depthL.png (kept for experiments), --layers additionally runs the two-layer bake (needs --large; its studio path is off).
-    want_large, want_layers = "--large" in argv, "--layers" in argv
-    argv = [a for a in argv if a not in ("--large", "--layers")]
+    # single photo: the Small model's <id>_depth.png (the old relief path). --large also writes the Large model's 16-bit
+    # <id>_depthL.png, --geo (implies --large) then its real scale <id>_geo.json (tools/make_geo.py, Depth Pro) - what the
+    # studio's real-scale geometry reads; --layers additionally runs the two-layer bake (needs --large; its studio path is off).
+    want_geo = "--geo" in argv
+    want_large, want_layers = "--large" in argv or want_geo, "--layers" in argv
+    argv = [a for a in argv if a not in ("--large", "--layers", "--geo")]
     if len(argv) != 3:
-        print(json.dumps({"ok": False, "error": "usage: make_depth.py <in.jpg> <out_dir> <id> [--large] [--layers]"}))
+        print(json.dumps({"ok": False, "error": "usage: make_depth.py <in.jpg> <out_dir> <id> [--large] [--geo] [--layers]"}))
         return 1
     src, out_dir, pid = argv
     try:
@@ -298,8 +300,18 @@ def main(argv):
             hi = getattr(_net, "hi_used", None)
             bl, layers = _layers() if want_layers else (None, None)
             info = bl.bake(img, d, _net, out_dir, pid, layers, _check_dir(out_dir)) if layers else None
+        geo = None
+        if want_geo:   # optional: without it the studio uses typical lens / distance values for this photo
+            try:
+                del _net
+                torch.cuda.empty_cache()
+                sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+                import make_geo
+                geo = make_geo.bake(img, d, make_geo.Metric(), out_dir, pid)
+            except Exception as e:  # noqa: BLE001
+                geo = {"ok": False, "why": "%s: %s" % (type(e).__name__, e)}
         print(json.dumps({"ok": True, "depth": p8, "depthL": pL, "model": "small" + ("+large" if want_large else ""), "w": img.size[0], "h": img.size[1],
-                          "hi": hi, "layers": info, "seconds": round(time.time() - t0, 1)}))
+                          "hi": hi, "layers": info, "geo": geo, "seconds": round(time.time() - t0, 1)}))
         return 0
     except Exception as e:  # noqa: BLE001 - report any failure to the server as JSON
         print(json.dumps({"ok": False, "error": "%s: %s" % (type(e).__name__, e)}))

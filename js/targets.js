@@ -11,7 +11,26 @@ function coverData(img, W, H, fx = .5, fy = .5) {
   const s = Math.max(W / img.width, H / img.height), w = img.width * s, h = img.height * s;
   x.drawImage(img, clamp(W / 2 - fx * w, W - w, 0), clamp(H / 2 - fy * h, H - h, 0), w, h); return x.getImageData(0, 0, W, H).data;
 }
-async function loadDepth(m) {   // the Small model's <id>_depth.png first (the user preferred it: its softer depth bends where the Large
+/* Real-scale geometry (2026-11-30): the Large model's 16-bit map + <id>_geo.json from tools/make_geo.py (Apple Depth Pro's metric
+   scale: 1/Z = a*d + b, and the focal length). Photos whose metric fit failed use GEO_PRIOR, the median shift b/a and lens of the
+   photos that passed, so every photo goes through the same real-perspective path. GEO = false: the old normalised relief. */
+const GEO = true, GEO_PRIOR = { c: .5, fov: 18 };
+async function loadDepth(m, legacy = false) {   // legacy: the old maps (the combo shape keeps its tuned relief)
+  if (GEO && !legacy) {
+    const base = m.depth.replace(/_depth\.png$/, '');
+    try {
+      const r = await fetch(base + '_depthL.png');
+      if (r.ok) {
+        const bmp = await createImageBitmap(await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+        let g = null;
+        try { const q = await fetch(base + '_geo.json'); if (q.ok) g = await q.json(); } catch (e) { /* no geo: the prior */ }
+        const geo = g && g.a > 0 && g.fpx > 0 ? { c: g.b / g.a, fpx: g.fpx, zm: 1 / g.a, measured: true }
+          : { c: GEO_PRIOR.c, fpx: .5 * bmp.width / Math.tan(GEO_PRIOR.fov * Math.PI / 360), zm: 0, measured: false };
+        return { bmp, packed: true, geo };
+      }
+    } catch (e) { /* fall back to the old maps */ }
+  }
+  // the Small model's <id>_depth.png first (the user preferred it for the old relief: its softer depth bends where the Large
   // model's sharper <id>_depthL.png opened gaps on orbits); the 16-bit Large map only if a photo has no _depth.png
   for (const [src, packed] of [[m.depth, false], [m.depth.replace(/_depth\.png$/, '_depthL.png'), true]]) {
     try { const r = await fetch(src); if (!r.ok) continue; return { bmp: await createImageBitmap(await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }), packed }; }
@@ -131,7 +150,29 @@ function splitDepth(d) {   // 3-class Otsu (far / mid / near); the lower cut sep
   return clamp(t1 / 255, .08, .72);
 }
 const pctl = (h, p) => { let tot = 0; for (let i = 0; i < 256; i++) tot += h[i]; let acc = 0; for (let i = 0; i < 256; i++) { acc += h[i]; if (tot && acc >= p * tot) return i / 255; } return .5; };
-function depthLayers(px, depth, W, H) {   // px: RGBA bytes, depth: Float32 0..1 (near = 1), both W x H
+/* Step 4 with real scale (geo = {c, tr, zm}: 1/Z ~ d + c, tr = tan of the frame's half height through the real lens, zm = metres per
+   unit of 1/(d + c), 0 if unmeasured). Depth is taken relative to the subject's median distance Zs and scaled so the subject keeps its
+   real proportions: one metre of depth at the subject is as long as one metre across it (the reference camera at DREF sees the frame
+   with tan = 1/DREF, the real lens with tr). Telephoto close-ups would come out several frame-heights deep, so the subject's own
+   scale is capped at GEO_GMAX; the background still sits at its full real distance behind the subject's far side (the split th), and
+   then far things are eased into GEO_FAR units behind the subject, near things (props, floors in front) into GEO_NEAR in front.
+   (A cap on the subject class's whole span was tried first: that class holds floors and props too, so it flattened p11/p12 5x.
+   A/B 2026-11-30: GMAX 3.5 / NEAR 1.1 shredded turned views - decks and stage edges swept across the figure - so the subject keeps
+   about 1.6 and near things at most ~0.45; the background distance is the safe parallax.) */
+const GEO_ZS = .15, GEO_FAR = 2.2, GEO_NEAR = .45, GEO_GMAX = 1.6;
+function geoZ(d2, fgw, n, geo, th) {
+  const c = geo.c, qs0 = []; for (let k = 0; k < n; k += 3) if (fgw[k] > .5) qs0.push(d2[k] + c);
+  qs0.sort((a, b) => a - b); const qs = qs0.length ? qs0[qs0.length >> 1] : .8 + c, qmin = Math.max(.004, qs / 25);
+  const gain0 = (DREF - GEO_ZS) / (DREF * geo.tr), gS = Math.min(gain0, GEO_GMAX), gB = gain0 - gS;   // engine units per unit of Z/Zs
+  const zr = d => qs / Math.max(d + c, qmin), zth = zr(th);   // Z / Zs; zth: at the subject / background split
+  const z = new Float32Array(n);
+  for (let k = 0; k < n; k++) { const r = zr(d2[k]), o = gS * (r - 1) + gB * Math.max(0, r - zth);
+    z[k] = GEO_ZS - (o > 0 ? GEO_FAR * Math.tanh(o / GEO_FAR) : -GEO_NEAR * Math.tanh(-o / GEO_NEAR)); }
+  // a body is ~0.25 m deep: in engine units at the subject (metres known) or a fixed share (prior)
+  const zsM = geo.zm ? geo.zm / qs : 0, body = clamp(zsM ? gS * .25 / zsM : .1, .04, .2);
+  return { z, gain: gS, gain0, body, zsM };
+}
+function depthLayers(px, depth, W, H, geo = null) {   // px: RGBA bytes, depth: Float32 0..1 (near = 1), both W x H
   const n = W * H, col = new Float32Array(n * 3), d0 = new Float32Array(n);
   for (let k = 0; k < n; k++) { d0[k] = depth[k]; col[3 * k] = px[4 * k]; col[3 * k + 1] = px[4 * k + 1]; col[3 * k + 2] = px[4 * k + 2]; }
   // 1 - edge snap: a pixel on a depth step joins the side whose colour it matches (depth breaks ties) -> no flying pixels, no halo
@@ -166,7 +207,7 @@ function depthLayers(px, depth, W, H) {   // px: RGBA bytes, depth: Float32 0..1
   // 4 - depth -> z: the AI relief, normalised per photo so faces never balloon, plus a POP step that sets the subject off its background
   const capF = Math.max(.02, pctl(hF, .985) - th), capB = Math.max(.02, th - pctl(hB, .015)), kF = clamp(.3 / Math.max(.06, capF), .25, .85), kB = clamp(.5 / Math.max(.06, capB), .3, 1.1), POP = .3;
   const zOf = (d, f) => { const e = d - th; return (e >= 0 ? kF * Math.min(e, 1.1 * capF) : kB * Math.max(e, -1.1 * capB)) - POP * (1 - f); };
-  const z = new Float32Array(n); for (let k = 0; k < n; k++) z[k] = zOf(d2[k], fgw[k]);
+  const G = geo ? geoZ(d2, fgw, n, geo, th) : null, z = G ? G.z : new Float32Array(n); if (!G) for (let k = 0; k < n; k++) z[k] = zOf(d2[k], fgw[k]);
   // 4b - cap local protrusions. A thin, very near object standing in front of a near surface of the SAME layer (p14's railing in front of
   //      the pavement: z 0.33 vs 0.06) uncovers that surface on orbits, and there is no particle layer behind it there (the clean plate sits
   //      at the far background). Pull anything more than ~CAP in front of the smooth local surface of its own layer back with a soft tanh
@@ -174,12 +215,29 @@ function depthLayers(px, depth, W, H) {   // px: RGBA bytes, depth: Float32 0..1
   //      is untouched because each layer is capped against itself.
   //      Only THIN protrusions count: lower surface on both sides (left+right or above+below) within RB px. The rim of a large near surface
   //      (p3's wall next to his face) has itself on one side, so it is left alone - bending such rims smeared the wall across the face.
-  const nCapped = capThin(z, k => fgm[k] === 1, W, H);   // each layer is capped against itself (the count is for the subject)
-  capThin(z, k => fgm[k] === 0, W, H);
+  // real-scale geometry keeps much more of its steps (the volume fill below closes what orbits open); the old relief caps hard
+  const CT = G ? [.1, .15] : [.03, .03], CS = G ? [.2, .35] : [.04, .04];
+  const nCapped = capThin(z, k => fgm[k] === 1, W, H, 16, CT[0]);   // each layer is capped against itself (the count is for the subject)
+  capThin(z, k => fgm[k] === 0, W, H, 16, CT[1]);
   // 4c - soften steps inside each layer (the user's "close the arm/hand tears"): an arm or hand in front of the body is too wide for the
   //      thin cap, so on orbits its outline tore open. Depth deviations from a smooth local surface of the same layer are compressed with
   //      a soft curve - an arm 0.1 in front of the chest comes back to ~0.05 - while face relief (a few hundredths) passes nearly unchanged.
-  softenSteps(z, k => fgm[k] === 1, W, H); softenSteps(z, k => fgm[k] === 0, W, H);
+  softenSteps(z, k => fgm[k] === 1, W, H, 14, CS[0]); softenSteps(z, k => fgm[k] === 0, W, H, 14, CS[1]);
+  // 4d - volume (real-scale geometry only): how deep the subject's body runs behind each front pixel. Behind a protrusion (an arm in
+  //      front of the chest) down to the subject's lower envelope (the farthest subject surface within ~25 px, smoothed), and near the
+  //      outline at least the body depth, tapering inwards - so orbits show a solid figure and the sides of arms, not a cut-out card.
+  let vol = null;
+  if (G) {
+    const zs = new Float32Array(n); for (let k = 0; k < n; k++) zs[k] = fgm[k] ? z[k] : 5;
+    const env = rangeFilter(zs, W, H, 25)[0], ew = new Float32Array(n), ev = new Float32Array(n), fm = new Float32Array(n);
+    for (let k = 0; k < n; k++) { const ok = fgm[k] && env[k] < 1.9; ew[k] = ok ? 1 : 0; ev[k] = ok ? env[k] : 0; fm[k] = fgm[k]; }
+    let a = ev, w = ew, m = fm; for (let p = 0; p < 2; p++) { a = boxBlur(a, W, H, 12); w = boxBlur(w, W, H, 12); }
+    for (let p = 0; p < 3; p++) m = boxBlur(m, W, H, 8);   // ~1 inside the subject, falling to ~0.5 on its outline
+    vol = new Float32Array(n);
+    for (let k = 0; k < n; k++) { if (!fgm[k]) continue;
+      const under = w[k] > .05 ? a[k] / w[k] : z[k], edge = 1 - smooth((m[k] - .5) / .45);
+      vol[k] = Math.max(0, Math.min(z[k] - under, .35), G.body * edge); }
+  }
   // 5 - clean plate: background colour + depth painted in behind the subject and over a 2-px fringe ring around it
   const dil = rangeFilter(fgm, W, H, 2)[1], ring = new Uint8Array(n), wt = new Float32Array(n), pv = new Float32Array(n * 4);
   for (let k = 0; k < n; k++) { ring[k] = dil[k] > 0 && !fgm[k] ? 1 : 0; wt[k] = dil[k] > 0 ? 0 : 1; pv[4 * k] = col[3 * k]; pv[4 * k + 1] = col[3 * k + 1]; pv[4 * k + 2] = col[3 * k + 2]; pv[4 * k + 3] = z[k]; }
@@ -192,22 +250,31 @@ function depthLayers(px, depth, W, H) {   // px: RGBA bytes, depth: Float32 0..1
   // whole-subject percentiles sat in front of the outline (near floors / hands), so the projected shadow missed the body and hid a strip of background beside it
   const zc = []; for (let y = 3; y < H - 3; y += 2) for (let x = 3; x < W - 3; x += 2) { const k = y * W + x; if (fgm[k] && (!fgm[k - 3] || !fgm[k + 3] || !fgm[k - 3 * W] || !fgm[k + 3 * W])) zc.push(z[k]); }
   zc.sort((a, b) => a - b); const zq = p => zc.length ? zc[Math.floor(p * (zc.length - 1))] : 0, zs = [zq(.35), zq(.65)];
-  return { th, fgw, z, ring, plate, col: blur121(col, W, H, 3), mask, MW, MH, zs, capped: nCapped / Math.max(1, fgm.reduce((s, v) => s + v, 0)) };
+  return { th, fgw, z, ring, plate, col: blur121(col, W, H, 3), mask, MW, MH, zs, capped: nCapped / Math.max(1, fgm.reduce((s, v) => s + v, 0)),
+    vol, geo: G && { gain: G.gain, body: G.body, zsM: G.zsM } };
 }
 function portrait(img, D, fx, fy) {
-  const W = 900, H = 1200, n = W * H, L = depthLayers(coverData(img, W, H, fx, fy), coverDepth(D, W, H, fx, fy), W, H), T = newT();
+  // real-scale geometry: tr = tan of the frame's half height through the photo's own lens (the frame is a cover crop of the photo)
+  const W = 900, H = 1200, n = W * H, geo = D.geo ? { ...D.geo, tr: H / 2 / Math.max(W / D.bmp.width, H / D.bmp.height) / D.geo.fpx } : null;
+  const L = depthLayers(coverData(img, W, H, fx, fy), coverDepth(D, W, H, fx, fy), W, H, geo), T = newT();
   // Importance sampling. The dim, defocused background layer (the clean plate under the subject included) gets density BGD; the subject layer
   // gets density 1 on top. So faces get ~1.5-2x the particles of uniform sampling and the background ~3-4x fewer, larger ones. Size compensates
   // density (light per area ~ density x size^2), so every layer keeps exactly the brightness it had with uniform sampling.
   // Overscan (the user's "no black edge wedges"): the background continues MX/MY px past every photo edge - the clean plate (artist
   // removed) mirrored at the edge, fading out towards the outer border - so strong orbits reveal a soft fade, not a black wedge.
-  const BGD = .25, MB = .6 * BGD, MX = Math.round(.08 * W), MY = Math.round(.08 * H), We = W + 2 * MX, He = H + 2 * MY;
+  // Volume (real-scale geometry): where the body runs deep behind its front pixel (L.vol), up to VOLD more particles fill that depth,
+  // hidden from the front by occlusion; on orbits they are the sides of arms and the figure's edge.
+  const BGD = .25, MB = .6 * BGD, VOLD = .3, MX = Math.round(.08 * W), MY = Math.round(.08 * H), We = W + 2 * MX, He = H + 2 * MY;
+  const volK = k => L.vol && L.vol[k] > 0 ? VOLD * smooth(L.vol[k] / .12) : 0;
   const dens = new Float32Array(We * He), rowC = new Float64Array(He + 1), colC = new Float32Array(We * He); let tot = 0;
   const mir = (q, N) => { q = ((q % (2 * N)) + 2 * N) % (2 * N); return q < N ? q : 2 * N - 1 - q; };
-  for (let ye = 0; ye < He; ye++) for (let xe = 0; xe < We; xe++) { const x = xe - MX, y = ye - MY, d = x >= 0 && x < W && y >= 0 && y < H ? BGD + L.fgw[y * W + x] : MB; dens[ye * We + xe] = d; tot += d; }
+  for (let ye = 0; ye < He; ye++) for (let xe = 0; xe < We; xe++) { const x = xe - MX, y = ye - MY, k = y * W + x, d = x >= 0 && x < W && y >= 0 && y < H ? BGD + L.fgw[k] + volK(k) : MB; dens[ye * We + xe] = d; tot += d; }
   for (let y = 0; y < He; y++) { const o = y * We; let s = 0; for (let x = 0; x < We; x++) { s += dens[o + x]; colC[o + x] = s; } for (let x = 0; x < We; x++) colC[o + x] /= s; rowC[y + 1] = rowC[y] + s; }
   for (let y = 1; y <= He; y++) rowC[y] /= rowC[He];
   const mean = tot / n, sz = r => Math.min(200, Math.round(64 * Math.sqrt(mean / r)));   // size byte for a layer of relative density r (64 = 1x; brightness as before)
+  // particle size is in world units: with real-scale depth the background sits metres back, so it grows with distance to keep its
+  // on-screen size (and light) - otherwise far layers shrank into dim grit
+  const szd = (r, z) => L.geo ? Math.min(255, Math.round(sz(r) * clamp((DREF - z) / (DREF - GEO_ZS), .6, 1.9))) : sz(r);
   let ls = 0, ln = 0; const fX = [], fY = [], fZ = [];   // subject positions -> the focus point (median)
   for (let i = 0; i < NMAX; i++) {
     // the R2 point warped through the density's inverse CDF: still low-discrepancy, so every prefix (preview / draft counts) stays even
@@ -220,16 +287,18 @@ function portrait(img, D, fx, fy) {
       const k = mir(y, H) * W + mir(x, W), z = L.plate[4 * k + 3], s = (DREF - z) / DREF;
       const fade = (1 - smooth(x < 0 ? -x / MX : x >= W ? (x - W + 1) / MX : 0)) * (1 - smooth(y < 0 ? -y / MY : y >= H ? (y - H + 1) / MY : 0));
       T.pos.set([(u * 2 - 1) * .75 * s, (1 - 2 * v) * s, z, .25], 4 * i);
-      T.col[4 * i] = L.plate[4 * k] * fade; T.col[4 * i + 1] = L.plate[4 * k + 1] * fade; T.col[4 * i + 2] = L.plate[4 * k + 2] * fade; T.col[4 * i + 3] = sz(MB);
+      T.col[4 * i] = L.plate[4 * k] * fade; T.col[4 * i + 1] = L.plate[4 * k + 1] * fade; T.col[4 * i + 2] = L.plate[4 * k + 2] * fade; T.col[4 * i + 3] = szd(MB, z);
       continue;
     }
-    const k = y * W + x, f = L.fgw[k];
-    // on the subject, a share BGD/(BGD+f) of the particles paints the clean plate behind it (hidden by occlusion until the camera reveals it); the fringe ring takes plate colour
-    const plate = f > .5 && rnd(i * .7071 + 11.3) * (BGD + f) < BGD, usePlate = plate || L.ring[k], c = usePlate ? L.plate : L.col, ci = usePlate ? 4 * k : 3 * k;
-    const z = plate ? L.plate[4 * k + 3] : L.z[k], s = (DREF - z) / DREF;   // ray-correct: slide each particle along its camera ray, so layers line up from the front
+    const k = y * W + x, f = L.fgw[k], vk = volK(k), pick = rnd(i * .7071 + 11.3) * (BGD + f + vk);
+    // on the subject, a share BGD/(BGD+f+vk) of the particles paints the clean plate behind it (hidden by occlusion until the camera reveals it)
+    // and a share vk/(...) fills the body's depth behind the front pixel (darker inside); the fringe ring takes plate colour
+    const plate = f > .5 && pick < BGD, inVol = !plate && vk > 0 && pick < BGD + vk, usePlate = plate || L.ring[k], c = usePlate ? L.plate : L.col, ci = usePlate ? 4 * k : 3 * k;
+    const tv = inVol ? rnd(i * 1.618 + 4.2) : 0, sh = 1 - .15 * tv;
+    const z = plate ? L.plate[4 * k + 3] : L.z[k] - tv * (inVol ? L.vol[k] : 0), s = (DREF - z) / DREF;   // ray-correct: slide each particle along its camera ray, so layers line up from the front
     T.pos.set([(u * 2 - 1) * .75 * s, (1 - 2 * v) * s, z, plate ? .25 : .25 + .75 * f], 4 * i);
-    T.col[4 * i] = c[ci]; T.col[4 * i + 1] = c[ci + 1]; T.col[4 * i + 2] = c[ci + 2]; T.col[4 * i + 3] = sz(plate ? BGD : f > .5 ? f : BGD + f);
-    if (f > .5 && !plate && i % 7 === 0) { ls += .2126 * (c[ci] / 255) ** 2.2 + .7152 * (c[ci + 1] / 255) ** 2.2 + .0722 * (c[ci + 2] / 255) ** 2.2; ln++;
+    T.col[4 * i] = c[ci] * sh; T.col[4 * i + 1] = c[ci + 1] * sh; T.col[4 * i + 2] = c[ci + 2] * sh; T.col[4 * i + 3] = szd(plate ? BGD : inVol ? vk : f > .5 ? f : BGD + f, z);
+    if (f > .5 && !plate && !inVol && i % 7 === 0) { ls += .2126 * (c[ci] / 255) ** 2.2 + .7152 * (c[ci + 1] / 255) ** 2.2 + .0722 * (c[ci + 2] / 255) ** 2.2; ln++;
       if (i % 49 === 0) { fX.push(T.pos[4 * i]); fY.push(T.pos[4 * i + 1]); fZ.push(z); } }
   }
   // focus point (studio3 autofocus): the subject's median position, so deep relief and spins keep the artist sharp
@@ -373,7 +442,7 @@ async function buildTarget(id) {
   if (id === 'js') return maskTarget(drawTitle(['JOHN', 'SUMMIT'], null), null, 1.35, null, .03);
   if (id === 'eo') return maskTarget(drawTitle(['EXPERTS', 'ONLY'], null), null, 1.35, null, .03);
   if (id === 'combo') {   // the Chicago shot inside the left diamond, layered by its cleaned AI depth
-    const m = MEDIA.find(x => x.id === 'p6'), N = 600, img = await loadImg(m.src), D = await loadDepth(m), L = depthLayers(coverData(img, N, N, .45, .3), coverDepth(D, N, N, .45, .3), N, N);
+    const m = MEDIA.find(x => x.id === 'p6'), N = 600, img = await loadImg(m.src), D = await loadDepth(m, true), L = depthLayers(coverData(img, N, N, .45, .3), coverDepth(D, N, N, .45, .3), N, N);
     const inLeft = (X, Y) => Math.abs(X + LOGO.CX) + Math.abs(Y) < LOGO.D - LOGO.BW * .9;
     return fitT(maskTarget(drawLogo, (T, i, X, Y) => {
       if (!inLeft(X, Y)) return false;
