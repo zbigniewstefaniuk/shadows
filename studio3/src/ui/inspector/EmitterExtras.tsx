@@ -66,8 +66,9 @@ export function Activity({ e }: { e: Emitter }) {
 export function SpeedTrigger({ e }: { e: Emitter }) {
   const t = usePlay(s => Math.round(s.t * 15) / 15);
   const compiled = runtime.compiled;
-  const speed = compiled ? compiled.layerSpeedAt(t) : 0;
-  const on = e.trigger === 'speed';
+  const byCamera = e.trigger === 'camera';
+  const speed = compiled ? (byCamera ? compiled.cameraSpeedAt(t) : compiled.layerSpeedAt(t)) : 0;
+  const on = e.trigger !== 'always';
   const lo = e.trigMph;
   const hi = e.trigMph + e.trigRamp;
   const gate = !on ? 1 : e.trigRamp <= 0 ? (speed >= lo ? 1 : 0) : clamp((speed - lo) / e.trigRamp, 0, 1);
@@ -80,7 +81,7 @@ export function SpeedTrigger({ e }: { e: Emitter }) {
   if (compiled) {
     for (let i = 0; i <= 110; i++) {
       const n = Math.floor(clamp((t0 + ((t1 - t0) * i) / 110) * TABLE_HZ, 0, compiled.tableLength - 1));
-      pts.push(compiled.layerSpeed[n]);
+      pts.push(byCamera ? compiled.cameraSpeed[n] : compiled.layerSpeed[n]);
     }
     top = Math.max(top, ...pts);
   }
@@ -91,7 +92,7 @@ export function SpeedTrigger({ e }: { e: Emitter }) {
   return (
     <div className="tearmeter speedcheck">
       <div className="tm-head">
-        <span>Speed checker · layer</span>
+        <span>Speed checker · {byCamera ? 'camera' : 'layer'}</span>
         <b className={on && gate > 0 ? 'hot' : ''}>
           {Math.round(speed)} mph
           {on ? (gate > 0 ? ` · emitting ${Math.round(gate * 100)}%` : ' · holding on') : ''}

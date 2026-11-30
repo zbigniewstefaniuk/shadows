@@ -6,6 +6,7 @@ import {
   DEPTH_REFERENCE_DISTANCE,
   GEO_SUBJECT_Z,
   MARGIN_DENSITY,
+  MARGIN_FADE_START,
   MAX_LAYER_SIZE,
   MAX_PARTICLE_SIZE,
   MAX_PARTICLES,
@@ -30,6 +31,9 @@ const mirrorIndex = (q: number, size: number): number => {
   const wrapped = ((q % (2 * size)) + 2 * size) % (2 * size);
   return wrapped < size ? wrapped : 2 * size - 1 - wrapped;
 };
+
+const marginFade = (depthIntoMargin: number): number =>
+  smooth((depthIntoMargin - MARGIN_FADE_START) / (1 - MARGIN_FADE_START));
 
 const luminance = (r: number, g: number, b: number): number =>
   0.2126 * (r / 255) ** 2.2 + 0.7152 * (g / 255) ** 2.2 + 0.0722 * (b / 255) ** 2.2;
@@ -107,8 +111,8 @@ export function portrait(image: PixelSource, depth: LoadedDepth, focusX?: number
       const z = plate[4 * k + 3];
       const rayScale = (DEPTH_REFERENCE_DISTANCE - z) / DEPTH_REFERENCE_DISTANCE;
       const fade =
-        (1 - smooth(x < 0 ? -x / marginX : x >= width ? (x - width + 1) / marginX : 0)) *
-        (1 - smooth(y < 0 ? -y / marginY : y >= height ? (y - height + 1) / marginY : 0));
+        (1 - marginFade(x < 0 ? -x / marginX : x >= width ? (x - width + 1) / marginX : 0)) *
+        (1 - marginFade(y < 0 ? -y / marginY : y >= height ? (y - height + 1) / marginY : 0));
       setParticle(target, i, {
         x: (u * 2 - 1) * 0.75 * rayScale,
         y: (1 - 2 * v) * rayScale,

@@ -31,6 +31,46 @@ export const VIBRANCE_HOT_HIGHLIGHTS = 0.6;
 
 export const DEFAULT_PALETTE = 40;
 
+export const CAMERA_FULL_MOVE_SECONDS = 8;
+
+export const CAMERA_MIN_MOVE_SHARE = 0.35;
+
+export const CAMERA_MAX_TURN_RADIANS = 0.38;
+
+export const CAMERA_MOVE_GAIN = 1.3;
+
+export const CAMERA_HANDOVER_SECONDS = 3;
+
+export const CAMERA_AIM_HEIGHT = 0.08;
+
+export const CAMERA_START_AZIMUTH = -0.9;
+
+export const CAMERA_MIN_DISTANCE = 1.4;
+
+export const CAMERA_COVER_HALF_HEIGHT = 0.9;
+
+export const CAMERA_COVER_CURVE = 0.6;
+
+export const PLANE_HALF_WIDTH = 0.75;
+
+export interface SamplePoint {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export const MOTION_SAMPLE_POINTS: readonly SamplePoint[] = [
+  { x: PLANE_HALF_WIDTH, y: 1, z: 0 },
+  { x: -PLANE_HALF_WIDTH, y: 1, z: 0 },
+  { x: PLANE_HALF_WIDTH, y: -1, z: 0 },
+  { x: -PLANE_HALF_WIDTH, y: -1, z: 0 },
+  { x: 0, y: 1, z: 0.3 },
+  { x: 1.3, y: 0, z: 0 },
+  { x: -1.3, y: 0, z: 0 },
+];
+
+export const EMITTER_MIN_LIFE = 0.05;
+
 export const DEPTH_REFERENCE_DISTANCE = 3.2;
 
 export const LOGO_ASPECT = 1.3223;
@@ -149,7 +189,8 @@ export const PORTRAIT_GRID_HEIGHT = 1200;
 export const BACKGROUND_DENSITY = 0.25;
 export const MARGIN_DENSITY = 0.6 * BACKGROUND_DENSITY;
 export const VOLUME_DENSITY = 0.3;
-export const PORTRAIT_OVERSCAN = 0.08;
+export const PORTRAIT_OVERSCAN = 0.2;
+export const MARGIN_FADE_START = 0.6;
 export const MAX_LAYER_SIZE = 200;
 export const MAX_PARTICLE_SIZE = 255;
 export const PLATE_PICK_SEED = 7071 / 10000;

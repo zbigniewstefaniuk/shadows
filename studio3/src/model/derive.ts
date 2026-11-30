@@ -1,32 +1,15 @@
 import { BEAT, DUR, barT, tBar, clamp, smooth, easeOut, worldTime, SECTIONS, type SectionKind } from './song.ts';
 import { pulseAt } from './pulse.ts';
 import { evalKeys, trackFrom, type Lerpable } from './ease.ts';
-import { CAMP, LOOKS, VARIANTS, type VariantInfo } from './project.ts';
+import { LOOKS, VARIANTS, type VariantInfo } from './project.ts';
 import type { Clip, Emitter, Project, TransKind } from './types.ts';
 import { applyTransition, variationFor, type Variation } from './transitions.ts';
 import { bakeColors, compileFallOff, type BakedColors, type CompiledFallOff } from './lifeCurves.ts';
-import { AIR_RADIUS, CAMERA_FLOAT, GOLDEN_ANGLE_RADIANS, MPH, TABLE_HZ } from '../constants.ts';
+import { buildCameraPath, cameraInImage, type CameraPose } from './camera.ts';
+import { AIR_RADIUS, EMITTER_MIN_LIFE, MOTION_SAMPLE_POINTS, MPH, TABLE_HZ } from '../constants.ts';
 
-const FLOAT_WEIGHT_TOTAL = CAMERA_FLOAT.weights.reduce((sum, weight) => sum + weight, 0);
-
-function floatWave(time: number, channel: number): number {
-  let sum = 0;
-  CAMERA_FLOAT.frequenciesHz.forEach((hz, harmonic) => {
-    const phase = (channel * CAMERA_FLOAT.frequenciesHz.length + harmonic) * GOLDEN_ANGLE_RADIANS;
-    sum += (CAMERA_FLOAT.weights[harmonic] ?? 0) * Math.sin(2 * Math.PI * hz * time + phase);
-  });
-  return sum / FLOAT_WEIGHT_TOTAL;
-}
-
-function addCameraFloat(pose: number[], time: number, amount: number): void {
-  const sway = amount * CAMERA_FLOAT.swayRadians * floatWave(time, 0);
-  pose[0] += sway;
-  pose[6] += sway;
-  pose[1] += amount * CAMERA_FLOAT.riseRadians * floatWave(time, 1);
-  pose[2] *= 1 + amount * CAMERA_FLOAT.breatheShare * floatWave(time, 2);
-  pose[3] += amount * CAMERA_FLOAT.liftUnits * floatWave(time, 3);
-  pose[4] += amount * CAMERA_FLOAT.rollRadians * floatWave(time, 4);
-}
+let lastStamp = 0;
+const nextStamp = (): number => ++lastStamp;
 
 interface CompiledClip extends Clip {
   t0: number;
@@ -110,17 +93,17 @@ export interface Compiled {
   clips: CompiledClip[];
   clipAt(t: number): CompiledClip;
   stateAt(t: number): FrameState;
-  camAt(t: number): number[];
+  camAt(t: number): CameraPose;
   motionAt(t: number): number[][];
-  driftAt(t: number): number[];
   speedAt(t: number): number;
   layerSpeedAt(t: number): number;
+  cameraSpeedAt(t: number): number;
   val(path: string, t: number): number;
   transitionSpans: TransitionSpan[];
   mot: Float32Array;
-  drift: Float32Array;
   speed: Float32Array;
   layerSpeed: Float32Array;
+  cameraSpeed: Float32Array;
   airBound: Float32Array;
   airBoundMax(t0: number, t1: number): number;
   speedCurve: Float32Array;
@@ -206,83 +189,13 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
     inf,
   );
 
-  type Preset = (typeof CAMP)[keyof typeof CAMP];
   const aspect = project.format ? project.format.w / project.format.h : 9 / 16;
-  const FLOATING = new Set(['nebula', 'title', 'js', 'eo', 'logo', 'combo']);
-  const fillK = clamp((sc.fill ?? 50) / 100, 0, 1);
-  const COVER = Math.min(0.9, (0.9 * 0.75) / aspect);
-  const framed = new Map<string, Preset>();
-  const cover = (base: Preset): Preset => {
-    const hh = (p: number[]) => p[1] * Math.tan((p[3] * Math.PI) / 360);
-    const top = Math.max(hh(base.s), hh(base.m), hh(base.e));
-    if (top <= COVER || fillK <= 0) return base;
-    const fit = (p: number[]) => {
-      const d = (COVER * Math.pow(hh(p) / top, 0.6)) / Math.tan((p[3] * Math.PI) / 360);
-      return [p[0], p[1] + (d - p[1]) * fillK, p[2], p[3], p[4]];
-    };
-    return { ...base, s: fit(base.s), m: fit(base.m), e: fit(base.e) };
-  };
-  const pose = (c: CompiledClip): Preset => {
-    const base = CAMP[c.camera] || CAMP.float;
-    if (FLOATING.has(c.subject)) return base;
-    let p = framed.get(c.camera);
-    if (!p) framed.set(c.camera, (p = cover(base)));
-    return p;
-  };
-  const cam: number[][] = [];
-  let az = -0.9;
-  let tLast = 0;
-  const key = (t: number, v: number[], c: CompiledClip) => {
-    az += pose(c).az * (t - tLast);
-    tLast = t;
-    cam.push([t, az, v[0], v[1], 0.08, v[4], v[3], v[2]]);
-  };
-  key(0, pose(clips[0]).s, clips[0]);
-  clips.forEach((c, k) => {
-    const t1 = Math.min(c.t1, DUR + 1);
-    key((c.t0 + t1) / 2, pose(c).m, c);
-    if (k < clips.length - 1) {
-      const a = pose(c).e;
-      const b = pose(clips[k + 1]).s;
-      key(
-        t1,
-        a.map((x, i) => (x + b[i]) / 2),
-        c,
-      );
-    } else key(t1, pose(c).e, c);
+  const camAt = buildCameraPath(clips, {
+    aspect,
+    fillPercent: sc.fill ?? 50,
+    floatAmount: t => val('float', t),
+    floatSpeed: Number(sc.floatSpeed) || 1,
   });
-  const floatSpeed = Number(sc.floatSpeed) || 1;
-  const camAt = (t: number): number[] => {
-    const cameraPose = camPathAt(t);
-    const amount = val('float', t) / 100;
-    if (amount > 0) addCameraFloat(cameraPose, t * floatSpeed, amount);
-    cameraPose[2] = Math.max(1.4, cameraPose[2]);
-    return cameraPose;
-  };
-  const camPathAt = (t: number): number[] => {
-    const cameraKeys = cam;
-    const n = cameraKeys.length;
-    if (t <= cameraKeys[0][0]) return cameraKeys[0].slice(1);
-    let i = 0;
-    while (i < n - 2 && t >= cameraKeys[i + 1][0]) i++;
-    const k0 = cameraKeys[i];
-    const k1 = cameraKeys[i + 1];
-    const km = cameraKeys[Math.max(0, i - 1)];
-    const kp = cameraKeys[Math.min(n - 1, i + 2)];
-    const h = k1[0] - k0[0];
-    const s = clamp((t - k0[0]) / h, 0, 1);
-    const s2 = s * s;
-    const s3 = s2 * s;
-    const out: number[] = [];
-    for (let q = 1; q < 8; q++) {
-      const m0 = i === 0 ? (k1[q] - k0[q]) / h : (k1[q] - km[q]) / (k1[0] - km[0]);
-      const m1 = i + 1 === n - 1 ? (k1[q] - k0[q]) / h : (kp[q] - k0[q]) / (kp[0] - k0[0]);
-      out.push(
-        (2 * s3 - 3 * s2 + 1) * k0[q] + (s3 - 2 * s2 + s) * h * m0 + (-2 * s3 + 3 * s2) * k1[q] + (s3 - s2) * h * m1,
-      );
-    }
-    return out;
-  };
 
   const transitionSpans: TransitionSpan[] = [];
   clips.forEach((c, k) => {
@@ -428,8 +341,8 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
 
   const d2r = Math.PI / 180;
   const motionInto = (t: number, o: Float64Array) => {
-    const c = camAt(t);
-    const ry = (sc.faceCam ? c[0] - c[6] : 0) + val('motion.rotY', t) * d2r;
+    const camera = camAt(t);
+    const ry = (sc.faceCam ? camera.azimuth - camera.turn : 0) + val('motion.rotY', t) * d2r;
     const rx = val('motion.rotX', t) * d2r;
     const rz = val('motion.rotZ', t) * d2r;
     const s = val('motion.scale', t) / 100;
@@ -482,37 +395,40 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
     'wind',
   ];
   const motionSig = JSON.stringify([
-    project.clips.map(c => [c.start, c.end, c.camera]),
+    project.clips.map(c => [c.start, c.end, c.camera, c.subject, c.trans.kind, c.trans.beats, c.trans.lead]),
     sc.fill,
     aspect,
     sc.faceCam,
     sc.windDir,
     sc.windElev,
     MOTION_INPUTS.map(k => [project.anim[k] || null, sc[k]]),
+    [project.anim.float || null, sc.float, sc.floatSpeed],
   ]);
   let mot: Float32Array;
-  let drift: Float32Array;
   let speed: Float32Array;
   let layerSpeed: Float32Array;
+  let cameraSpeed: Float32Array;
   let airBound: Float32Array;
   let motStamp: number;
-  if (prev && prev.motionSig === motionSig) ({ mot, drift, speed, layerSpeed, airBound, motStamp } = prev);
+  if (prev && prev.motionSig === motionSig) ({ mot, speed, layerSpeed, cameraSpeed, airBound, motStamp } = prev);
   else {
     mot = new Float32Array(tableLength * 16);
-    drift = new Float32Array(tableLength * 3);
     speed = new Float32Array(tableLength);
     layerSpeed = new Float32Array(tableLength);
+    cameraSpeed = new Float32Array(tableLength);
     airBound = new Float32Array(tableLength);
-    motStamp = Math.random();
-    const rigPoints = [0.75, 1, 0, -0.75, 1, 0, 0.75, -1, 0, -0.75, -1, 0, 0, 1, 0.3, 1.3, 0, 0, -1.3, 0, 0];
+    motStamp = nextStamp();
     let motionMatrix = new Float64Array(12);
     let previousMotionMatrix = new Float64Array(12);
-    let dx = 0;
-    let dy = 0;
-    let dz = 0;
+    let previousEye: number[] | null = null;
     for (let n = 0; n < tableLength; n++) {
       const t = n / TABLE_HZ;
       motionInto(t, motionMatrix);
+      const eye = cameraInImage(camAt(t), motionMatrix);
+      if (previousEye)
+        cameraSpeed[n] =
+          Math.hypot(eye[0] - previousEye[0], eye[1] - previousEye[1], eye[2] - previousEye[2]) * TABLE_HZ * MPH;
+      previousEye = eye;
       const w = val('wind', t) / MPH;
       const wx = w * wdx;
       const wy = w * wdy;
@@ -530,20 +446,10 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
       mot[o3 + 1] = wy;
       mot[o3 + 2] = wz;
       mot[o3 + 3] = wt;
-      drift[3 * n] = dx;
-      drift[3 * n + 1] = dy;
-      drift[3 * n + 2] = dz;
-      const dw = worldTime(t + 1 / TABLE_HZ) - wt;
-      dx += wx * 0.5 * dw;
-      dy += wy * 0.5 * dw;
-      dz += wz * 0.5 * dw;
       if (n > 0) {
         let mx = 0;
         let lx = 0;
-        for (let q = 0; q < rigPoints.length; q += 3) {
-          const px = rigPoints[q];
-          const py = rigPoints[q + 1];
-          const pz = rigPoints[q + 2];
+        for (const { x: px, y: py, z: pz } of MOTION_SAMPLE_POINTS) {
           const ux =
             ((motionMatrix[0] - previousMotionMatrix[0]) * px +
               (motionMatrix[1] - previousMotionMatrix[1]) * py +
@@ -590,6 +496,7 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
     }
     speed[0] = speed[1] || 0;
     layerSpeed[0] = layerSpeed[1] || 0;
+    cameraSpeed[0] = cameraSpeed[1] || 0;
     airBound[0] = airBound[1] || 0;
   }
   const airBoundMax = (t0: number, t1: number) => {
@@ -599,19 +506,15 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
     for (let n = a; n <= b; n++) if (airBound[n] > m) m = airBound[n];
     return m;
   };
-  const driftAt = (t: number) => {
-    const f = clamp(t * TABLE_HZ, 0, tableLength - 1.001);
-    const n = Math.floor(f);
-    const u = f - n;
-    const o = 3 * n;
-    return [
-      drift[o] * (1 - u) + drift[o + 3] * u,
-      drift[o + 1] * (1 - u) + drift[o + 4] * u,
-      drift[o + 2] * (1 - u) + drift[o + 5] * u,
-    ];
+  const sampleTable = (table: Float32Array, t: number): number => {
+    const position = clamp(t * TABLE_HZ, 0, tableLength - 1);
+    const index = Math.min(Math.floor(position), tableLength - 2);
+    const fraction = position - index;
+    return table[index] * (1 - fraction) + table[index + 1] * fraction;
   };
-  const speedAt = (t: number) => speed[Math.floor(clamp(t * TABLE_HZ, 0, tableLength - 1.001))];
-  const layerSpeedAt = (t: number) => layerSpeed[Math.floor(clamp(t * TABLE_HZ, 0, tableLength - 1.001))];
+  const speedAt = (t: number) => sampleTable(speed, t);
+  const layerSpeedAt = (t: number) => sampleTable(layerSpeed, t);
+  const cameraSpeedAt = (t: number) => sampleTable(cameraSpeed, t);
 
   const prevEm = new Map<string, CompiledEmitter>(prev ? prev.emitters.map(e => [e.id, e]) : []);
   const emitters = project.emitters
@@ -622,13 +525,14 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
         .filter(k => k.startsWith(`em:${e.id}.`))
         .sort()
         .map(k => [k, project.anim[k]]);
-      const bySpeed = e.trigger === 'speed';
+      const speedSource = e.trigger === 'camera' ? cameraSpeed : e.trigger === 'speed' ? layerSpeed : null;
+      const bySpeed = speedSource !== null;
       const sig = JSON.stringify([e, animSig, bySpeed ? motStamp : 0]);
       const old = prevEm.get(e.id);
       if (old && old.sig === sig) return old;
       const gate = (n: number) => {
-        if (!bySpeed) return 1;
-        const ls = layerSpeed[n];
+        if (!speedSource) return 1;
+        const ls = speedSource[n];
         if (e.trigRamp <= 0) return ls >= e.trigMph ? 1 : 0;
         const u = clamp((ls - e.trigMph) / e.trigRamp, 0, 1);
         return u * u * (3 - 2 * u);
@@ -648,28 +552,28 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
       let rateMax = 1;
       for (let n = 0; n < tableLength; n++) {
         const t = n / TABLE_HZ;
-        const r = Math.max(0, rate(t));
+        const r = Math.max(0, rate(t)) * gate(n);
         const a = 4 * n;
         const b = 4 * (tableLength + n);
         if (r > rateMax) rateMax = r;
         table[a] = posX(t);
         table[a + 1] = posY(t);
         table[a + 2] = posZ(t);
-        table[a + 3] = r * gate(n);
+        table[a + 3] = r;
         table[b] = vel(t);
         table[b + 1] = opacity(t) / 100;
         table[b + 2] = glow(t);
       }
-      const maxLife = e.life * (1 + e.lifeVar / 100);
+      const maxLife = Math.max(EMITTER_MIN_LIFE, e.life * (1 + e.lifeVar / 100));
       let pool = e.mode === 'explode' ? e.burst : Math.ceil(rateMax * maxLife * 1.05);
       pool = clamp(Math.ceil(pool / 1024) * 1024, 1024, 262144);
       const t0 = barT(e.start);
       const t1 = barT(e.end);
       let tBurst = barT(e.burstAt);
-      if (bySpeed) {
+      if (speedSource) {
         tBurst = -1e9;
         for (let n = Math.max(1, Math.ceil(t0 * TABLE_HZ)); n < tableLength && n / TABLE_HZ <= t1; n++)
-          if (layerSpeed[n] >= e.trigMph) {
+          if (speedSource[n] >= e.trigMph) {
             tBurst = n / TABLE_HZ;
             break;
           }
@@ -703,7 +607,7 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
         rateMax: e.mode === 'explode' ? 1 : pool / maxLife,
         pool,
         maxLife,
-        stamp: Math.random(),
+        stamp: nextStamp(),
       };
     });
 
@@ -714,15 +618,15 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
     stateAt,
     camAt,
     motionAt,
-    driftAt,
     speedAt,
     layerSpeedAt,
+    cameraSpeedAt,
     val,
     transitionSpans,
     mot,
-    drift,
     speed,
     layerSpeed,
+    cameraSpeed,
     airBound,
     airBoundMax,
     tableLength,

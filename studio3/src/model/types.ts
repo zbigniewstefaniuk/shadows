@@ -163,7 +163,7 @@ export interface Emitter {
   sizeX: number;
   sizeY: number;
   sizeZ: number;
-  trigger: 'always' | 'speed';
+  trigger: 'always' | 'speed' | 'camera';
   trigMph: number;
   trigRamp: number;
   dir: 'outwards' | 'uniform' | 'directional' | 'disc' | 'motion' | 'trail';

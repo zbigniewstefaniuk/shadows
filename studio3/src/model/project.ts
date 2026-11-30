@@ -905,9 +905,9 @@ export const EMITTER_GROUPS: ParamGroup[] = [
       selectParam(
         'trigger',
         'Emit when',
-        { always: 'Always', speed: 'Layer is moving fast' },
+        { always: 'Always', speed: 'Layer is moving fast', camera: 'Camera is moving fast' },
         'always',
-        'Like holding on to a moving car: below the threshold nothing happens, above it particles fly off.',
+        'Like holding on to a moving car: below the threshold nothing happens, above it particles fly off. Camera: the speed of the camera around the picture (orbits, dolly, crane, float).',
       ),
       numberParam(
         'trigMph',

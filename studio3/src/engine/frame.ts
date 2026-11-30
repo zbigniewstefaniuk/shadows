@@ -65,12 +65,11 @@ export interface CamMats {
   eye: Vec3;
   motion: number[][];
   centre: Vec3;
-  drift: Float32Array;
   focus: number;
   fd?: number;
 }
 export function camMats(compiled: Compiled, t: number, width: number, height: number): CamMats {
-  const [az, el, dist, ty, roll, fov] = compiled.camAt(t);
+  const { azimuth: az, elevation: el, distance: dist, height: ty, roll, lens: fov } = compiled.camAt(t);
   const ce = Math.cos(el);
   const eye: Vec3 = [dist * Math.sin(az) * ce, ty + dist * Math.sin(el), dist * Math.cos(az) * ce];
   const view = lookAt(eye, [0, ty, 0], [Math.sin(roll) * Math.cos(az), Math.cos(roll), -Math.sin(roll) * Math.sin(az)]);
@@ -83,7 +82,6 @@ export function camMats(compiled: Compiled, t: number, width: number, height: nu
     eye,
     motion,
     centre: [motion[0][3], motion[1][3], motion[2][3]],
-    drift: new Float32Array(compiled.driftAt(t)),
     focus: compiled.val('focus', t),
   };
 }
