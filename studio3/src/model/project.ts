@@ -20,7 +20,6 @@ import type {
   Variant,
 } from './types.ts';
 
-/* ======================= catalogues ======================= */
 export interface VariantInfo {
   title: string;
   accent: [number, number, number];
@@ -30,7 +29,6 @@ export const VARIANTS: Record<Variant, VariantInfo> = {
   wyhi: { title: 'Where Your Heart Is', accent: [1, 0.07, 0.14], hex: '#ff2a3d' },
   experts: { title: 'Experts Only', accent: [0.62, 1, 0.2], hex: '#9dff3a' },
 };
-/** built-in subjects (titles, logo, nebula) by id */
 export const ELEMENTS: Record<string, string> = {
   nebula: 'Particle nebula',
   title: 'Title · WHERE YOUR HEART IS',
@@ -51,7 +49,6 @@ export const TRANS: Record<TransKind, string> = {
   ripple: 'Ripple',
   slide: 'Depth slide',
 };
-/** default transition lengths, beats */
 export const TRANS_LEN: Record<TransKind, number> = {
   none: 8,
   gather: 6.4,
@@ -64,7 +61,6 @@ export const TRANS_LEN: Record<TransKind, number> = {
   ripple: 4,
   slide: 4,
 };
-/** anticipation before the cut, beats */
 export const TRANS_LEAD: Record<TransKind, number> = {
   none: 0,
   gather: 0,
@@ -78,14 +74,12 @@ export const TRANS_LEAD: Record<TransKind, number> = {
   slide: 0,
 };
 export const LOOKS: Record<LookKind, { label: string; v: number[] }> = {
-  // [mono, tint r, g, b, Color Vibrance boost]
   mono: { label: 'Black & white + accent', v: [1, 1, 1, 1, 0] },
   colour: { label: 'Colour', v: [0, 1, 1, 1, 0] },
   warm: { label: 'Warm', v: [0, 1.08, 1, 0.88, 0] },
   cool: { label: 'Cool', v: [0, 0.88, 1, 1.12, 0] },
   vibrance: { label: 'Color Vibrance', v: [0.6, 1, 1, 1, 0.9] },
 };
-/** a camera move: start / middle / end pose [elevation, distance, subject turn, fov, roll], orbit speed (rad/s) */
 export interface CameraPreset {
   s: number[];
   m: number[];
@@ -172,7 +166,6 @@ export const CAMP: Record<CameraMove, CameraPreset> = {
     label: 'Fly in',
   },
   reveal: {
-    // made for openings: a shape framed with room around it (~2/3 of the frame's width), then a slow push through it
     s: [0.05, 4.3, 0.12, 42, 0],
     m: [0.03, 3.4, 0.04, 41, 0.01],
     e: [0.01, 2.2, -0.03, 38, 0],
@@ -180,10 +173,8 @@ export const CAMP: Record<CameraMove, CameraPreset> = {
     label: 'Reveal · push through',
   },
 };
-export const MPH = 20; // 1 scene unit per second = 20 mph (the subject is 2 units tall)
+export const MPH = 20;
 
-/* ======================= parameters =======================
-   [key, label, min, max, step, unit, default, animatable] — or a select/color/bool spec */
 const N = (
   key: string,
   label: string,
@@ -379,6 +370,33 @@ export const SCENE_GROUPS: ParamGroup[] = [
       N('nscale', 'Scale', 0.2, 4, 0.05, '', 0.7),
       N('oct', 'Complexity', 1, 4, 1, 'oct', 2),
       N('evo', 'Evolution speed', 0, 2, 0.05, '', 0.35),
+    ],
+  ],
+  [
+    'Camera float',
+    [
+      N(
+        'float',
+        'Float',
+        0,
+        200,
+        1,
+        '%',
+        60,
+        true,
+        'The camera never stops: a slow, organic drift around the subject (sideways sway, height, distance, roll) that shows the depth. 0% = the locked moves.',
+      ),
+      N(
+        'floatSpeed',
+        'Float speed',
+        0.25,
+        3,
+        0.05,
+        '×',
+        1,
+        false,
+        'How quickly the camera drifts. 1× breathes about once every 10 seconds.',
+      ),
     ],
   ],
 ];
@@ -765,7 +783,6 @@ export const ALL_SCENE_PARAMS: ParamSpec[] = [
   ...LOOK_GROUPS.flatMap(g => g[1]),
 ];
 export const ALL_EMITTER_PARAMS: ParamSpec[] = EMITTER_GROUPS.flatMap(g => g[1]);
-/** the spec for a parameter path ('size', 'motion.rotY', 'em:<id>.rate') */
 export const paramSpec = (path: string): ParamSpec | undefined => {
   if (path.startsWith('em:')) {
     const k = path.split('.').slice(1).join('.');
@@ -773,14 +790,12 @@ export const paramSpec = (path: string): ParamSpec | undefined => {
   }
   return ALL_SCENE_PARAMS.find(p => p.key === path);
 };
-/** every spec's default, keyed by parameter */
 const defaultsOf = (specs: ParamSpec[]) => {
   const o: Record<string, ParamValue> = {};
   for (const p of specs) o[p.key] = p.def;
   return o;
 };
 export const sceneDefaults = (v: Variant): Scene => {
-  // the specs cover every Scene field (types.ts lists the ones code reads by name)
   const o = defaultsOf(ALL_SCENE_PARAMS) as Scene;
   o.cvcol = VARIANTS[v].hex;
   o.spdcol = VARIANTS[v].hex;
@@ -790,11 +805,8 @@ export const sceneDefaults = (v: Variant): Scene => {
   return o;
 };
 
-/* ======================= emitter presets ======================= */
 export type EmitterPreset = 'sparks' | 'dust' | 'embers' | 'ring' | 'logo' | 'shed' | 'flyoff';
-/** an emitter fresh from a preset: placed and given an id by the store */
 export type EmitterDraft = Omit<Emitter, 'id' | 'enabled' | 'start' | 'end'> & Partial<Emitter>;
-// the emitter specs cover every Emitter parameter field
 const em = (name: string, o: Partial<Emitter>): EmitterDraft =>
   Object.assign(defaultsOf(ALL_EMITTER_PARAMS) as unknown as EmitterDraft, { name }, o);
 export const EMITTER_PRESETS: Record<EmitterPreset, (v: Variant) => EmitterDraft> = {
@@ -968,7 +980,6 @@ export const EMITTER_PRESET_LABELS: Record<EmitterPreset, string> = {
   flyoff: 'Speed fly-off',
 };
 
-/* colour-over-life ramps the inspector offers as one-click starting points (start → middle → end) */
 export const COLOR_RAMPS: { name: string; stops: [string, string, string] }[] = [
   { name: 'Spark', stops: ['#ffffff', '#ffd27a', '#ff2a3d'] },
   { name: 'Fire', stops: ['#fff4d6', '#ff8a1f', '#6a0b0b'] },
@@ -977,7 +988,6 @@ export const COLOR_RAMPS: { name: string; stops: [string, string, string] }[] = 
   { name: 'Ash', stops: ['#ffffff', '#9a9a9a', '#1a1a1a'] },
   { name: 'Gold', stops: ['#fffbe8', '#ffc843', '#7a4a00'] },
 ];
-/* size-over-life ramp shapes (birth, middle, death %, middle at %) */
 export const SIZE_RAMPS: { name: string; v: [number, number, number, number] }[] = [
   { name: 'Shrink', v: [100, 60, 0, 50] },
   { name: 'Grow', v: [20, 70, 100, 50] },
@@ -986,10 +996,7 @@ export const SIZE_RAMPS: { name: string; v: [number, number, number, number] }[]
   { name: 'Linger', v: [100, 95, 0, 85] },
 ];
 
-/* ======================= default project ======================= */
-/** v2's speed column, now a wind track */
 type V2Speed = 'still' | 'cruise' | 'fast' | 'overdrive' | 'accel' | 'brake';
-/** one section of the default edit */
 type Row = [subject: string, trans: TransKind, camera: CameraMove, look: LookKind, wind: V2Speed];
 const ROWS: Record<Variant, Row[]> = {
   wyhi: [
@@ -1025,7 +1032,6 @@ const ROWS: Record<Variant, Row[]> = {
     ['combo', 'supernova', 'swing-out', 'vibrance', 'overdrive'],
   ],
 };
-/** mph of air past the image at the start / end of a section (subtle) */
 const V2_WIND: Record<V2Speed, [number, number]> = {
   still: [0, 0],
   cruise: [5, 5],
@@ -1055,15 +1061,12 @@ function windKeysFromRows(rows: Row[]): Key[] {
     keys.push(mkKey(s, w[0], rows[k][4] === 'accel' ? 0.82 : inf, inf));
     keys.push(mkKey(b - 0.25, w[1], inf, rows[k][4] === 'accel' ? 0.04 : inf));
   });
-  // drop redundant keys (same value as both neighbours)
   return keys.filter((k, i) => i === 0 || i === keys.length - 1 || !(keys[i - 1].v === k.v && keys[i + 1].v === k.v));
 }
 export function projectFromRows(variant: Variant, rows: Row[], sceneOverride: Partial<Scene> | null = null): Project {
   const clips = SECTIONS.map(([a, b], k) => mkClip(a, b, rows[k]));
   const anim: Anim = { wind: windKeysFromRows(rows) };
   const scene: Scene = Object.assign(sceneDefaults(variant), sceneOverride || {});
-  // a few sample motions so the physics is visible out of the box: the last build into a drop spins up two
-  // full turns and lands face-on on the drop; sparks burst on the first drop; dust drifts through the first breakdown
   const build = SECTIONS.find(
     (s, k) => s[3] === 'build' && SECTIONS[k + 1]?.[3] === 'drop' && !SECTIONS.slice(k + 2).some(x => x[3] === 'build'),
   );
@@ -1093,7 +1096,6 @@ export function projectFromRows(variant: Variant, rows: Row[], sceneOverride: Pa
   }
   return { version: 3, variant, clips, anim, scene, emitters, snap: 'beat', format: { ...PHONE } };
 }
-/** a first edit for any song, one clip per section, chosen by what the section does */
 function rowsForSong(v: Variant): Row[] {
   const subjects = [...new Set(ROWS[v].map(r => r[0]))].filter(s => s !== 'nebula');
   let next = 0;
@@ -1112,20 +1114,15 @@ function rowsForSong(v: Variant): Row[] {
     return [subject(), 'gather', k % 2 ? 'orbit-right' : 'push', 'cool', 'cruise'];
   });
 }
-/** the film's own song keeps its hand-made edit; any other song gets one cut to its sections */
 export const defaultProject = (v: Variant) =>
   projectFromRows(v, SONG.id === WYHI_SONG.id && SECTIONS.length === ROWS[v].length ? ROWS[v] : rowsForSong(v));
 
-/* ======================= output formats ======================= */
-/** the film's own frame: vertical 1080×1920 */
 export const PHONE: Format = { w: 1080, h: 1920 };
 export interface FormatPreset {
   label: string;
-  /** the ratio as people say it */
   ratio: string;
   w: number;
   h: number;
-  /** shown in the quick switch (the rest live in the ⋯ menu) */
   quick?: boolean;
 }
 export const FORMAT_PRESETS: Record<string, FormatPreset> = {
@@ -1137,15 +1134,11 @@ export const FORMAT_PRESETS: Record<string, FormatPreset> = {
   phone4k: { label: 'Phone 4K', ratio: '9:16', w: 2160, h: 3840 },
   desktop4k: { label: 'Desktop 4K', ratio: '16:9', w: 3840, h: 2160 },
 };
-/** the smallest and largest edge a custom format may have (H.264 needs even sizes) */
 export const FORMAT_MIN = 256,
   FORMAT_MAX = 4096;
-/** a size the encoders accept: even, within FORMAT_MIN..FORMAT_MAX */
 export const evenSize = (n: number) => clamp(Math.round(n / 2) * 2, FORMAT_MIN, FORMAT_MAX);
-/** the preset this format is, if any */
 export const formatPreset = (f: Format) =>
   Object.entries(FORMAT_PRESETS).find(([, p]) => p.w === f.w && p.h === f.h)?.[0] ?? null;
-/** "16:9", "4:5"… or the reduced ratio of a custom size */
 export function ratioLabel(f: Format) {
   const key = formatPreset(f);
   if (key) return FORMAT_PRESETS[key].ratio;
@@ -1154,22 +1147,17 @@ export function ratioLabel(f: Format) {
   return f.w / g <= 64 ? `${f.w / g}:${f.h / g}` : (f.w / f.h).toFixed(2) + ':1';
 }
 
-/* ======================= reading untrusted data (files, storage, v2) ======================= */
 type Loose = Record<string, unknown>;
 const isObj = (x: unknown): x is Loose => typeof x === 'object' && x !== null;
 const isParamValue = (x: unknown): x is ParamValue =>
   typeof x === 'number' || typeof x === 'string' || typeof x === 'boolean';
-/** finite once coerced to a number, like the global isFinite() */
 const fin = (x: unknown) => Number.isFinite(Number(x));
-/** x if it is one of the table's own keys, else the fallback */
 const oneOf = <K extends string>(x: unknown, table: Record<K, unknown>, fallback: K): K =>
   typeof x === 'string' && Object.hasOwn(table, x) ? (x as K) : fallback;
 const str = (x: unknown, fallback: string) => (typeof x === 'string' && x ? x : fallback);
-/** a stored format, or the film's own vertical frame (projects saved before formats existed) */
 const readFormat = (f: unknown): Format =>
   isObj(f) && fin(f.w) && fin(f.h) ? { w: evenSize(Number(f.w)), h: evenSize(Number(f.h)) } : { ...PHONE };
 
-/* ======================= v2 → v3 ======================= */
 const V2_DIRS: Record<string, [dir: number, mode: Scene['windMode']]> = {
   back: [180, 'directional'],
   left: [-90, 'directional'],
@@ -1177,7 +1165,6 @@ const V2_DIRS: Record<string, [dir: number, mode: Scene['windMode']]> = {
   up: [0, 'directional'],
   vortex: [0, 'vortex'],
 };
-/** a studio v2 save → v3 project, or null */
 export function fromV2(e: unknown): Project | null {
   if (!isObj(e) || !Array.isArray(e.rows) || e.rows.length !== 14) return null;
   const v = oneOf(e.variant, VARIANTS, 'wyhi'),
@@ -1227,8 +1214,6 @@ export function fromV2(e: unknown): Project | null {
   return projectFromRows(v, rows, sc);
 }
 
-/* ======================= validation (loading files / storage) ======================= */
-/** validates anything loaded from a file or storage; null when it isn't a v3 project */
 export function sanitize(p: unknown, mediaIds: string[] = []): Project | null {
   if (!isObj(p) || p.version !== 3 || !Array.isArray(p.clips) || !p.clips.length) return null;
   const v = oneOf(p.variant, VARIANTS, 'wyhi'),

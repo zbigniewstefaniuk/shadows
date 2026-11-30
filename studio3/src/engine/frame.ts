@@ -1,9 +1,9 @@
 import { NMAX, type Engine, type GpuTarget } from './engine.ts';
 import { DUR, smooth, fadeOutGain } from '../model/song.ts';
 import { emitterLive, type Compiled, type CompiledEmitter, type FrameState } from '../model/derive.ts';
+import { DEPTH_REFERENCE_DISTANCE } from '../constants.ts';
 
 type Vec3 = [number, number, number];
-/** column-major 4×4 */
 type Mat4 = Float32Array;
 
 export function persp(f: number, a: number, n: number, fa: number): Mat4 {
@@ -58,22 +58,17 @@ export function mul4(a: Mat4, b: Mat4): Mat4 {
     }
   return o;
 }
-/** the camera and the subject transform at one instant */
 export interface CamMats {
   VP: Mat4;
-  /** pixels per unit at distance 1 */
   pxs: number;
   dist: number;
   eye: Vec3;
-  /** subject transform rows [m0, m1, m2, translation] */
   M: number[][];
   centre: Vec3;
   drift: Float32Array;
   focus: number;
-  /** focus distance (view depth of the subject); unset = 0.2 in front of the image centre */
   fd?: number;
 }
-/* world-space camera (stars and the air are the world; the image is moved by its transform M) */
 export function camMats(C: Compiled, t: number, W: number, H: number): CamMats {
   const [az, el, dist, ty, roll, fov] = C.camAt(t),
     ce = Math.cos(el);
@@ -92,14 +87,12 @@ export function camMats(C: Compiled, t: number, W: number, H: number): CamMats {
     focus: C.val('focus', t),
   };
 }
-/** the camera position in the subject's own (untransformed) space */
 const eyeLocal = (cm: CamMats) => {
   const M = cm.M,
     d = [0, 1, 2].map(i => cm.eye[i] - M[i][3]),
     s2 = M[0][0] ** 2 + M[1][0] ** 2 + M[2][0] ** 2 || 1;
   return [0, 1, 2].map(j => (M[0][j] * d[0] + M[1][j] * d[1] + M[2][j] * d[2]) / s2);
 };
-/** a world point → screen uv */
 const project = (VP: Mat4, p: number[]) => {
   const x = VP[0] * p[0] + VP[4] * p[1] + VP[8] * p[2] + VP[12],
     y = VP[1] * p[0] + VP[5] * p[1] + VP[9] * p[2] + VP[13],
@@ -107,35 +100,25 @@ const project = (VP: Mat4, p: number[]) => {
   return w > 0.05 ? [0.5 + (0.5 * x) / w, 0.5 + (0.5 * y) / w] : [0.5, 0.55];
 };
 
-/* Autofocus on the subject: the view depth of the target's focus point after depth relief (scaled ray-correctly, as in
-   the shader's relief()) and the image's motion. With deep relief and spins the subject leaves the old fixed focus plane
-   (0.2 in front of the image centre) and went soft; shapes and videos, which carry no focus point, keep that plane. */
-const DREF = 3.2;
 function focusDist(cm: CamMats, g: GpuTarget | undefined, depth: number): number {
   const fp = g?.fp;
   if (!fp) return cm.dist - 0.2;
   const z1 = fp[2] * depth,
-    s = Math.max(DREF - z1, 0.2) / Math.max(DREF - fp[2], 0.2),
+    s = Math.max(DEPTH_REFERENCE_DISTANCE - z1, 0.2) / Math.max(DEPTH_REFERENCE_DISTANCE - fp[2], 0.2),
     q = [fp[0] * s, fp[1] * s, z1],
     M = cm.M,
     w = [0, 1, 2].map(i => M[i][0] * q[0] + M[i][1] * q[1] + M[i][2] * q[2] + M[i][3]),
     VP = cm.VP;
-  return Math.max(0.1, VP[3] * w[0] + VP[7] * w[1] + VP[11] * w[2] + VP[15]); // clip w = view depth
+  return Math.max(0.1, VP[3] * w[0] + VP[7] * w[1] + VP[11] * w[2] + VP[15]);
 }
 
 export interface FrameOptions {
-  /** motion-blur samples across the shutter */
   sub?: number;
-  /** particles drawn */
   count?: number;
   fps?: number;
-  /** draft: one evaluation, no motion blur */
   still?: boolean;
-  /** supersampling: each pass renders its own slice of the shutter with its own particle jitter, all accumulated
-      (passes × sub motion-blur segments, and the particle grain averages out). 1 = off. */
   passes?: number;
 }
-/** one evaluation instant: its buffer slot, camera, state and which systems evaluated */
 interface Sample {
   slot: number;
   cm: CamMats;
@@ -144,7 +127,6 @@ interface Sample {
   emOK: boolean[];
 }
 
-/* one frame: evaluate every particle system at (sub+1) instants across the shutter; one streak segment per pair */
 export function drawFrame(
   E: Engine,
   C: Compiled,
@@ -155,17 +137,15 @@ export function drawFrame(
   const [W, H] = E.size,
     sc = C.P.scene,
     S0 = C.stateAt(t),
-    dt = still ? 0 : ((sc.shutter / 360 / fps) * S0.shut) / sub; // still = draft: one evaluation, no motion blur
+    dt = still ? 0 : ((sc.shutter / 360 / fps) * S0.shut) / sub;
   E.prepare(C);
   E.clear();
-  const ems = C.emitters.filter(e => emitterLive(e, t)); // only emitters with particles that can be alive now
+  const ems = C.emitters.filter(e => emitterLive(e, t));
   const srcFor = (e: CompiledEmitter, S: FrameState) =>
     e.type === 'layer' ? TG[S.mix > 0.5 ? S.b : S.a] || null : e.type === 'logo' ? TG.logo || null : null;
   const np = Math.max(1, Math.round(passes)),
-    pdt = dt / np; // each pass covers 1/np of the exposure window, in sub segments
+    pdt = dt / np;
   for (let pass = 0; pass < np; pass++) {
-    // ±1.25 particle spacings: wide enough to close the holes the hidden background-plate particles leave in a
-    // subject (the "sandpaper" grain); narrower jitter barely helped, ±1.5 started to soften detail
     E.setJitter(np > 1 ? 2.5 * Math.sqrt(3 / count) : 0, pass + 1);
     drawPass(t - pass * sub * pdt, pdt, 1 / np, pass);
   }
@@ -181,7 +161,7 @@ export function drawFrame(
         B = TG[S.b],
         cm = camMats(C, tt, W, H),
         formOK = !!(A && B);
-      cm.focus += S.fshift; // rack focus (defocus dissolve)
+      cm.focus += S.fshift;
       if (A?.fp || B?.fp) {
         const k = C.val('depth', tt),
           m = smooth(S.mix);
@@ -203,7 +183,6 @@ export function drawFrame(
         segDt: number,
         wt: number,
       ) => {
-        // depth compositing: the image's front surface at the newer instant hides what is behind it
         E.frontDepth(cur, C, c1, count, tt, ok1.formOK && ok0.formOK);
         E.beginDraw();
         const aper = S.aper * C.val('dof', tt) * (1 + S.defocus);
@@ -220,7 +199,6 @@ export function drawFrame(
         drawPair(slot, slot, cm, cm, me, me, 0, pw);
         break;
       }
-      // segment index along the whole exposure (0 = newest): sparks taper once per frame, not once per segment
       E.setSegment(pass * sub + j - 1, np * sub);
       if (prev) drawPair(prev.slot, slot, prev.cm, cm, prev, me, sdt, pw / sub);
       prev = me;
@@ -231,7 +209,6 @@ export function drawFrame(
     M = c.M,
     core = [0, 0.1, 0.12],
     cw = [0, 1, 2].map(i => M[i][0] * core[0] + M[i][1] * core[1] + M[i][2] * core[2] + M[i][3]);
-  // fade in from black at the start, out at the very end, and along the song fade-out if one is set
   const fade =
     smooth(t / 0.36) *
     (1 - smooth((t - (DUR - 1.5)) / 1.5)) *

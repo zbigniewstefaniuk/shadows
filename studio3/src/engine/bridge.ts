@@ -1,91 +1,50 @@
-/* Loads the shared particle-target builder (/js/targets.js, owned by the AI-depth work) as a classic script
-   and gives it the few globals it reads. Keeps one uploaded GPU target per subject. */
-import { VARIANTS, ELEMENTS } from '../model/project.ts';
-import { clamp, smooth, BAR, BEAT } from '../model/song.ts';
-import type { Engine, GpuTarget, TargetData } from './engine.ts';
+import { ELEMENTS } from '../model/project.ts';
+import { BAR, BEAT } from '../model/song.ts';
+import type { Engine, GpuTarget } from './engine.ts';
 import type { Compiled } from '../model/derive.ts';
 import type { MediaItem, Variant } from '../model/types.ts';
 import { errMsg } from '../util.ts';
+import { buildTarget, forgetVideo, setTargetMedia, setTargetVariant as setVariantAccent } from '../targets/index.ts';
 
-/* globals shared with the classic scripts /assets/brand.js and /js/targets.js */
-declare global {
-  interface Window {
-    BRAND?: unknown;
-    buildTarget?: (id: string) => Promise<TargetData>;
-    /** drop targets.js's cached video element for a subject */
-    forgetVideo?: (id: string) => void;
-    EDIT?: { variant: Variant };
-  }
-}
+export const setMedia = (list: MediaItem[]): void => setTargetMedia(list);
 
-const loadScript = (src: string) =>
-  new Promise<void>((res, rej) => {
-    const s = document.createElement('script');
-    s.src = src;
-    s.addEventListener('load', () => res());
-    s.addEventListener('error', () => rej(new Error('could not load ' + src)));
-    document.head.appendChild(s);
-  });
-let booted: Promise<void> | null = null;
-export function bootTargets(): Promise<void> {
-  if (booted) return booted;
-  Object.assign(window, {
-    clamp,
-    smooth,
-    VARIANT: Object.fromEntries(Object.entries(VARIANTS).map(([k, v]) => [k, { title: v.title, accent: v.accent }])),
-    EDIT: { variant: 'wyhi' },
-  });
-  booted = (async () => {
-    if (!window.BRAND) await loadScript('/assets/brand.js');
-    if (!window.buildTarget) await loadScript('/js/targets.js');
-  })();
-  return booted;
-}
-// MEDIA is a top-level `let` in targets.js: only code evaluated in the global scope can assign it
-// oxlint-disable-next-line no-new-func -- deliberate: reaches a classic script's top-level binding
-const assignMedia = new Function('m', 'MEDIA = m;') as (m: MediaItem[]) => void;
-export const setMedia = (list: MediaItem[]) => assignMedia(list);
-export const setTargetVariant = (v: Variant) => {
-  (window.EDIT ??= { variant: v }).variant = v;
-};
-/** reload these subjects' video files on their next build (a new RGB-D version, a removed clip) */
-export const forgetVideos = (ids: string[]) => {
-  for (const id of ids) window.forgetVideo?.(id);
+export const setTargetVariant = (variant: Variant): void => setVariantAccent(variant);
+
+export const forgetVideos = (ids: string[]): void => {
+  for (const id of ids) forgetVideo(id);
 };
 
-/** GPU targets by subject id, built on demand */
 export interface Targets {
   TG: Record<string, GpuTarget>;
   ensure(id: string): Promise<GpuTarget>;
-  /** builds each (failures are logged, not thrown) */
   ensureAll(ids: string[]): Promise<void>;
   drop(ids: string[]): void;
-  /** targets still building */
   readonly building: number;
 }
-export function createTargets(E: Engine, onStatus?: (s: string) => void): Targets {
-  const TG: Record<string, GpuTarget> = {},
-    pending: Record<string, Promise<GpuTarget>> = {};
+
+export function createTargets(engine: Engine, onStatus?: (status: string) => void): Targets {
+  const built: Record<string, GpuTarget> = {};
+  const pending: Record<string, Promise<GpuTarget>> = {};
   const label = (id: string) => ELEMENTS[id] || id;
   return {
-    TG,
+    TG: built,
     ensure(id) {
-      if (TG[id]) return Promise.resolve(TG[id]);
+      const ready = built[id];
+      if (ready) return Promise.resolve(ready);
       if (!pending[id]) {
-        const build = window.buildTarget;
-        if (!build) return Promise.reject(new Error('/js/targets.js is not loaded'));
         onStatus?.(`Building ${label(id)}…`);
-        pending[id] = build(id)
-          .then(T => {
-            TG[id] = E.upload(T);
+        pending[id] = buildTarget(id)
+          .then(data => {
+            const uploaded = engine.upload(data);
+            built[id] = uploaded;
             delete pending[id];
             onStatus?.('');
-            return TG[id];
+            return uploaded;
           })
-          .catch((e: unknown) => {
+          .catch((error: unknown) => {
             delete pending[id];
-            onStatus?.(`Could not build ${label(id)}: ${errMsg(e)}`);
-            throw e;
+            onStatus?.(`Could not build ${label(id)}: ${errMsg(error)}`);
+            throw error;
           });
       }
       return pending[id];
@@ -94,39 +53,41 @@ export function createTargets(E: Engine, onStatus?: (s: string) => void): Target
       for (const id of ids) {
         try {
           await this.ensure(id);
-        } catch (e) {
-          console.warn(e);
+        } catch (error) {
+          console.warn(error);
         }
       }
     },
     drop(ids) {
-      for (const id of ids)
-        if (TG[id]) {
-          E.free(TG[id]);
-          delete TG[id];
-        }
+      for (const id of ids) {
+        const target = built[id];
+        if (!target) continue;
+        engine.free(target);
+        delete built[id];
+      }
     },
     get building() {
       return Object.keys(pending).length;
     },
   };
 }
-/* video timing: real speed (1×) from one bar before the clip (or run of clips) that shows it, looping from the start */
-export function videoTime(C: Compiled, media: MediaItem[], id: string, t: number): number {
-  const m = media.find(x => x.id === id),
-    dur = Math.max(0.5, m?.duration || 8) - 0.05,
-    cl = C.clips;
-  let k = cl.findIndex(c => c.subject === id && t >= c.t0 - BAR && t < c.t1 + 0.1);
-  if (k < 0)
-    k = Math.max(
+
+export function videoTime(compiled: Compiled, media: MediaItem[], id: string, t: number): number {
+  const item = media.find(entry => entry.id === id);
+  const duration = Math.max(0.5, item?.duration || 8) - 0.05;
+  const clips = compiled.clips;
+  let index = clips.findIndex(clip => clip.subject === id && t >= clip.t0 - BAR && t < clip.t1 + 0.1);
+  if (index < 0)
+    index = Math.max(
       0,
-      cl.findIndex(c => c.subject === id),
+      clips.findIndex(clip => clip.subject === id),
     );
-  let s = k;
-  while (s > 0 && cl[s - 1].subject === id) s--;
-  return Math.max(0, t - (cl[s].t0 - BAR)) % dur;
+  let first = index;
+  while (first > 0 && clips[first - 1].subject === id) first--;
+  return Math.max(0, t - (clips[first].t0 - BAR)) % duration;
 }
-/* preview playback rate: 1×, or 0 across a loop point so the preview re-seeks to the start instead of drifting */
-export const videoRate = (C: Compiled, media: MediaItem[], id: string, t: number): number =>
-  videoTime(C, media, id, t + 0.1) > videoTime(C, media, id, t) ? 1 : 0;
+
+export const videoRate = (compiled: Compiled, media: MediaItem[], id: string, t: number): number =>
+  videoTime(compiled, media, id, t + 0.1) > videoTime(compiled, media, id, t) ? 1 : 0;
+
 export { BEAT };

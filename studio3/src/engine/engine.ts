@@ -18,21 +18,13 @@ import { clamp } from '../model/song.ts';
 import type { Compiled, CompiledEmitter, FrameState } from '../model/derive.ts';
 import type { EmitterType, Emitter, LifeEase, Scene } from '../model/types.ts';
 import type { CamMats } from './frame.ts';
+import { DEPTH_REFERENCE_DISTANCE } from '../constants.ts';
 
 const orNum = (x: number, d: number) => (Number.isFinite(x) ? x : d);
 
-declare global {
-  interface Window {
-    /** depth reference distance, tunable from the console */
-    DREF?: number;
-  }
-}
-
 export const TW = 1024,
   TH = 512,
-  /** particle capacity */
   NMAX = TW * TH;
-/** '#rrggbb' → linear rgb */
 export const hexLin = (hex: string): [number, number, number] => {
   const n = parseInt(String(hex).slice(1), 16) || 0,
     lin = (c: number) => Math.pow(c / 255, 2.2);
@@ -41,7 +33,6 @@ export const hexLin = (hex: string): [number, number, number] => {
 const TYPES: Record<EmitterType, number> = { point: 0, box: 1, sphere: 2, disc: 3, layer: 4, logo: 5 },
   DIRS: Record<Emitter['dir'], number> = { outwards: 0, uniform: 1, directional: 2, disc: 3, motion: 4, trail: 5 };
 const Z4 = [0, 0, 0, 0];
-/** depth compositing: linear depth range of the front-surface buffer, and how far behind it a particle may sit unhidden */
 const ZFAR = 64,
   OCC_EPS = 0.03;
 const SIZEL: Record<Emitter['sizeLife'], number> = { constant: 0, grow: 1, shrink: 2, pulse: 3, ramp: 4 },
@@ -49,26 +40,21 @@ const SIZEL: Record<Emitter['sizeLife'], number> = { constant: 0, grow: 1, shrin
   COLM: Record<Emitter['colorMode'], number> = { single: 0, gradient: 1, layer: 2, layerRamp: 3 },
   EASE: Record<LifeEase, number> = { linear: 0, smooth: 1, in: 2, out: 3 };
 
-/** a video subject from /js/targets.js; the engine gives it a texture */
 export interface TargetVideo {
   el: HTMLVideoElement;
   tex: WebGLTexture | null;
 }
-/** a particle target from /js/targets.js: positions, colours, optional video and occlusion mask */
 export interface TargetData {
   pos: Float32Array;
   col: Uint8Array | Uint8ClampedArray;
-  /** brightness match between subjects */
   gain: number;
   video: TargetVideo | null;
   mask?: Uint8Array;
   maskW?: number;
   maskH?: number;
   zs?: number[];
-  /** focus point: the subject's median position (photos with a cut-out subject), in target space at depth relief 1 */
   fp?: number[];
 }
-/** a target uploaded to the GPU */
 export interface GpuTarget {
   g: number;
   video: TargetVideo | null;
@@ -80,7 +66,6 @@ export interface GpuTarget {
 }
 interface Program {
   p: WebGLProgram;
-  /** cached uniform location */
   u(name: string): WebGLUniformLocation | null;
 }
 interface RenderTarget {
@@ -89,7 +74,6 @@ interface RenderTarget {
   w: number;
   h: number;
 }
-/** particle state written by one evaluation: positions (RGBA32F) + colours (RGBA16F) */
 interface EvalSet {
   p: WebGLTexture;
   c: WebGLTexture;
@@ -105,7 +89,6 @@ interface EmitterGpu {
 interface PhysOptions {
   air: number;
   grav: number;
-  /** turbulence amount / scale */
   nt: number;
   ns: number;
   windAff?: number;
@@ -119,7 +102,6 @@ export interface Engine {
   upload(T: TargetData): GpuTarget;
   free(g: GpuTarget | undefined): void;
   updateVideo(g: GpuTarget | undefined): void;
-  /** per compiled project: motion table + emitter tables */
   prepare(C: Compiled): void;
   clear(): void;
   evalForm(
@@ -132,10 +114,7 @@ export interface Engine {
     t: number,
     eyeLocal: number[],
   ): void;
-  /** false when the emitter has no GPU buffers yet */
   evalEmitter(e: CompiledEmitter, slot: number, C: Compiled, t: number, src: GpuTarget | null): boolean;
-  /** depth compositing: the front surface of the image particles in eval set `slot`, seen by c1
-   * (call before beginDraw; with no image particles or "Solid subjects" at 0, compositing is off) */
   frontDepth(slot: number, C: Compiled, c1: CamMats, count: number, t: number, hasForm: boolean): void;
   beginDraw(): void;
   camU(pr: Program, c1: CamMats, c0: CamMats, sc: Scene, aper: number): void;
@@ -154,18 +133,11 @@ export interface Engine {
     e?: CompiledEmitter,
   ): void;
   endDraw(): void;
-  /** bloom, anamorphic streaks and the final grade to the canvas */
   finish(C: Compiled, t: number, fade: number, flash: number, core: number[], S: FrameState): void;
-  /** blocks until the GPU has finished the frame */
   sync(): void;
-  /** supersampling jitter for the next evalForm calls: amount = particle spacing at size byte 64 (0 = off), seed = pass */
   setJitter(amount: number, seed: number): void;
-  /** which streak segment of the frame's exposure the next draws are (0 = newest), of n in total */
   setSegment(index: number, n: number): void;
-  /** when on, finish() also renders the final image into a 16-bit float target (for readFrame16) */
   setOutput16(on: boolean): void;
-  /** the last finished frame as 16-bit RGB: W·H·3 values 0..65535, rows top-down, gamma-encoded like the canvas.
-   * The returned array is reused by the next call. Needs setOutput16(true) before finish(). */
   readFrame16(): Uint16Array<ArrayBuffer>;
 }
 
@@ -180,8 +152,6 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
   if (!gl.getExtension('EXT_color_buffer_float')) throw new Error('Float render targets are not supported.');
   gl.bindVertexArray(gl.createVertexArray());
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-  /* one instanced 4-vertex strip per particle (tried: one indexed triangle list instead, 2026-11-30 — same speed at
-     1080p, so the instancing is not the bottleneck; the streak draw is fill + per-vertex work) */
   const drawQuads = (n: number) => gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
   const prog = (vs: string, fs: string, name: string): Program => {
     const sh = (type: GLenum, src: string) => {
@@ -251,7 +221,6 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
     gl.deleteTexture(r.t);
     gl.deleteFramebuffer(r.f);
   };
-  /** a depth-only target (24-bit, sampled as a texture) for the front surface */
   const depthRt = (w: number, h: number): RenderTarget => {
     const t = mkTex(w, h, gl.DEPTH_COMPONENT24, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null, gl.NEAREST),
       f = gl.createFramebuffer();
@@ -286,7 +255,6 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
   const dummy = mkTex(1, 1, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([128, 128, 128, 255]), gl.LINEAR);
   const zeroMask = mkTex(1, 1, gl.R8, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array([0]), gl.LINEAR);
   const zeroF = mkTex(1, 1, gl.RGBA32F, gl.RGBA, gl.FLOAT, new Float32Array(4), gl.NEAREST);
-  /* supersampling jitter, and the optional 16-bit copy of the final image (master renders) */
   const jit = [0, 0],
     seg = [0, 1];
   let out16On = false,
@@ -295,8 +263,6 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
     read16 = new Uint16Array(0);
   let W = 0,
     H = 0,
-    /* frame targets: the HDR frame, the bloom chain (each half the size), the anamorphic streak buffer and the
-       half-resolution front depth (z, with zTmp for the closing filter) */
     frame: {
       hdr: RenderTarget;
       chain: RenderTarget[];
@@ -304,7 +270,6 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       z: RenderTarget;
       zTmp: RenderTarget;
     } | null = null,
-    /* depth compositing for the current segment: [on, depth range, tolerance (subject), softness, tolerance (plate)] */
     occ: [number, number, number, number, number] = [0, 64, 0.03, 0.05, 0.03],
     motTex: WebGLTexture | null = null,
     motStamp: number | null = null,
@@ -313,7 +278,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
     if (!frame) throw new Error('setSize() must be called before drawing');
     return frame;
   };
-  const EM = new Map<string, EmitterGpu>(); // emitter id → its GPU buffers and table
+  const EM = new Map<string, EmitterGpu>();
   const bindProgram = (pr: Program) => {
     gl.useProgram(pr.p);
     return pr;
@@ -361,7 +326,6 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         out16 = null;
       }
       if (frame) {
-        // release the previous size's targets (switching between preview and render sizes)
         freeRt(frame.hdr);
         freeRt(frame.ana);
         freeRt(frame.z);
@@ -499,11 +463,9 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         ['uLifeVar', sc.lifeVar / 100],
         ['uReform', sc.reform],
         ['uNST', sc.nscale],
-        ['uDref', typeof window.DREF === 'number' ? window.DREF : 3.2],
-        ['uMaskOcc', sc.solid > 0 ? 0 : 1], // depth compositing replaces the 2.5D mask occlusion
+        ['uDref', DEPTH_REFERENCE_DISTANCE],
+        ['uMaskOcc', sc.solid > 0 ? 0 : 1],
       ]);
-      // exact shortcuts (see FS_FORM): one target on both sides; no particle fast enough to tear off in its current or
-      // previous life cycle (the shader looks back up to 2 lives + the 1/30 s velocity window)
       const lifeMax = sc.life * (1 + sc.lifeVar / 100),
         gripMin = val('grip') * (1 - sc.gripVar / 100),
         calm = gripMin > 0 && C.airBoundMax(t - 2 * lifeMax - 0.05, t) < gripMin;
@@ -515,7 +477,6 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         zb = B.zs || [0, 0];
       gl.uniform2f(pr.u('uZsA'), za[0], za[1]);
       gl.uniform2f(pr.u('uZsB'), zb[0], zb[1]);
-      // volume thickness tapers to the subject's outline only where a real mask exists (zeroMask = none)
       gl.uniform2f(pr.u('uHasMask'), A.mask && A.mask !== zeroMask ? 1 : 0, B.mask && B.mask !== zeroMask ? 1 : 0);
       gl.uniform3f(pr.u('uEye'), eyeLocal[0], eyeLocal[1], eyeLocal[2]);
       gl.uniform3f(pr.u('uC'), 0, 0.1, 0.12);
@@ -537,7 +498,6 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       const swc = S.swc || Z4;
       gl.uniform2f(pr.u('uSwC'), swc[0], swc[1]);
       gl.uniform2f(pr.u('uJit'), jit[0], jit[1]);
-      // ambient forces (always on) and the photo / video edge feather
       const edge = (g: GpuTarget) => (g.video ? 2 : g.mask !== zeroMask ? 1 : 0);
       f1(pr, [
         ['uTurbA', S.aTurb * val('turb')],
@@ -545,7 +505,6 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         ['uLiftA', S.aLift],
         ['uGlowA', S.aGlow],
         ['uDustK', S.dustK],
-        // motion push (a project saved before these params existed reads NaN: use the defaults)
         ['uPush', Math.max(0, orNum(val('push'), 1))],
         ['uPushSwirl', Math.max(0, orNum(val('pushSwirl'), 0.6))],
         ['uPushFade', clamp(orNum(val('pushFade'), 0.5), 0, 1)],
@@ -612,8 +571,6 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
     frontDepth(slot, C, c1, count, t, hasForm) {
       const solid = C.P.scene.solid / 100,
         { z, zTmp } = targets();
-      // particles closer than the volume thickness to the front belong to the same surface and never hide each other;
-      // background-plate particles are spread through only 0.35x the thickness, so they get a tighter tolerance
       const thick = Math.max(0, C.val('thick', t));
       occ = [hasForm && solid > 0 ? 1 : 0, ZFAR, OCC_EPS + thick, 0.05 / Math.max(solid, 0.05), OCC_EPS + 0.35 * thick];
       if (!occ[0]) return;
@@ -637,7 +594,6 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         ['uFar', ZFAR],
       ]);
       drawQuads(count);
-      // closing: fill pinholes between particles (min), then restore the silhouette (max)
       gl.depthFunc(gl.ALWAYS);
       pr = bindProgram(P.close);
       for (const [src, dst, max] of [
@@ -714,7 +670,6 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         ['uSpdHi', Math.max(sc.spdhi, sc.spdlo + 0.05)],
         ['uSpdAmt', isForm ? sc.spdamt / 100 : 0],
         ['uWt', wt * ln],
-        // image particles carry their own flags; continuous emitters fade behind the subject, bursts always glow
         ['uOccMode', isForm ? 0 : e?.mode === 'explode' ? 2 : 1],
       ]);
       drawQuads(count);
@@ -724,8 +679,6 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
     },
     finish(C, t, fade, flash, core, S) {
       if (out16On && !out16) {
-        // created before any texture is bound for the passes below (mkTex binds on the active unit).
-        // 32-bit float: half float keeps only ~11 bits near white, too coarse for a 10-bit master
         const t32 = mkTex(W, H, gl.RGBA32F, gl.RGBA, gl.FLOAT, null, gl.NEAREST),
           f32 = gl.createFramebuffer();
         gl.bindFramebuffer(gl.FRAMEBUFFER, f32);
@@ -749,12 +702,11 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       });
       const anaAmt = C.val('ana', t) ?? 0.5;
       if (anaAmt > 0.001) {
-        // before the up-sample adds the haze into chain[1]: streaks come from the hottest light only
         pr = bindProgram(P.ana);
         gl.bindFramebuffer(gl.FRAMEBUFFER, ana.f);
         gl.viewport(0, 0, ana.w, ana.h);
         bindT(pr, 'uT', chain[1].t, 0);
-        bindT(pr, 'uL', chain[3].t, 1); // local mean: the streak source is high-passed against it
+        bindT(pr, 'uL', chain[3].t, 1);
         gl.uniform1f(pr.u('uStep'), 0.0042);
         gl.uniform1f(pr.u('uThr'), 0.9);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -786,7 +738,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         ['uEx', 1.12 * Math.pow(2, C.val('exposure', t)) * (1 - (S.dip || 0))],
         ['uAna', anaAmt > 0.001 ? 2.2 * anaAmt : 0],
         ['uCA', 0.012 * (sc.ca ?? 0.35)],
-        ['uGrain', 0.012 * orNum(C.val('grain', t), 1)], // 'grain' (×, default 1): hidden param for codec tests
+        ['uGrain', 0.012 * orNum(C.val('grain', t), 1)],
         ['uT', Math.floor(t * 60) * 0.731],
         ['uFade', fade],
         ['uFlash', flash],
@@ -805,7 +757,6 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       gl.uniform3f(pr.u('uLook'), lk[0] / ll, lk[1] / ll, lk[2] / ll);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       if (out16On) {
-        // the same composite once more, into a float target: a 16-bit master frame with no 8-bit rounding
         gl.bindFramebuffer(gl.FRAMEBUFFER, out16!.f);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -836,7 +787,6 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, out16.f);
       gl.readPixels(0, 0, W, H, gl.RGBA, gl.FLOAT, read32);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
-      // RGBA float, bottom-up → RGB 0..65535, top-down
       const f = read32,
         o = read16,
         row = W * 3;

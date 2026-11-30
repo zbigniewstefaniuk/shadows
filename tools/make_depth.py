@@ -2,7 +2,7 @@
 
 Single photo (used by the studio server's asset manager):
     D:\\depth-ai\\venv\\Scripts\\python.exe -I tools\\make_depth.py <in.jpg> <out_dir> <id>
-  writes <out_dir>\\<id>_depthL.png  16-bit depth packed as R = high byte, G = low byte (what js/targets.js loadDepth prefers)
+  writes <out_dir>\\<id>_depthL.png  16-bit depth packed as R = high byte, G = low byte (what studio3/src/targets/depthLayers.ts loadDepth prefers)
          <out_dir>\\<id>_depth.png   8-bit grey copy (fallback / thumbnail; media.json "depth" points here)
   prints one JSON line: {"ok": true, "depthL": ..., "depth": ..., "w": .., "h": .., "seconds": ..}; exit code 1 + {"ok": false, "error": ...} on failure
 

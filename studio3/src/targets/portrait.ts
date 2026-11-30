@@ -1,0 +1,169 @@
+import { clamp, smooth } from '../model/song.ts';
+import { NMAX, type TargetData } from '../engine/engine.ts';
+import { DEPTH_REFERENCE_DISTANCE } from '../constants.ts';
+import { coverDepth, depthLayers, GEO_SUBJECT_Z, type FrameGeo, type LoadedDepth } from './depthLayers.ts';
+import {
+  BASE_SIZE,
+  buildInverseCdf,
+  coverPixels,
+  hash01,
+  newTarget,
+  sampleInverseCdf,
+  setParticle,
+  type PixelSource,
+} from './sampling.ts';
+
+const GRID_WIDTH = 900;
+const GRID_HEIGHT = 1200;
+const BACKGROUND_DENSITY = 0.25;
+const MARGIN_DENSITY = 0.6 * BACKGROUND_DENSITY;
+const VOLUME_DENSITY = 0.3;
+const OVERSCAN = 0.08;
+const MAX_LAYER_SIZE = 200;
+const MAX_SIZE = 255;
+const PLATE_PICK_SEED = 7071 / 10000;
+
+const mirrorIndex = (q: number, size: number): number => {
+  const wrapped = ((q % (2 * size)) + 2 * size) % (2 * size);
+  return wrapped < size ? wrapped : 2 * size - 1 - wrapped;
+};
+
+const luminance = (r: number, g: number, b: number): number =>
+  0.2126 * (r / 255) ** 2.2 + 0.7152 * (g / 255) ** 2.2 + 0.0722 * (b / 255) ** 2.2;
+
+const median = (values: number[]): number => {
+  values.sort((p, q) => p - q);
+  return values.length ? values[values.length >> 1] : 0;
+};
+
+function frameGeo(depth: LoadedDepth): FrameGeo | null {
+  if (!depth.geo) return null;
+  const coverScale = Math.max(GRID_WIDTH / depth.bitmap.width, GRID_HEIGHT / depth.bitmap.height);
+  return { ...depth.geo, halfHeightTan: GRID_HEIGHT / 2 / coverScale / depth.geo.focalPixels };
+}
+
+export function portrait(image: PixelSource, depth: LoadedDepth, focusX?: number, focusY?: number): TargetData {
+  const width = GRID_WIDTH;
+  const height = GRID_HEIGHT;
+  const count = width * height;
+  const layers = depthLayers(
+    coverPixels(image, width, height, focusX, focusY),
+    coverDepth(depth, width, height, focusX, focusY),
+    width,
+    height,
+    frameGeo(depth),
+  );
+  const target = newTarget();
+  const marginX = Math.round(OVERSCAN * width);
+  const marginY = Math.round(OVERSCAN * height);
+  const extendedWidth = width + 2 * marginX;
+  const extendedHeight = height + 2 * marginY;
+  const volumeShare = (k: number): number =>
+    layers.volume && layers.volume[k] > 0 ? VOLUME_DENSITY * smooth(layers.volume[k] / 0.12) : 0;
+  const density = new Float32Array(extendedWidth * extendedHeight);
+  let total = 0;
+  for (let ye = 0; ye < extendedHeight; ye++)
+    for (let xe = 0; xe < extendedWidth; xe++) {
+      const x = xe - marginX;
+      const y = ye - marginY;
+      const k = y * width + x;
+      const value =
+        x >= 0 && x < width && y >= 0 && y < height
+          ? BACKGROUND_DENSITY + layers.foreground[k] + volumeShare(k)
+          : MARGIN_DENSITY;
+      density[ye * extendedWidth + xe] = value;
+      total += value;
+    }
+  const cdf = buildInverseCdf(density, extendedWidth, extendedHeight);
+  const mean = total / count;
+  const layerSize = (share: number) => Math.min(MAX_LAYER_SIZE, Math.round(BASE_SIZE * Math.sqrt(mean / share)));
+  const sizeAt = (share: number, z: number) =>
+    layers.realScale
+      ? Math.min(
+          MAX_SIZE,
+          Math.round(
+            layerSize(share) *
+              clamp((DEPTH_REFERENCE_DISTANCE - z) / (DEPTH_REFERENCE_DISTANCE - GEO_SUBJECT_Z), 0.6, 1.9),
+          ),
+        )
+      : layerSize(share);
+  let lightSum = 0;
+  let lightCount = 0;
+  const focusXs: number[] = [];
+  const focusYs: number[] = [];
+  const focusZs: number[] = [];
+  const plate = layers.plate;
+  for (let i = 0; i < NMAX; i++) {
+    const sample = sampleInverseCdf(cdf, i);
+    const u = (sample.column - marginX + sample.fractionX) / width;
+    const v = (sample.row - marginY + sample.fractionY) / height;
+    const x = sample.column - marginX;
+    const y = sample.row - marginY;
+    if (x < 0 || x >= width || y < 0 || y >= height) {
+      const k = mirrorIndex(y, height) * width + mirrorIndex(x, width);
+      const z = plate[4 * k + 3];
+      const rayScale = (DEPTH_REFERENCE_DISTANCE - z) / DEPTH_REFERENCE_DISTANCE;
+      const fade =
+        (1 - smooth(x < 0 ? -x / marginX : x >= width ? (x - width + 1) / marginX : 0)) *
+        (1 - smooth(y < 0 ? -y / marginY : y >= height ? (y - height + 1) / marginY : 0));
+      setParticle(target, i, {
+        x: (u * 2 - 1) * 0.75 * rayScale,
+        y: (1 - 2 * v) * rayScale,
+        z,
+        w: 0.25,
+        r: plate[4 * k] * fade,
+        g: plate[4 * k + 1] * fade,
+        b: plate[4 * k + 2] * fade,
+        size: sizeAt(MARGIN_DENSITY, z),
+      });
+      continue;
+    }
+    const k = y * width + x;
+    const front = layers.foreground[k];
+    const volume = volumeShare(k);
+    const pick = hash01(i * PLATE_PICK_SEED + 11.3) * (BACKGROUND_DENSITY + front + volume);
+    const onPlate = front > 0.5 && pick < BACKGROUND_DENSITY;
+    const inVolume = !onPlate && volume > 0 && pick < BACKGROUND_DENSITY + volume;
+    const usePlate = onPlate || layers.ring[k] === 1;
+    const source = usePlate ? plate : layers.color;
+    const sourceIndex = usePlate ? 4 * k : 3 * k;
+    const depthIntoBody = inVolume ? hash01(i * 1.618 + 4.2) : 0;
+    const shade = 1 - 0.15 * depthIntoBody;
+    const z = onPlate
+      ? plate[4 * k + 3]
+      : layers.z[k] - depthIntoBody * (inVolume && layers.volume ? layers.volume[k] : 0);
+    const rayScale = (DEPTH_REFERENCE_DISTANCE - z) / DEPTH_REFERENCE_DISTANCE;
+    const r = source[sourceIndex];
+    const g = source[sourceIndex + 1];
+    const b = source[sourceIndex + 2];
+    setParticle(target, i, {
+      x: (u * 2 - 1) * 0.75 * rayScale,
+      y: (1 - 2 * v) * rayScale,
+      z,
+      w: onPlate ? 0.25 : 0.25 + 0.75 * front,
+      r: r * shade,
+      g: g * shade,
+      b: b * shade,
+      size: sizeAt(
+        onPlate ? BACKGROUND_DENSITY : inVolume ? volume : front > 0.5 ? front : BACKGROUND_DENSITY + front,
+        z,
+      ),
+    });
+    if (front > 0.5 && !onPlate && !inVolume && i % 7 === 0) {
+      lightSum += luminance(r, g, b);
+      lightCount++;
+      if (i % 49 === 0) {
+        focusXs.push(target.pos[4 * i]);
+        focusYs.push(target.pos[4 * i + 1]);
+        focusZs.push(z);
+      }
+    }
+  }
+  if (focusZs.length > 50) target.fp = [median(focusXs), median(focusYs), median(focusZs)];
+  target.gain = clamp(0.2 / Math.max(0.02, lightSum / Math.max(1, lightCount)), 0.55, 2.4);
+  target.mask = layers.mask;
+  target.maskW = layers.maskWidth;
+  target.maskH = layers.maskHeight;
+  target.zs = layers.occlusionDepths;
+  return target;
+}

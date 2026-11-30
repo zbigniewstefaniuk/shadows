@@ -1,0 +1,419 @@
+import { clamp, smooth } from '../model/song.ts';
+import type { MediaItem } from '../model/types.ts';
+import { DEPTH_REFERENCE_DISTANCE } from '../constants.ts';
+import {
+  blur121,
+  boxBlur,
+  capThin,
+  histogramPercentile,
+  pushPull,
+  rangeFilter,
+  softenSteps,
+  splitDepth,
+} from './imageOps.ts';
+
+const GEO_PRIOR_SHIFT = 0.5;
+const GEO_PRIOR_FOV_DEGREES = 18;
+export const GEO_SUBJECT_Z = 0.15;
+const GEO_FAR = 2.2;
+const GEO_NEAR = 0.45;
+const GEO_SUBJECT_GAIN_MAX = 1.6;
+const BITMAP_OPTIONS: ImageBitmapOptions = { colorSpaceConversion: 'none', premultiplyAlpha: 'none' };
+
+export interface DepthGeo {
+  shift: number;
+  focalPixels: number;
+  metresScale: number;
+  measured: boolean;
+}
+
+export interface FrameGeo extends DepthGeo {
+  halfHeightTan: number;
+}
+
+export interface LoadedDepth {
+  bitmap: ImageBitmap;
+  packed: boolean;
+  geo: DepthGeo | null;
+}
+
+interface GeoJson {
+  a: number;
+  b: number;
+  fpx: number;
+}
+
+const isGeoJson = (value: unknown): value is GeoJson =>
+  typeof value === 'object' &&
+  value !== null &&
+  typeof (value as GeoJson).a === 'number' &&
+  typeof (value as GeoJson).b === 'number' &&
+  typeof (value as GeoJson).fpx === 'number';
+
+async function fetchBitmap(url: string): Promise<ImageBitmap | null> {
+  try {
+    const response = await fetch(url);
+    if (!response.ok) return null;
+    return await createImageBitmap(await response.blob(), BITMAP_OPTIONS);
+  } catch {
+    return null;
+  }
+}
+
+async function fetchGeo(url: string): Promise<GeoJson | null> {
+  try {
+    const response = await fetch(url);
+    if (!response.ok) return null;
+    const json: unknown = await response.json();
+    return isGeoJson(json) ? json : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function loadDepth(media: MediaItem, legacy = false): Promise<LoadedDepth> {
+  if (!media.depth) throw new Error('no depth map for ' + media.id);
+  const base = media.depth.replace(/_depth\.png$/, '');
+  if (!legacy) {
+    const bitmap = await fetchBitmap(base + '_depthL.png');
+    if (bitmap) {
+      const json = await fetchGeo(base + '_geo.json');
+      const geo: DepthGeo =
+        json && json.a > 0 && json.fpx > 0
+          ? { shift: json.b / json.a, focalPixels: json.fpx, metresScale: 1 / json.a, measured: true }
+          : {
+              shift: GEO_PRIOR_SHIFT,
+              focalPixels: (0.5 * bitmap.width) / Math.tan((GEO_PRIOR_FOV_DEGREES * Math.PI) / 360),
+              metresScale: 0,
+              measured: false,
+            };
+      return { bitmap, packed: true, geo };
+    }
+  }
+  const small = await fetchBitmap(media.depth);
+  if (small) return { bitmap: small, packed: false, geo: null };
+  const large = await fetchBitmap(base + '_depthL.png');
+  if (large) return { bitmap: large, packed: true, geo: null };
+  throw new Error('could not load the depth map for ' + media.id);
+}
+
+export function coverDepth(
+  depth: LoadedDepth,
+  width: number,
+  height: number,
+  focusX = 0.5,
+  focusY = 0.5,
+): Float32Array {
+  const sourceWidth = depth.bitmap.width;
+  const sourceHeight = depth.bitmap.height;
+  const canvas = document.createElement('canvas');
+  canvas.width = sourceWidth;
+  canvas.height = sourceHeight;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  if (!context) throw new Error('no 2d canvas');
+  context.drawImage(depth.bitmap, 0, 0);
+  const pixels = context.getImageData(0, 0, sourceWidth, sourceHeight).data;
+  const source = new Float32Array(sourceWidth * sourceHeight);
+  for (let k = 0; k < sourceWidth * sourceHeight; k++)
+    source[k] = depth.packed ? (pixels[4 * k] * 256 + pixels[4 * k + 1]) / 65535 : pixels[4 * k] / 255;
+  const scale = Math.max(width / sourceWidth, height / sourceHeight);
+  const offsetX = clamp(width / 2 - focusX * sourceWidth * scale, width - sourceWidth * scale, 0);
+  const offsetY = clamp(height / 2 - focusY * sourceHeight * scale, height - sourceHeight * scale, 0);
+  const out = new Float32Array(width * height);
+  for (let y = 0; y < height; y++) {
+    const sy = clamp((y + 0.5 - offsetY) / scale - 0.5, 0, sourceHeight - 1);
+    const y0 = Math.floor(sy);
+    const y1 = Math.min(sourceHeight - 1, y0 + 1);
+    const ty = sy - y0;
+    for (let x = 0; x < width; x++) {
+      const sx = clamp((x + 0.5 - offsetX) / scale - 0.5, 0, sourceWidth - 1);
+      const x0 = Math.floor(sx);
+      const x1 = Math.min(sourceWidth - 1, x0 + 1);
+      const tx = sx - x0;
+      out[y * width + x] =
+        source[y0 * sourceWidth + x0] * ((1 - tx) * (1 - ty)) +
+        source[y0 * sourceWidth + x1] * (tx * (1 - ty)) +
+        source[y1 * sourceWidth + x0] * ((1 - tx) * ty) +
+        source[y1 * sourceWidth + x1] * (tx * ty);
+    }
+  }
+  return out;
+}
+
+interface GeoDepth {
+  z: Float32Array;
+  gain: number;
+  body: number;
+}
+
+function geoDepth(
+  depth: Float32Array,
+  foreground: Float32Array,
+  count: number,
+  geo: FrameGeo,
+  threshold: number,
+): GeoDepth {
+  const shift = geo.shift;
+  const subjectSamples: number[] = [];
+  for (let k = 0; k < count; k += 3) if (foreground[k] > 0.5) subjectSamples.push(depth[k] + shift);
+  subjectSamples.sort((a, b) => a - b);
+  const subjectInverse = subjectSamples.length ? subjectSamples[subjectSamples.length >> 1] : 0.8 + shift;
+  const inverseMin = Math.max(0.004, subjectInverse / 25);
+  const realGain = (DEPTH_REFERENCE_DISTANCE - GEO_SUBJECT_Z) / (DEPTH_REFERENCE_DISTANCE * geo.halfHeightTan);
+  const subjectGain = Math.min(realGain, GEO_SUBJECT_GAIN_MAX);
+  const backgroundGain = realGain - subjectGain;
+  const relativeDistance = (value: number) => subjectInverse / Math.max(value + shift, inverseMin);
+  const splitDistance = relativeDistance(threshold);
+  const z = new Float32Array(count);
+  for (let k = 0; k < count; k++) {
+    const distance = relativeDistance(depth[k]);
+    const offset = subjectGain * (distance - 1) + backgroundGain * Math.max(0, distance - splitDistance);
+    z[k] =
+      GEO_SUBJECT_Z - (offset > 0 ? GEO_FAR * Math.tanh(offset / GEO_FAR) : -GEO_NEAR * Math.tanh(-offset / GEO_NEAR));
+  }
+  const subjectMetres = geo.metresScale ? geo.metresScale / subjectInverse : 0;
+  const body = clamp(subjectMetres ? (subjectGain * 0.25) / subjectMetres : 0.1, 0.04, 0.2);
+  return { z, gain: subjectGain, body };
+}
+
+export interface DepthLayers {
+  threshold: number;
+  foreground: Float32Array;
+  z: Float32Array;
+  ring: Uint8Array;
+  plate: Float32Array;
+  color: Float32Array;
+  mask: Uint8Array;
+  maskWidth: number;
+  maskHeight: number;
+  occlusionDepths: number[];
+  volume: Float32Array | null;
+  realScale: boolean;
+}
+
+function snapEdges(depth: Float32Array, color: Float32Array, width: number, height: number): Float32Array {
+  const radius = 4;
+  const range = rangeFilter(depth, width, height, radius);
+  const snapped = depth.slice();
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const k = y * width + x;
+      const low = range.min[k];
+      const span = range.max[k] - low;
+      if (span < 0.08) continue;
+      const middle = low + span / 2;
+      const band = span * 0.2;
+      const value = depth[k];
+      let nearCount = 0;
+      let farCount = 0;
+      let nearDepth = 0;
+      let farDepth = 0;
+      let nearR = 0;
+      let nearG = 0;
+      let nearB = 0;
+      let farR = 0;
+      let farG = 0;
+      let farB = 0;
+      for (let j = Math.max(0, y - radius), endJ = Math.min(height - 1, y + radius); j <= endJ; j++)
+        for (let i = Math.max(0, x - radius), endI = Math.min(width - 1, x + radius); i <= endI; i++) {
+          const q = j * width + i;
+          const v = depth[q];
+          if (v > middle + band) {
+            nearCount++;
+            nearDepth += v;
+            nearR += color[3 * q];
+            nearG += color[3 * q + 1];
+            nearB += color[3 * q + 2];
+          } else if (v < middle - band) {
+            farCount++;
+            farDepth += v;
+            farR += color[3 * q];
+            farG += color[3 * q + 1];
+            farB += color[3 * q + 2];
+          }
+        }
+      if (!nearCount || !farCount) continue;
+      const r = color[3 * k];
+      const g = color[3 * k + 1];
+      const b = color[3 * k + 2];
+      const nearError = (r - nearR / nearCount) ** 2 + (g - nearG / nearCount) ** 2 + (b - nearB / nearCount) ** 2;
+      const farError = (r - farR / farCount) ** 2 + (g - farG / farCount) ** 2 + (b - farB / farCount) ** 2;
+      const front = 0.55 * (farError / (nearError + farError + 1)) + 0.45 * ((value - low) / span) > 0.5;
+      if (front ? value > middle + band : value < middle - band) continue;
+      snapped[k] = front ? nearDepth / nearCount : farDepth / farCount;
+    }
+  return snapped;
+}
+
+function smoothWithinSurfaces(depth: Float32Array, width: number, height: number): Float32Array {
+  const count = width * height;
+  let current = depth;
+  const temp = new Float32Array(count);
+  for (let iteration = 0; iteration < 2; iteration++) {
+    const out = new Float32Array(count);
+    for (let pass = 0; pass < 2; pass++) {
+      const source = pass ? temp : current;
+      const target = pass ? out : temp;
+      for (let y = 0; y < height; y++)
+        for (let x = 0; x < width; x++) {
+          const k = y * width + x;
+          const center = source[k];
+          let sum = 0;
+          let samples = 0;
+          for (let j = -2; j <= 2; j++) {
+            const v =
+              source[
+                pass
+                  ? Math.min(height - 1, Math.max(0, y + j)) * width + x
+                  : y * width + Math.min(width - 1, Math.max(0, x + j))
+              ];
+            if (Math.abs(v - center) < 0.035) {
+              sum += v;
+              samples++;
+            }
+          }
+          target[k] = sum / samples;
+        }
+    }
+    current = out;
+  }
+  return current;
+}
+
+function relief(
+  depth: Float32Array,
+  foreground: Float32Array,
+  threshold: number,
+  subjectHistogram: Float64Array,
+  backgroundHistogram: Float64Array,
+): Float32Array {
+  const capFront = Math.max(0.02, histogramPercentile(subjectHistogram, 0.985) - threshold);
+  const capBack = Math.max(0.02, threshold - histogramPercentile(backgroundHistogram, 0.015));
+  const gainFront = clamp(0.3 / Math.max(0.06, capFront), 0.25, 0.85);
+  const gainBack = clamp(0.5 / Math.max(0.06, capBack), 0.3, 1.1);
+  const pop = 0.3;
+  const z = new Float32Array(depth.length);
+  for (let k = 0; k < depth.length; k++) {
+    const excess = depth[k] - threshold;
+    z[k] =
+      (excess >= 0 ? gainFront * Math.min(excess, 1.1 * capFront) : gainBack * Math.max(excess, -1.1 * capBack)) -
+      pop * (1 - foreground[k]);
+  }
+  return z;
+}
+
+function bodyVolume(z: Float32Array, subject: Float32Array, width: number, height: number, body: number): Float32Array {
+  const count = width * height;
+  const subjectOnly = new Float32Array(count);
+  for (let k = 0; k < count; k++) subjectOnly[k] = subject[k] ? z[k] : 5;
+  const envelope = rangeFilter(subjectOnly, width, height, 25).min;
+  const envelopeWeight = new Float32Array(count);
+  const envelopeValue = new Float32Array(count);
+  const membership = new Float32Array(count);
+  for (let k = 0; k < count; k++) {
+    const valid = subject[k] && envelope[k] < 1.9;
+    envelopeWeight[k] = valid ? 1 : 0;
+    envelopeValue[k] = valid ? envelope[k] : 0;
+    membership[k] = subject[k];
+  }
+  let values: Float32Array = envelopeValue;
+  let weights: Float32Array = envelopeWeight;
+  let inside: Float32Array = membership;
+  for (let pass = 0; pass < 2; pass++) {
+    values = boxBlur(values, width, height, 12);
+    weights = boxBlur(weights, width, height, 12);
+  }
+  for (let pass = 0; pass < 3; pass++) inside = boxBlur(inside, width, height, 8);
+  const volume = new Float32Array(count);
+  for (let k = 0; k < count; k++) {
+    if (!subject[k]) continue;
+    const under = weights[k] > 0.05 ? values[k] / weights[k] : z[k];
+    const edge = 1 - smooth((inside[k] - 0.5) / 0.45);
+    volume[k] = Math.max(0, Math.min(z[k] - under, 0.35), body * edge);
+  }
+  return volume;
+}
+
+export function depthLayers(
+  pixels: Uint8ClampedArray,
+  depth: Float32Array,
+  width: number,
+  height: number,
+  geo: FrameGeo | null = null,
+): DepthLayers {
+  const count = width * height;
+  const color = new Float32Array(count * 3);
+  const raw = new Float32Array(count);
+  for (let k = 0; k < count; k++) {
+    raw[k] = depth[k];
+    color[3 * k] = pixels[4 * k];
+    color[3 * k + 1] = pixels[4 * k + 1];
+    color[3 * k + 2] = pixels[4 * k + 2];
+  }
+  const cleaned = smoothWithinSurfaces(snapEdges(raw, color, width, height), width, height);
+  const threshold = splitDepth(cleaned);
+  const foreground = new Float32Array(count);
+  const subject = new Float32Array(count);
+  const subjectHistogram = new Float64Array(256);
+  const backgroundHistogram = new Float64Array(256);
+  for (let k = 0; k < count; k++) {
+    const share = smooth((cleaned[k] - threshold + 0.06) / 0.06);
+    foreground[k] = share;
+    subject[k] = share > 0.5 ? 1 : 0;
+    (share > 0.5 ? subjectHistogram : backgroundHistogram)[Math.round(clamp(cleaned[k], 0, 1) * 255)]++;
+  }
+  const real = geo ? geoDepth(cleaned, foreground, count, geo, threshold) : null;
+  const z = real ? real.z : relief(cleaned, foreground, threshold, subjectHistogram, backgroundHistogram);
+  const thinCaps = real ? [0.1, 0.15] : [0.03, 0.03];
+  const stepCaps = real ? [0.2, 0.35] : [0.04, 0.04];
+  capThin(z, k => subject[k] === 1, width, height, 16, thinCaps[0]);
+  capThin(z, k => subject[k] === 0, width, height, 16, thinCaps[1]);
+  softenSteps(z, k => subject[k] === 1, width, height, 14, stepCaps[0]);
+  softenSteps(z, k => subject[k] === 0, width, height, 14, stepCaps[1]);
+  const volume = real ? bodyVolume(z, subject, width, height, real.body) : null;
+  const dilated = rangeFilter(subject, width, height, 2).max;
+  const ring = new Uint8Array(count);
+  const plateWeight = new Float32Array(count);
+  const plateSource = new Float32Array(count * 4);
+  for (let k = 0; k < count; k++) {
+    ring[k] = dilated[k] > 0 && !subject[k] ? 1 : 0;
+    plateWeight[k] = dilated[k] > 0 ? 0 : 1;
+    plateSource[4 * k] = color[3 * k];
+    plateSource[4 * k + 1] = color[3 * k + 1];
+    plateSource[4 * k + 2] = color[3 * k + 2];
+    plateSource[4 * k + 3] = z[k];
+  }
+  const plate = pushPull(plateSource, plateWeight, width, height, 4);
+  const maskWidth = Math.ceil(width / 3);
+  const maskHeight = Math.ceil(height / 3);
+  const coarse = new Float32Array(maskWidth * maskHeight);
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++)
+      coarse[Math.floor(y / 3) * maskWidth + Math.floor(x / 3)] += subject[y * width + x] / 9;
+  const blurred = blur121(coarse, maskWidth, maskHeight, 1);
+  const mask = new Uint8Array(maskWidth * maskHeight);
+  for (let k = 0; k < blurred.length; k++) mask[k] = Math.round(clamp(blurred[k], 0, 1) * 255);
+  const outline: number[] = [];
+  for (let y = 3; y < height - 3; y += 2)
+    for (let x = 3; x < width - 3; x += 2) {
+      const k = y * width + x;
+      if (subject[k] && (!subject[k - 3] || !subject[k + 3] || !subject[k - 3 * width] || !subject[k + 3 * width]))
+        outline.push(z[k]);
+    }
+  outline.sort((a, b) => a - b);
+  const outlineQuantile = (share: number) => (outline.length ? outline[Math.floor(share * (outline.length - 1))] : 0);
+  return {
+    threshold,
+    foreground,
+    z,
+    ring,
+    plate,
+    color: blur121(color, width, height, 3),
+    mask,
+    maskWidth,
+    maskHeight,
+    occlusionDepths: [outlineQuantile(0.35), outlineQuantile(0.65)],
+    volume,
+    realScale: real !== null,
+  };
+}

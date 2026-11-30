@@ -4,13 +4,13 @@
   writes assets/media/<id>_geo.json  {"a", "b", "fpx", "fov", "w", "h", "r2", "kept", "zs", "model"}
   prints one JSON line per photo; a photo whose fit fails gets no _geo.json (the studio keeps its old depth path for it).
 
-Why: Depth Anything (the studio's depth) is relative. It says what is in front of what, never how far, so js/targets.js used
+Why: Depth Anything (the studio's depth) is relative. It says what is in front of what, never how far, so the studio used
 to squash every photo into the same thin slab (subject ~0.28 deep, background a flat card ~0.5 behind it). Depth Pro
 measures metres and the field of view, but its maps are less dependable (on p6 it put the whole frame at ~1 m), so it is
 used only for the SCALE: inverse depth 1/Z (1/m) is fitted as an affine function of the Large model's map,
     1/Z = a * dL + b          dL = <id>_depthL.png (16-bit, near = 1)
 robustly (outliers trimmed by 3 MAD, three rounds). The Large map keeps the shape; a, b and the focal length give the
-real distances. js/targets.js reads the json and the 16-bit map (depthLayers: metric step 4).
+real distances. studio3/src/targets/depthLayers.ts (loadDepth, geoDepth) reads the json and the 16-bit map.
 fpx = focal length in source pixels (Depth Pro's horizontal field of view over the photo's width).
 A photo without <id>_depthL.png gets one first (make_depth.Depth; its 8-bit <id>_depth.png is left alone).
 """

@@ -4,17 +4,35 @@ import { evalKeys, trackFrom, type Lerpable } from './ease.ts';
 import { CAMP, LOOKS, VARIANTS, MPH, type VariantInfo } from './project.ts';
 import type { Clip, Emitter, Project, TransKind } from './types.ts';
 import { applyTransition, variationFor, type Variation } from './transitions.ts';
+import { CAMERA_FLOAT, GOLDEN_ANGLE_RADIANS } from '../constants.ts';
 
-/** a clip with its time range in seconds */
+const FLOAT_WEIGHT_TOTAL = CAMERA_FLOAT.weights.reduce((sum, weight) => sum + weight, 0);
+
+function floatWave(time: number, channel: number): number {
+  let sum = 0;
+  CAMERA_FLOAT.frequenciesHz.forEach((hz, harmonic) => {
+    const phase = (channel * CAMERA_FLOAT.frequenciesHz.length + harmonic) * GOLDEN_ANGLE_RADIANS;
+    sum += (CAMERA_FLOAT.weights[harmonic] ?? 0) * Math.sin(2 * Math.PI * hz * time + phase);
+  });
+  return sum / FLOAT_WEIGHT_TOTAL;
+}
+
+function addCameraFloat(pose: number[], time: number, amount: number): void {
+  const sway = amount * CAMERA_FLOAT.swayRadians * floatWave(time, 0);
+  pose[0] += sway;
+  pose[6] += sway;
+  pose[1] += amount * CAMERA_FLOAT.riseRadians * floatWave(time, 1);
+  pose[2] *= 1 + amount * CAMERA_FLOAT.breatheShare * floatWave(time, 2);
+  pose[3] += amount * CAMERA_FLOAT.liftUnits * floatWave(time, 3);
+  pose[4] += amount * CAMERA_FLOAT.rollRadians * floatWave(time, 4);
+}
+
 export interface CompiledClip extends Clip {
   t0: number;
   t1: number;
 }
-/** a transition into a clip, in seconds */
 export interface TransitionSpan {
-  /** anticipation starts */
   t0: number;
-  /** the cut */
   tb: number;
   t1: number;
   a: string;
@@ -22,12 +40,9 @@ export interface TransitionSpan {
   kind: TransKind;
   debris: number;
   clip: string;
-  /** per-cut variation (seed, mirror, sweep angle, radial centre) */
   v: Variation;
-  /** the film's opening transition (out of the nebula) */
   intro: boolean;
 }
-/** what the image is doing at one instant: subjects a → b, the morph between them and the frame's look */
 export interface FrameState {
   a: string;
   b: string;
@@ -39,54 +54,37 @@ export interface FrameState {
   lift: number;
   collapse: number;
   glow: number;
-  /** shutter multiplier */
   shut: number;
   ring: number;
   ringR: number;
   flash: number;
   bell: number;
-  /** exposure dip after a flash */
   dip: number;
-  /** 0 = morph, 1 = burn off / condense (photos) */
   mode: number;
   local: number;
   ign: number;
   fo: number;
-  /** wavefront: sweep direction xyz + width */
   sw: number[];
-  /** flow: xyz + strength */
   fl: number[];
-  /** noise seed of this cut */
   seed: number;
-  /** centre of a radial wavefront */
   swc: number[];
-  /** one particle's flight, share of the transition */
   lo: number;
-  /** lag of B behind the wavefront, share of the transition */
   hand: number;
-  /** light / relief swell riding the wavefront */
   crest: number;
   wave: number;
-  /** curl-noise share of the flow */
   curl: number;
-  /** depth parallax of the flow */
   fz: number;
-  /** ambient forces: always on (base drift, gap and build ramps), never gated to particles in flight */
   aTurb: number;
   aSwirl: number;
   aLift: number;
   aGlow: number;
-  /** aperture boost and focus shift (rack-focus transitions) */
   defocus: number;
   fshift: number;
-  /** brightness of dust particles: the opening keeps the void dark until the ignition */
   dustK: number;
   debris: number;
-  /** world time (slow-motion clock) */
   w: number;
   mono: number;
   tint: number[];
-  /** Color Vibrance boost */
   cv: number;
   aper: number;
   bg: number;
@@ -96,74 +94,55 @@ export interface CompiledEmitter extends Emitter {
   t0: number;
   t1: number;
   tBurst: number;
-  /** [from, to] pairs (seconds) when any of its particles can be alive */
   live: number[];
-  /** 60 Hz table: row 0 pos xyz + rate, row 1 velocity, opacity, brightness */
   table: Float32Array;
   rateMax: number;
   pool: number;
   maxLife: number;
   stamp: number;
 }
-/** a project compiled into everything the engine needs per frame (times in seconds) */
 export interface Compiled {
   P: Project;
   clips: CompiledClip[];
   clipAt(t: number): CompiledClip;
   stateAt(t: number): FrameState;
-  /** [azimuth, elevation, distance, target y, roll, fov, subject turn] */
   camAt(t: number): number[];
-  /** the subject transform: 3 rows of [m0, m1, m2, translation] */
   motionAt(t: number): number[][];
   driftAt(t: number): number[];
-  /** fastest air speed any part of the image feels, mph */
   speedAt(t: number): number;
-  /** how fast the layer itself moves (its fastest point, wind not counted), mph: the speed checker */
   layerSpeedAt(t: number): number;
-  /** a scene parameter (keyframed or static) at a time */
   val(path: string, t: number): number;
   TR: TransitionSpan[];
-  /** GPU motion table: 4 rows × NT texels (matrix rows, wind xyz + world time) */
   mot: Float32Array;
   drift: Float32Array;
   speed: Float32Array;
   layerSpeed: Float32Array;
-  /** per table step: an upper bound on the air speed any image particle can feel, mph */
   airBound: Float32Array;
   airBoundMax(t0: number, t1: number): number;
   speedCurve: Float32Array;
-  /** table length */
   NT: number;
   emitters: CompiledEmitter[];
   variant: VariantInfo;
   motionSig: string;
   motStamp: number;
-  /** changes whenever the motion table does */
   stamp: number;
-  /** wind [x, y, z, speed] in scene units / s */
   windAtVec(t: number): number[];
   worldAt(t: number): number;
 }
-/** the emitter fields that hold numbers (the ones that can be keyframed) */
 type NumericEmitterKey = { [K in keyof Emitter]: Emitter[K] extends number ? K : never }[keyof Emitter];
 
-/* Compiles a project into everything the engine needs per frame. Rebuilt on every edit (cheap: ~10 ms). */
 export const TABLE_HZ = 60;
-/** an emitter has particles that can be alive around t (± the shutter) */
 export const emitterLive = (e: CompiledEmitter, t: number) => {
   for (let k = 0; k < e.live.length; k += 2) if (t + 0.1 >= e.live[k] && t - 0.1 <= e.live[k + 1]) return true;
   return false;
 };
-/** the farthest an image particle's rest position can sit from the layer origin (generous: relief, overscan, volume) */
 const AIR_R = 4;
-/* share of image particles tearing off at a given air speed: grips are spread evenly over grip × (1 ± variance) */
 export const tearShare = (speed: number, grip: number, variancePct: number) => {
   const v = variancePct / 100,
     lo = grip * (1 - v),
     hi = grip * (1 + v);
   return hi - lo < 1e-6 ? (speed > grip ? 1 : 0) : clamp((speed - lo) / (hi - lo), 0, 1);
 };
-/** reuses unchanged motion / emitter tables from `prev` */
 export function compile(P: Project, prev: Compiled | null = null): Compiled {
   const clips: CompiledClip[] = P.clips.map(c => ({
     ...c,
@@ -182,7 +161,6 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
     lead = 0.25 * easeLen,
     tail = 0.75 * easeLen;
 
-  /* ---- any parameter: keyframes (bars) or the static value ---- */
   const val = (path: string, t: number): number => {
     const k = P.anim[path];
     if (k && k.length) return evalKeys(k, tBar(t));
@@ -190,7 +168,6 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
     return Number(sc[path]);
   };
 
-  /* ---- per-clip state on eased keys around each cut ---- */
   const clipTrack = <V extends Lerpable>(f: (c: CompiledClip, k: number) => V) => {
     const keys: [number, V][] = [];
     clips.forEach((c, k) => {
@@ -225,13 +202,6 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
     inf,
   );
 
-  /* ---- camera: cubic Hermite through clip poses, never a jump ----
-     Photos and videos are 3:4 planes (half-size 0.75 × 1): a camera further than the "cover" distance shows their
-     borders as a floating rectangle. On media clips each move is re-scaled so its widest pose just covers the frame
-     (visible half-height COVER at the subject) and the other poses follow on a gentle curve (^0.6), so a push still
-     pushes and an orbit still orbits. Shapes (logo, titles, combo, nebula) keep their moves: they float by design.
-     COVER is 0.9 in a tall frame (the height binds: 9:16 has always used 0.9); in a wide frame the width binds, so
-     the visible half-width keeps the same 10% margin inside the plane: half-height ≤ 0.675 / aspect. */
   type Preset = (typeof CAMP)[keyof typeof CAMP];
   const aspect = P.format ? P.format.w / P.format.h : 9 / 16;
   const FLOATING = new Set(['nebula', 'title', 'js', 'eo', 'logo', 'combo']),
@@ -255,7 +225,7 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
       if (!p) framed.set(c.camera, (p = cover(base)));
       return p;
     },
-    cam: number[][] = []; // [t, az, el, dist, ty, roll, fov, turn]
+    cam: number[][] = [];
   let az = -0.9,
     tLast = 0;
   const key = (t: number, v: number[], c: CompiledClip) => {
@@ -277,7 +247,15 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
       );
     } else key(t1, pose(c).e, c);
   });
+  const floatSpeed = Number(sc.floatSpeed) || 1;
   const camAt = (t: number): number[] => {
+    const cameraPose = camPathAt(t);
+    const amount = val('float', t) / 100;
+    if (amount > 0) addCameraFloat(cameraPose, t * floatSpeed, amount);
+    cameraPose[2] = Math.max(1.4, cameraPose[2]);
+    return cameraPose;
+  };
+  const camPathAt = (t: number): number[] => {
     const K = cam,
       n = K.length;
     if (t <= K[0][0]) return K[0].slice(1);
@@ -299,18 +277,16 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
         (2 * s3 - 3 * s2 + 1) * k0[q] + (s3 - 2 * s2 + s) * h * m0 + (-2 * s3 + 3 * s2) * k1[q] + (s3 - s2) * h * m1,
       );
     }
-    out[2] = Math.max(1.4, out[2]);
-    return out; // [az, el, dist, ty, roll, fov, rel]
+    return out;
   };
 
-  /* ---- transitions into each clip (length/lead in beats, never overlapping) ---- */
   const TR: TransitionSpan[] = [];
   clips.forEach((c, k) => {
     const kind = c.trans.kind,
       from = k === 0 ? 'nebula' : clips[k - 1].subject;
     if (k === 0 && (kind === 'none' || c.subject === 'nebula')) return;
     if (k > 0 && from === c.subject && kind === 'none') return;
-    const tb = k === 0 ? barT(0) : c.t0, // the opening resolves on the song's first downbeat
+    const tb = k === 0 ? barT(0) : c.t0,
       len = Math.max(0.25, c.trans.beats) * BEAT,
       pre = c.trans.lead * BEAT;
     TR.push({
@@ -327,24 +303,19 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
     });
   });
   for (let i = 0; i < TR.length - 1; i++) TR[i].t1 = Math.max(TR[i].tb + 0.1, Math.min(TR[i].t1, TR[i + 1].t0 - 0.02));
-  /** f(progress 0..1) across a span, then fading out over ~1 beat */
   const ramp = (span: { t0: number; t1: number }, t: number, f: (p: number) => number) => {
     if (t < span.t0) return 0;
     if (t <= span.t1) return f((t - span.t0) / (span.t1 - span.t0));
     return f(1) * Math.exp(-(t - span.t1) / (1.2 * BEAT));
   };
   const flowK = (sc.flow ?? 100) / 100;
-  /* builds and gaps follow the song's sections, not the clips: moving a cut never switches them off */
   const spansOf = (kind: SectionKind) =>
     SECTIONS.filter(s => s[3] === kind).map(([a, b]) => ({ t0: barT(a), t1: barT(b) }));
   const buildSpans = spansOf('build'),
     gapSpans = spansOf('gap');
-  /** a ramp over every span of a kind (they never overlap) */
   const rampAll = (spans: { t0: number; t1: number }[], t: number, f: (p: number) => number) =>
     spans.reduce((sum, span) => sum + ramp(span, t, f), 0);
 
-  /* ---- beat pulse (scene 'pulse', %): the air swells into each section and releases on its downbeat;
-         the two drops also flash and throw a shockwave. Ambient forces only, so it never fights a transition. ---- */
   const applyPulse = (S: FrameState, t: number) => {
     const k = clamp(val('pulse', t) / 100, 0, 1) || 0;
     if (!k) return;
@@ -354,7 +325,7 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
     S.aGlow += k * (0.05 * p.beat + 0.12 * p.swell + 0.35 * p.hit);
     const dt = p.sinceDrop;
     if (dt < 3 * BEAT) {
-      const drop = Math.min(1, 2 * k); // the drops land even at a subtle setting
+      const drop = Math.min(1, 2 * k);
       S.flash = Math.max(S.flash, 0.6 * drop * Math.exp(-dt * 5.5));
       if (S.ring < 0.01) {
         S.ring = drop * Math.exp(-dt * 1.6) * (1 - smooth(dt / (3 * BEAT)));
@@ -405,7 +376,6 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
         dustK: 1,
         debris: sc.debris,
         w: worldTime(t),
-        // look: set below
         mono: 0,
         tint: [1, 1, 1],
         cv: 0,
@@ -415,7 +385,7 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
     const r = TR.find(x => t >= x.t0 && t < x.t1) || null;
     if (!r && TR.length && TR[0].a === 'nebula' && clips[0].subject !== 'nebula' && t < TR[0].t0) {
       S.a = S.b = 'nebula';
-      if (TR[0].intro) S.dustK = 0.25; // before the ignition only a few motes hang in the dark
+      if (TR[0].intro) S.dustK = 0.25;
     }
     if (r) {
       S.a = r.a;
@@ -424,7 +394,7 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
       const s = clamp((t - r.tb) / (r.t1 - r.tb), 0, 1),
         bell = Math.sin(Math.PI * s);
       S.bell = t < r.tb ? 0 : bell;
-      applyTransition(S, r, { t, s, bell, flowK }); // choreography per kind: model/transitions.ts
+      applyTransition(S, r, { t, s, bell, flowK });
     }
     S.aSwirl += rampAll(buildSpans, t, p => 0.6 * p * p * p);
     S.aTurb += rampAll(buildSpans, t, p => 0.2 * p * p);
@@ -441,8 +411,6 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
     return S;
   }
 
-  /* ---- subject transform M(t) and wind, tabulated at 60 Hz for the GPU (row 0..2 = matrix rows, row 3 = wind xyz + world time).
-         Allocation-free, and reused from the previous compile unless something that moves the image (or the air) changed. ---- */
   const d2r = Math.PI / 180;
   const motionInto = (t: number, o: Float64Array) => {
     const c = camAt(t),
@@ -456,7 +424,6 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
       sx = Math.sin(rx),
       cz = Math.cos(rz),
       sz = Math.sin(rz);
-    // R = Ry · Rx · Rz, multiplied out
     o[0] = (cy * cz + sy * sx * sz) * s;
     o[1] = (-cy * sz + sy * sx * cz) * s;
     o[2] = sy * cx * s;
@@ -501,7 +468,6 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
   ];
   const motionSig = JSON.stringify([
     P.clips.map(c => [c.start, c.end, c.camera]),
-    // the camera's cover framing (fill, frame aspect) moves the camera, and the motion tables read it
     sc.fill,
     aspect,
     sc.faceCam,
@@ -563,7 +529,6 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
           const px = PR[q],
             py = PR[q + 1],
             pz = PR[q + 2];
-          // ux..uz: how fast this point of the layer moves; minus the wind it is the air it feels
           const ux = ((M[0] - Mp[0]) * px + (M[1] - Mp[1]) * py + (M[2] - Mp[2]) * pz + M[3] - Mp[3]) * TABLE_HZ;
           const uy = ((M[4] - Mp[4]) * px + (M[5] - Mp[5]) * py + (M[6] - Mp[6]) * pz + M[7] - Mp[7]) * TABLE_HZ;
           const uz = ((M[8] - Mp[8]) * px + (M[9] - Mp[9]) * py + (M[10] - Mp[10]) * pz + M[11] - Mp[11]) * TABLE_HZ;
@@ -577,8 +542,6 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
         }
         speed[n] = mx * MPH;
         layerSpeed[n] = lx * MPH;
-        // upper bound on the air speed ANY particle can feel (|dM·p + dT| ≤ ‖dM‖·|p| + |dT|, |p| ≤ AIR_R, plus the wind):
-        // while it stays under the lowest grip, no image particle can tear off and the shader skips its physics test
         let fro = 0;
         for (const k of [0, 1, 2, 4, 5, 6, 8, 9, 10]) fro += (M[k] - Mp[k]) ** 2;
         const dT = Math.hypot(M[3] - Mp[3], M[7] - Mp[7], M[11] - Mp[11]);
@@ -592,7 +555,6 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
     layerSpeed[0] = layerSpeed[1] || 0;
     airBound[0] = airBound[1] || 0;
   }
-  /** the highest air-speed bound over [t0, t1] (mph) */
   const airBoundMax = (t0: number, t1: number) => {
     const a = Math.max(0, Math.floor(t0 * TABLE_HZ) - 1),
       b = Math.min(NT - 1, Math.ceil(t1 * TABLE_HZ) + 1);
@@ -614,7 +576,6 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
   const speedAt = (t: number) => speed[Math.floor(clamp(t * TABLE_HZ, 0, NT - 1.001))];
   const layerSpeedAt = (t: number) => layerSpeed[Math.floor(clamp(t * TABLE_HZ, 0, NT - 1.001))];
 
-  /* ---- emitters: static params + a 60 Hz table each (row 0: pos xyz + rate, row 1: velocity, opacity, brightness); unchanged emitters are reused ---- */
   const prevEm = new Map<string, CompiledEmitter>(prev ? prev.emitters.map(e => [e.id, e]) : []);
   const emitters = P.emitters
     .filter(e => e.enabled !== false)
@@ -625,11 +586,9 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
         .sort()
         .map(k => [k, P.anim[k]]);
       const bySpeed = e.trigger === 'speed';
-      // a speed-triggered emitter also depends on the layer's motion
       const sig = JSON.stringify([e, animSig, bySpeed ? motStamp : 0]),
         old = prevEm.get(e.id);
       if (old && old.sig === sig) return old;
-      /* speed trigger: 0 below the threshold, eased up to 1 at threshold + ramp (the car you hold on to) */
       const gate = (n: number) => {
         if (!bySpeed) return 1;
         const ls = layerSpeed[n];
@@ -671,7 +630,6 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
         t1 = barT(e.end);
       let tBurst = barT(e.burstAt);
       if (bySpeed) {
-        // explode on the first moment inside the emitter's range that the layer passes the threshold (never if it doesn't)
         tBurst = -1e9;
         for (let n = Math.max(1, Math.ceil(t0 * TABLE_HZ)); n < NT && n / TABLE_HZ <= t1; n++)
           if (layerSpeed[n] >= e.trigMph) {
@@ -679,8 +637,6 @@ export function compile(P: Project, prev: Compiled | null = null): Compiled {
             break;
           }
       }
-      /* when any of its particles can be alive: [from, to] pairs. Outside them the frame skips the emitter entirely
-         (no evaluation, no draw), e.g. a speed trigger armed for 8 bars that fires for 1 s, or a rate keyed to 0 */
       const live: number[] = [];
       if (e.mode === 'explode') {
         if (tBurst > -1e8) live.push(tBurst, tBurst + 0.05 + maxLife);

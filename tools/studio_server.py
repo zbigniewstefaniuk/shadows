@@ -161,7 +161,7 @@ def trash_files(mid: str) -> None:
 
 
 def rgbd_base(e: dict) -> str:
-    """<dir>/<stem> of a video entry: js/targets.js loads <stem>_rgbd.mp4 / .json next to the clip"""
+    """<dir>/<stem> of a video entry: the studio (src/targets/video.ts) loads <stem>_rgbd.mp4 / .json next to the clip"""
     return os.path.splitext(os.path.join(ROOT, e["src"]))[0]
 
 
@@ -180,7 +180,7 @@ def probe_duration(path: str) -> float:
 
 def depth_job(mid: str, src: str, out_dir: str, pid: str, video: bool, timeout: float) -> None:
     """Photos: <id>_depth.png + _depthL.png + _geo.json (real scale). Videos: <id>_rgbd.mp4 (colour on top, AI depth below) + <id>_rgbd.json,
-    which js/targets.js prefers over the plain clip. The .json is written last, so a half-made clip is never used."""
+    which the studio prefers over the plain clip. The .json is written last, so a half-made clip is never used."""
     JOBS[mid] = "running"
     try:
         if not (os.path.isfile(DEPTH_PY) and os.path.isfile(DEPTH_TOOL)):

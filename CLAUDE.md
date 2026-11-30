@@ -22,6 +22,7 @@ A fan motion-graphics film for John Summit's "Where Your Heart Is". **studio3** 
 | Particle physics / shading / depth relief / edges | `src/engine/glsl.ts` (shaders), `src/engine/engine.ts` (uniforms, passes, targets) |
 | Frame drawing, passes, motion blur, 16-bit output | `src/engine/frame.ts` |
 | Transitions, camera moves, looks | `src/model/transitions.ts`, `project.ts` (`TRANS`, `CAMP`, `LOOKS`) |
+| Camera float (continuous drift on every clip) | `addCameraFloat` in `src/model/derive.ts`, tuning `CAMERA_FLOAT` in `src/constants.ts`, sliders `float` / `floatSpeed` in `project.ts` |
 | Song tempo / bars / sections (133.92 BPM, bar 0 at 0.36 s) | `src/model/song.ts`, beat pulse `src/model/pulse.ts` |
 | Keyframes, interpolation, easing | `src/store/slices/keyframes.ts`, `src/model/ease.ts` |
 | Editor state (clips, emitters, params, undo) | `src/store/slices/*.ts`, `src/store/types.ts`, persistence `src/store/persistence.ts` |
@@ -32,9 +33,9 @@ A fan motion-graphics film for John Summit's "Where Your Heart Is". **studio3** 
 | Reusable controls (Slider, NumField, ParamRow, Popup, ContextMenu) | `src/ui/controls/` |
 | Render dialog / output formats | `src/ui/RenderSheet.tsx`, `src/ui/FormatPicker.tsx` |
 | Boot, depth-job polling, shortcuts | `src/app/*.ts` |
-| Photo/video → particle targets (classic script, not TS) | `js/targets.js`, loaded by `src/engine/bridge.ts` |
+| Photo/video → particle targets (depth layers, real-scale depth, portrait sampling, logo/titles, video planes) | `src/targets/*.ts` (`index.ts` buildTarget), used by `src/engine/bridge.ts` |
 | HTTP API, encode, ProRes master, media library, depth jobs | `tools/studio_server.py` (route list in its docstring) |
-| AI depth (Depth Anything V2) / optical-flow push / fg-bg bake | `tools/make_depth.py`, `tools/make_flow.py`, `tools/bake_layers.py`; they run in the `D:\depth-ai\venv` Python |
+| AI depth (Depth Anything V2) / real scale (Depth Pro → `<id>_geo.json`) / optical-flow push / fg-bg bake (unused by the studio) | `tools/make_depth.py`, `tools/make_geo.py`, `tools/make_flow.py`, `tools/bake_layers.py`; they run in the `D:\depth-ai\venv` Python |
 | Song analysis / bar-exact edits (repeat bars, restore) | `tools/song_analyse.py`, `tools/song_edit.py` |
 
 The biggest files are `project.ts` (1300 lines), `engine.ts` (860), `derive.ts` (740), `runtime.ts` (550) and `glsl.ts` (500). **Do not read them whole.**

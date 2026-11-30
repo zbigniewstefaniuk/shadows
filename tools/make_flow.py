@@ -6,7 +6,7 @@ Reads  <out_dir>\\<id>_rgbd.mp4 + .json (tools/make_depth.py --video) and the so
 Writes <out_dir>\\<id>_rgbdp.mp4 (the plain _rgbd clip stays as it is), three panels stacked (W x 2.5H, all-intra, same frames):
          colour (H) / AI depth, flow-stabilised (H) / push field (H/2: Dx in the left half, Dy in the right half)
        <out_dir>\\<id>_rgbdp.json: the _rgbd.json fields plus "stack": 2.5 and "push": {...} (written last: the studio only
-       trusts a finished clip). js/targets.js prefers _rgbdp over _rgbd.
+       trusts a finished clip). studio3/src/targets/video.ts prefers _rgbdp over _rgbd.
 
 The idea (the user's: "like wind, like water - push it gently and it barely moves, push it fast and particles go"):
   * v = the footage's own motion per pixel (RAFT forward + backward; pixels that fail the forward/backward check are
