@@ -27,6 +27,10 @@ export const BREATHE_AMPLITUDE = 0.014;
 
 export const TWINKLE_GAIN = 2.5;
 
+export const VIBRANCE_HOT_HIGHLIGHTS = 0.6;
+
+export const DEFAULT_PALETTE = 40;
+
 export const DEPTH_REFERENCE_DISTANCE = 3.2;
 
 export const LOGO_ASPECT = 1.3223;

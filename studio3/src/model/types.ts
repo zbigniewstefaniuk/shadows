@@ -111,10 +111,8 @@ export interface Scene {
   vib: number;
   cvcol: string;
   cvblend: number;
-  hot: number;
   exposure: number;
   bloom: number;
-  stars: number;
   spdcol: string;
   spdamt: number;
   spdlo: number;
@@ -127,9 +125,7 @@ export interface Scene {
   flow: number;
   spark: number;
   bloomSpread: number;
-  ana: number;
   ca: number;
-  bokeh: number;
   feather: number;
   fill: number;
   palette: number;

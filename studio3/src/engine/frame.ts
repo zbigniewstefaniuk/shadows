@@ -193,7 +193,6 @@ export function drawFrame(
         engine.frontDepth(cur, compiled, c1, count, tt, ok1.formOK && ok0.formOK);
         engine.beginDraw();
         const aper = frameState.aper * compiled.val('dof', tt) * (1 + frameState.defocus);
-        engine.drawStars(compiled, c1, c0, wt, aper);
         if (ok1.formOK && ok0.formOK) engine.drawSet('form', cur, prv, compiled, c1, c0, count, wt, segDt, aper);
         ems.forEach((e, k) => {
           if (ok1.emOK[k] && ok0.emOK[k])

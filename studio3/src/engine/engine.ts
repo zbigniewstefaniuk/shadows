@@ -3,11 +3,9 @@ import {
   FS_FORM,
   FS_EMIT,
   VS_DRAW,
-  VS_STAR,
   FS_STREAK,
   FS_DOWN,
   FS_UP,
-  FS_ANA,
   FS_COMP,
   VS_DEPTH,
   FS_DEPTH,
@@ -37,6 +35,8 @@ import {
   SPRAY_DEFAULT_SENSITIVITY,
   SPRAY_DEFAULT_LIFE,
   SPRAY_SHORTEST_LIFE,
+  VIBRANCE_HOT_HIGHLIGHTS,
+  DEFAULT_PALETTE,
 } from '../constants.ts';
 
 const orNum = (x: number, d: number) => (Number.isFinite(x) ? x : d);
@@ -134,7 +134,6 @@ export interface Engine {
   frontDepth(slot: number, compiled: Compiled, c1: CamMats, count: number, t: number, hasForm: boolean): void;
   beginDraw(): void;
   camU(pr: Program, c1: CamMats, c0: CamMats, sc: Scene, aper: number): void;
-  drawStars(compiled: Compiled, c1: CamMats, c0: CamMats, wt: number, aper: number): void;
   drawSet(
     kind: 'form' | 'emitter',
     cur: number,
@@ -196,10 +195,8 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
     form: prog(VS_TRI, FS_FORM, 'form'),
     emit: prog(VS_TRI, FS_EMIT, 'emitter'),
     draw: prog(VS_DRAW, FS_STREAK, 'draw'),
-    star: prog(VS_STAR, FS_STREAK, 'stars'),
     down: prog(VS_TRI, FS_DOWN, 'down'),
     up: prog(VS_TRI, FS_UP, 'up'),
-    ana: prog(VS_TRI, FS_ANA, 'anamorphic'),
     comp: prog(VS_TRI, FS_COMP, 'comp'),
     front: prog(VS_DEPTH, FS_DEPTH, 'front depth'),
     close: prog(VS_TRI, FS_CLOSE, 'front depth closing'),
@@ -282,7 +279,6 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
   let frame: {
     hdr: RenderTarget;
     chain: RenderTarget[];
-    ana: RenderTarget;
     z: RenderTarget;
     zTmp: RenderTarget;
   } | null = null;
@@ -343,7 +339,6 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       }
       if (frame) {
         freeRt(frame.hdr);
-        freeRt(frame.ana);
         freeRt(frame.z);
         freeRt(frame.zTmp);
         frame.chain.forEach(freeRt);
@@ -359,7 +354,6 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       frame = {
         hdr: rt(w, h),
         chain,
-        ana: rt(chain[1].w, chain[1].h),
         z: depthRt(chain[0].w, chain[0].h),
         zTmp: depthRt(chain[0].w, chain[0].h),
       };
@@ -670,7 +664,6 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         ['uMaxLen', 0.3 * height],
         ['uFog', sc.fog],
         ['uAper', aper],
-        ['uBokeh', sc.bokeh ?? 0.7],
         ['uSpark', (sc.spark ?? 70) / 100],
         ['uSegI', seg[0]],
         ['uSegN', seg[1]],
@@ -678,23 +671,6 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       bindT(pr, 'uFront', targets().z.t, 3);
       gl.uniform4f(pr.u('uOccP'), occ[0], occ[1], occ[2], occ[3]);
       gl.uniform1f(pr.u('uOccPlate'), occ[4]);
-    },
-    drawStars(compiled, c1, c0, wt, aper) {
-      const sc = compiled.project.scene;
-      if (sc.stars <= 0) return;
-      const pr = bindProgram(programs.star);
-      engine.camU(pr, c1, c0, sc, aper);
-      gl.uniform3fv(pr.u('uR1'), c1.drift);
-      gl.uniform3fv(pr.u('uR0'), c0.drift);
-      gl.uniform3f(pr.u('uAcc'), ...compiled.variant.accent);
-      gl.uniform3f(pr.u('uWC'), c1.centre[0], c1.centre[1], c1.centre[2]);
-      const ln = 1 / (sc.size * sc.size);
-      f1(pr, [
-        ['uBox', 26],
-        ['uI', 0.85 * wt * ln * sc.stars],
-        ['uSR', 0.003 * sc.size],
-      ]);
-      drawQuads(16000);
     },
     drawSet(kind, cur, prev, compiled, c1, c0, count, wt, dt, aper, e) {
       const isForm = kind === 'form';
@@ -733,7 +709,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         out16 = { t: t32, f: f32, w: width, h: height };
       }
       const sc = compiled.project.scene;
-      const { hdr, chain, ana } = targets();
+      const { hdr, chain } = targets();
       let src = hdr;
       let pr = bindProgram(programs.down);
       chain.forEach((d, k) => {
@@ -746,17 +722,6 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         src = d;
       });
-      const anaAmt = compiled.val('ana', t) ?? 0.5;
-      if (anaAmt > 0.001) {
-        pr = bindProgram(programs.ana);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, ana.f);
-        gl.viewport(0, 0, ana.w, ana.h);
-        bindT(pr, 'uT', chain[1].t, 0);
-        bindT(pr, 'uL', chain[3].t, 1);
-        gl.uniform1f(pr.u('uStep'), 0.0042);
-        gl.uniform1f(pr.u('uThr'), 0.9);
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-      }
       pr = bindProgram(programs.up);
       gl.uniform1f(pr.u('uK'), 0.5 + 0.5 * (sc.bloomSpread ?? 0.5));
       gl.enable(gl.BLEND);
@@ -776,13 +741,11 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       pr = bindProgram(programs.comp);
       bindT(pr, 'uH', hdr.t, 0);
       bindT(pr, 'uB', chain[0].t, 1);
-      bindT(pr, 'uA', ana.t, 2);
       const cv = hexLin(sc.cvcol);
       const blend = clamp(compiled.val('cvblend', t) / 100 + 0.85 * frameState.cv, 0, 1);
       f1(pr, [
         ['uBI', 0.42 * sc.bloom],
         ['uEx', 1.12 * Math.pow(2, compiled.val('exposure', t)) * (1 - (frameState.dip || 0))],
-        ['uAna', anaAmt > 0.001 ? 2.2 * anaAmt : 0],
         ['uCA', 0.012 * (sc.ca ?? 0.35)],
         ['uGrain', 0.012 * orNum(compiled.val('grain', t), 1)],
         ['uT', Math.floor(t * 60) * 0.731],
@@ -791,8 +754,8 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         ['uAsp', width / height],
         ['uCVB', blend],
         ['uVib', sc.vib / 100],
-        ['uHot', sc.hot],
-        ['uPal', clamp((compiled.val('palette', t) ?? 85) / 100, 0, 1)],
+        ['uHot', VIBRANCE_HOT_HIGHLIGHTS],
+        ['uPal', clamp((compiled.val('palette', t) ?? DEFAULT_PALETTE) / 100, 0, 1)],
         ['uSplit', (sc.split ?? 50) / 100],
       ]);
       gl.uniform2f(pr.u('uCore'), core[0], core[1]);
