@@ -1,53 +1,10 @@
 import { useEffect, useState } from 'react';
-import { useStudio, usePlay } from '../../store.ts';
+import { usePlay } from '../../store.ts';
 import { runtime } from '../../runtime.ts';
-import { COLOR_RAMPS, SIZE_RAMPS } from '../../model/project.ts';
 import { barT, clamp, fmt } from '../../model/song.ts';
 
-import type { Emitter, LifeEase } from '../../model/types.ts';
+import type { Emitter } from '../../model/types.ts';
 import { EMITTER_POOL_MAX, TABLE_HZ } from '../../constants.ts';
-
-const lifeEase = (a: number, k: LifeEase) =>
-  k === 'smooth' ? a * a * (3 - 2 * a) : k === 'in' ? a * a : k === 'out' ? 1 - (1 - a) * (1 - a) : a;
-const seg3 = (a: number, m: number, k: LifeEase): [number, number] => {
-  m = clamp(m, 0.01, 0.99);
-  return a < m ? [0, lifeEase(a / m, k)] : [1, lifeEase((a - m) / (1 - m), k)];
-};
-const SIZE_SHAPES: Record<Exclude<Emitter['sizeLife'], 'ramp'>, (a: number) => number> = {
-  constant: () => 1,
-  grow: a => 0.3 + 0.7 * a,
-  shrink: a => 1 - 0.85 * a,
-  pulse: a => Math.sqrt(Math.max(Math.sin(Math.PI * a), 0)),
-};
-const sizeAt = (e: Emitter, a: number) => {
-  if (e.sizeLife !== 'ramp') return (SIZE_SHAPES[e.sizeLife] ?? SIZE_SHAPES.constant)(a);
-  const [s, u] = seg3(a, e.sizeMid / 100, e.sizeEase);
-  return s === 0 ? (e.sizeA + (e.sizeM - e.sizeA) * u) / 100 : (e.sizeM + (e.sizeB - e.sizeM) * u) / 100;
-};
-const hexLin = (h: string) => {
-  const n = parseInt(h.replace('#', ''), 16) || 0;
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(c => Math.pow(c / 255, 2.2));
-};
-const linHex = (c: number[]) =>
-  '#' +
-  c
-    .map(x =>
-      Math.round(Math.pow(clamp(x, 0, 1), 1 / 2.2) * 255)
-        .toString(16)
-        .padStart(2, '0'),
-    )
-    .join('');
-const mixLin = (a: number[], b: number[], u: number) => a.map((x, i) => x + (b[i] - x) * u);
-const colorAt = (e: Emitter, a: number) => {
-  const startColor = e.colorMode === 'layerRamp' ? hexLin('#8a8a8a') : hexLin(e.color);
-  const endColor = hexLin(e.color2);
-  const midColor = hexLin(e.color3);
-  if (e.colStops === '3') {
-    const [s, u] = seg3(a, e.colMid / 100, e.colEase);
-    return linHex(s === 0 ? mixLin(startColor, midColor, u) : mixLin(midColor, endColor, u));
-  }
-  return linHex(mixLin(startColor, endColor, lifeEase(a, e.colEase)));
-};
 
 function useCompiled(e: Emitter) {
   const [, bump] = useState(0);
@@ -153,75 +110,6 @@ export function SpeedTrigger({ e }: { e: Emitter }) {
         <span>bar {e.start + 1}</span>
         <span>{on ? `fires above ${lo} mph` : 'set "Emit when" to use it'}</span>
         <span>bar {e.end + 1}</span>
-      </div>
-    </div>
-  );
-}
-
-export function SizeRamp({ e }: { e: Emitter }) {
-  const setEmitter = useStudio(s => s.setEmitter);
-  const width = 220;
-  const height = 40;
-  const top = Math.max(1, ...Array.from({ length: 41 }, (_, i) => sizeAt(e, i / 40)));
-  const line = Array.from({ length: 81 }, (_, i) => {
-    const a = i / 80;
-    return `${(a * width).toFixed(1)},${(height - 2 - (sizeAt(e, a) / top) * (height - 6)).toFixed(1)}`;
-  }).join(' ');
-  return (
-    <div className="ramp">
-      <svg className="easeprev" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none">
-        <polyline points={line} />
-      </svg>
-      <div className="ramp-chips">
-        {SIZE_RAMPS.map(r => (
-          <button
-            key={r.name}
-            className="pill"
-            onClick={() =>
-              setEmitter(e.id, { sizeLife: 'ramp', sizeA: r.v[0], sizeM: r.v[1], sizeB: r.v[2], sizeMid: r.v[3] })
-            }
-          >
-            {r.name}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-export function ColorRamp({ e }: { e: Emitter }) {
-  const setEmitter = useStudio(s => s.setEmitter);
-  const ramped = e.colorMode === 'gradient' || e.colorMode === 'layerRamp';
-  const stops = ramped ? Array.from({ length: 17 }, (_, i) => colorAt(e, i / 16)) : null;
-  return (
-    <div className="ramp">
-      {stops && (
-        <div
-          className="ramp-bar"
-          title={e.colorMode === 'layerRamp' ? 'Grey = the picture’s own colour at birth' : 'Birth → death'}
-          style={{ background: `linear-gradient(90deg, ${stops.join(', ')})` }}
-        />
-      )}
-      <div className="ramp-chips">
-        {COLOR_RAMPS.map(r => (
-          <button
-            key={r.name}
-            className="pill swatch"
-            title={r.stops.join(' → ')}
-            onClick={() =>
-              setEmitter(e.id, {
-                colorMode: e.colorMode === 'layerRamp' ? 'layerRamp' : 'gradient',
-                colStops: '3',
-                color: r.stops[0],
-                color3: r.stops[1],
-                color2: r.stops[2],
-              })
-            }
-          >
-            <i style={{ background: `linear-gradient(90deg, ${r.stops.join(', ')})` }} />
-            {r.name}
-          </button>
-        ))}
       </div>
     </div>
   );

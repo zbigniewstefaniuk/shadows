@@ -128,7 +128,10 @@ export interface Scene {
 
 export type EmitterType = 'point' | 'box' | 'sphere' | 'disc' | 'layer' | 'logo';
 type EmitMode = 'continuous' | 'explode';
-export type LifeEase = 'linear' | 'smooth' | 'in' | 'out';
+export interface ColorStop {
+  at: number;
+  color: string;
+}
 export interface Emitter {
   id: string;
   name: string;
@@ -160,21 +163,12 @@ export interface Emitter {
   lifeVar: number;
   psize: number;
   psizeVar: number;
-  sizeLife: 'constant' | 'grow' | 'shrink' | 'pulse' | 'ramp';
-  sizeA: number;
-  sizeM: number;
-  sizeB: number;
-  sizeMid: number;
-  sizeEase: LifeEase;
+  sizeCurve: number[];
   opacity: number;
   opLife: 'fade' | 'inout' | 'constant';
   colorMode: 'single' | 'gradient' | 'layer' | 'layerRamp';
   color: string;
-  color2: string;
-  color3: string;
-  colStops: '2' | '3';
-  colMid: number;
-  colEase: LifeEase;
+  colorStops: ColorStop[];
   glow: number;
   gravity: number;
   airRes: number;

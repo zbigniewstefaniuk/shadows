@@ -13,28 +13,21 @@ import {
 import { BAR_END } from '../../model/song.ts';
 import type { Emitter, SelectSpec } from '../../model/types.ts';
 import { NumRow } from './NumRow.tsx';
-import { Activity, ColorRamp, SizeRamp, SpeedTrigger } from './EmitterExtras.tsx';
+import { Activity, SpeedTrigger } from './EmitterExtras.tsx';
+import { ColorStopsEditor, SizeCurveEditor, sizeShapeName } from './LifeCurves.tsx';
 import { SettingSearch, matches } from './ParamGroups.tsx';
 
-const RAMP_COLOUR = ['colStops', 'color2', 'colEase'];
-const SIZE_RAMP = ['sizeA', 'sizeM', 'sizeB', 'sizeMid', 'sizeEase'];
 const isShape = (e: Emitter) => ['box', 'sphere', 'disc'].includes(e.type);
 const isLayer = (e: Emitter) => e.type === 'layer' || e.type === 'logo';
-const isHidden = (e: Emitter, key: string) => {
-  const ramped = e.colorMode === 'gradient' || e.colorMode === 'layerRamp';
-  return (
-    (e.mode === 'explode' && key === 'rate') ||
-    (e.mode !== 'explode' && (key === 'burst' || key === 'burstAt')) ||
-    (e.trigger === 'speed' && key === 'burstAt') ||
-    (e.trigger !== 'speed' && (key === 'trigMph' || key === 'trigRamp')) ||
-    (!isShape(e) && (key === 'sizeX' || key === 'sizeY' || key === 'sizeZ')) ||
-    (e.dir !== 'directional' && (key === 'dirX' || key === 'dirY')) ||
-    (e.sizeLife !== 'ramp' && SIZE_RAMP.includes(key)) ||
-    (!ramped && RAMP_COLOUR.includes(key)) ||
-    ((e.colorMode === 'layer' || e.colorMode === 'layerRamp') && key === 'color') ||
-    ((!ramped || e.colStops !== '3') && (key === 'color3' || key === 'colMid'))
-  );
-};
+const usesStops = (e: Emitter) => e.colorMode === 'gradient' || e.colorMode === 'layerRamp';
+const isHidden = (e: Emitter, key: string) =>
+  (e.mode === 'explode' && key === 'rate') ||
+  (e.mode !== 'explode' && (key === 'burst' || key === 'burstAt')) ||
+  (e.trigger === 'speed' && key === 'burstAt') ||
+  (e.trigger !== 'speed' && (key === 'trigMph' || key === 'trigRamp')) ||
+  (!isShape(e) && (key === 'sizeX' || key === 'sizeY' || key === 'sizeZ')) ||
+  (e.dir !== 'directional' && (key === 'dirX' || key === 'dirY')) ||
+  (e.colorMode !== 'single' && key === 'color');
 const optionLabel = (e: Emitter, key: keyof Emitter) => {
   const spec = paramSpec(`em:x.${key}`) as SelectSpec | undefined;
   return spec?.options[String(e[key])] ?? String(e[key]);
@@ -56,12 +49,13 @@ const GROUP_UI: Record<string, GroupUi> = {
   },
   Particle: { summary: e => `${n2(e.life)} s · size ${n2(e.psize)}` },
   'Size over life': {
-    summary: e => optionLabel(e, 'sizeLife'),
-    extra: e => <SizeRamp e={e} />,
+    summary: e => sizeShapeName(e.sizeCurve),
+    extra: e => <SizeCurveEditor e={e} />,
   },
   'Colour over life': {
-    summary: e => optionLabel(e, 'colorMode'),
-    extra: e => (e.colorMode === 'single' || e.colorMode === 'layer' ? null : <ColorRamp e={e} />),
+    summary: e =>
+      usesStops(e) ? `${optionLabel(e, 'colorMode')} · ${e.colorStops.length} colours` : optionLabel(e, 'colorMode'),
+    extra: e => (usesStops(e) ? <ColorStopsEditor e={e} /> : null),
   },
   Physics: { summary: e => `gravity ${n2(e.gravity)} · turbulence ${n2(e.turb)}` },
 };

@@ -1,4 +1,11 @@
-import { FORMAT_MAX, FORMAT_MIN, FORMAT_PRESETS, PHONE_FORMAT } from '../constants.ts';
+import { DEFAULT_ACCENT, FORMAT_MAX, FORMAT_MIN, FORMAT_PRESETS, PHONE_FORMAT } from '../constants.ts';
+import {
+  CONSTANT_SIZE_CURVE,
+  DEFAULT_SIZE_CURVE,
+  defaultColorStops,
+  readColorStops,
+  readSizeCurve,
+} from './lifeCurves.ts';
 import { SECTIONS, SONG, WYHI_SONG, clamp, dropStarts } from './song.ts';
 import type {
   Anim,
@@ -801,24 +808,7 @@ export const EMITTER_GROUPS: ParamGroup[] = [
   },
   {
     title: 'Size over life',
-    params: [
-      selectParam(
-        'sizeLife',
-        'Size over life',
-        { constant: 'Constant', grow: 'Grow', shrink: 'Shrink', pulse: 'Swell & fade', ramp: 'Custom ramp' },
-        'shrink',
-      ),
-      numberParam('sizeA', 'Size at birth', 0, 300, 1, '%', 100),
-      numberParam('sizeM', 'Size at middle', 0, 300, 1, '%', 60),
-      numberParam('sizeB', 'Size at death', 0, 300, 1, '%', 0),
-      numberParam('sizeMid', 'Middle at', 1, 99, 1, '% of life', 50),
-      selectParam(
-        'sizeEase',
-        'Ramp curve',
-        { linear: 'Linear', smooth: 'Smooth', in: 'Ease in (late)', out: 'Ease out (early)' },
-        'smooth',
-      ),
-    ],
+    params: [],
   },
   {
     title: 'Colour over life',
@@ -828,24 +818,14 @@ export const EMITTER_GROUPS: ParamGroup[] = [
         'Colour',
         {
           single: 'Single colour',
-          gradient: 'Over life (ramp)',
+          gradient: 'Over life',
           layer: 'From layer',
-          layerRamp: 'From layer → ramp',
+          layerRamp: 'From layer → over life',
         },
         'gradient',
-        'From layer → ramp: particles are born with the picture’s colour and age into the ramp’s later colours.',
+        'From layer → over life: particles are born with the picture’s colour, which takes the place of the first stop.',
       ),
-      selectParam('colStops', 'Ramp stops', { 2: 'Two colours', 3: 'Three colours' }, '2'),
-      colorParam('color', 'Start colour', '#ffffff'),
-      colorParam('color3', 'Middle colour', '#ffb347'),
-      colorParam('color2', 'End colour', '#ff2a3d'),
-      numberParam('colMid', 'Middle at', 1, 99, 1, '% of life', 35),
-      selectParam(
-        'colEase',
-        'Ramp curve',
-        { linear: 'Linear', smooth: 'Smooth', in: 'Ease in (late)', out: 'Ease out (early)' },
-        'linear',
-      ),
+      colorParam('color', 'Colour', '#ffffff'),
     ],
   },
   {
@@ -910,7 +890,11 @@ export const sceneDefaults = (v: Variant): Scene => {
 export type EmitterPreset = 'sparks' | 'dust' | 'embers' | 'ring' | 'logo' | 'shed' | 'flyoff';
 type EmitterDraft = Omit<Emitter, 'id' | 'enabled' | 'start' | 'end'> & Partial<Emitter>;
 const em = (name: string, o: Partial<Emitter>): EmitterDraft =>
-  Object.assign(defaultsOf(ALL_EMITTER_PARAMS) as unknown as EmitterDraft, { name }, o);
+  Object.assign(
+    defaultsOf(ALL_EMITTER_PARAMS) as unknown as EmitterDraft,
+    { name, sizeCurve: DEFAULT_SIZE_CURVE, colorStops: defaultColorStops(DEFAULT_ACCENT) },
+    o,
+  );
 export const EMITTER_PRESETS: Record<EmitterPreset, (v: Variant) => EmitterDraft> = {
   sparks: v =>
     em('Sparks burst', {
@@ -923,11 +907,9 @@ export const EMITTER_PRESETS: Record<EmitterPreset, (v: Variant) => EmitterDraft
       life: 1.3,
       lifeVar: 50,
       psize: 1.1,
-      sizeLife: 'shrink',
       opLife: 'fade',
       colorMode: 'gradient',
-      color: '#ffffff',
-      color2: VARIANTS[v].hex,
+      colorStops: defaultColorStops(VARIANTS[v].hex),
       airRes: 2.4,
       gravity: -1.2,
       turb: 0.5,
@@ -947,7 +929,7 @@ export const EMITTER_PRESETS: Record<EmitterPreset, (v: Variant) => EmitterDraft
       life: 7,
       lifeVar: 40,
       psize: 1.3,
-      sizeLife: 'constant',
+      sizeCurve: CONSTANT_SIZE_CURVE,
       opacity: 35,
       opLife: 'inout',
       colorMode: 'single',
@@ -971,11 +953,12 @@ export const EMITTER_PRESETS: Record<EmitterPreset, (v: Variant) => EmitterDraft
       velVar: 60,
       life: 3.2,
       psize: 1.2,
-      sizeLife: 'shrink',
       opLife: 'inout',
       colorMode: 'gradient',
-      color: '#ffd9a0',
-      color2: VARIANTS[v].hex,
+      colorStops: [
+        { at: 0, color: '#ffd9a0' },
+        { at: 1, color: VARIANTS[v].hex },
+      ],
       gravity: 0.6,
       airRes: 0.8,
       turb: 0.9,
@@ -996,11 +979,9 @@ export const EMITTER_PRESETS: Record<EmitterPreset, (v: Variant) => EmitterDraft
       velVar: 12,
       life: 1.6,
       psize: 1.2,
-      sizeLife: 'shrink',
       opLife: 'fade',
       colorMode: 'gradient',
-      color: '#ffffff',
-      color2: VARIANTS[v].hex,
+      colorStops: defaultColorStops(VARIANTS[v].hex),
       airRes: 1.6,
       turb: 0.3,
       glow: 1.4,
@@ -1014,11 +995,9 @@ export const EMITTER_PRESETS: Record<EmitterPreset, (v: Variant) => EmitterDraft
       velVar: 80,
       life: 1.6,
       psize: 0.9,
-      sizeLife: 'shrink',
       opLife: 'inout',
       colorMode: 'gradient',
-      color: '#ffffff',
-      color2: VARIANTS[v].hex,
+      colorStops: defaultColorStops(VARIANTS[v].hex),
       turb: 0.7,
       glow: 1.2,
     }),
@@ -1032,7 +1011,6 @@ export const EMITTER_PRESETS: Record<EmitterPreset, (v: Variant) => EmitterDraft
       inherit: 100,
       life: 1.8,
       psize: 1,
-      sizeLife: 'shrink',
       opLife: 'fade',
       colorMode: 'layer',
       windAffect: 100,
@@ -1054,19 +1032,13 @@ export const EMITTER_PRESETS: Record<EmitterPreset, (v: Variant) => EmitterDraft
       life: 1.6,
       lifeVar: 45,
       psize: 1.1,
-      sizeLife: 'ramp',
-      sizeA: 100,
-      sizeM: 70,
-      sizeB: 0,
-      sizeMid: 40,
-      sizeEase: 'smooth',
       opLife: 'fade',
       colorMode: 'layerRamp',
-      colStops: '3',
-      color3: '#ffffff',
-      color2: VARIANTS[v].hex,
-      colMid: 25,
-      colEase: 'smooth',
+      colorStops: [
+        { at: 0, color: '#ffffff' },
+        { at: 0.25, color: '#ffffff' },
+        { at: 1, color: VARIANTS[v].hex },
+      ],
       airRes: 1.4,
       turb: 0.7,
       glow: 1.2,
@@ -1081,22 +1053,6 @@ export const EMITTER_PRESET_LABELS: Record<EmitterPreset, string> = {
   shed: 'Image shed',
   flyoff: 'Speed fly-off',
 };
-
-export const COLOR_RAMPS: { name: string; stops: [string, string, string] }[] = [
-  { name: 'Spark', stops: ['#ffffff', '#ffd27a', '#ff2a3d'] },
-  { name: 'Fire', stops: ['#fff4d6', '#ff8a1f', '#6a0b0b'] },
-  { name: 'Ice', stops: ['#ffffff', '#8fd8ff', '#1b3d9a'] },
-  { name: 'Neon', stops: ['#e9fbff', '#ff3df2', '#3a2bff'] },
-  { name: 'Ash', stops: ['#ffffff', '#9a9a9a', '#1a1a1a'] },
-  { name: 'Gold', stops: ['#fffbe8', '#ffc843', '#7a4a00'] },
-];
-export const SIZE_RAMPS: { name: string; v: [number, number, number, number] }[] = [
-  { name: 'Shrink', v: [100, 60, 0, 50] },
-  { name: 'Grow', v: [20, 70, 100, 50] },
-  { name: 'Pop', v: [0, 140, 30, 15] },
-  { name: 'Swell', v: [10, 100, 10, 50] },
-  { name: 'Linger', v: [100, 95, 0, 85] },
-];
 
 type V2Speed = 'still' | 'cruise' | 'fast' | 'overdrive' | 'accel' | 'brake';
 type Row = [subject: string, trans: TransKind, camera: CameraMove, look: LookKind, wind: V2Speed];
@@ -1357,6 +1313,8 @@ export function sanitize(p: unknown, mediaIds: string[] = []): Project | null {
     }
     return {
       ...d,
+      sizeCurve: readSizeCurve(e),
+      colorStops: readColorStops(e, VARIANTS[v].hex),
       id: str(e.id, uid('e')),
       start: Number(e.start) || 0,
       end: Math.max((Number(e.start) || 0) + 0.25, Number(e.end) || 4),

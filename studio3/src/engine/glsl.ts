@@ -1,3 +1,5 @@
+import { LIFE_CURVE_SAMPLES } from '../constants.ts';
+
 const NOISE = `
 vec3 mod289(vec3 x){return x-floor(x*(1.0/289.0))*289.0;}
 vec4 mod289(vec4 x){return x-floor(x*(1.0/289.0))*289.0;}
@@ -255,18 +257,24 @@ void main(){
 export const FS_EMIT = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
 uniform sampler2D uEm,uSrcP,uSrcC;
-uniform int uType,uDir,uMode,uColorMode,uSizeLife,uOpLife,uSrcN,uEmN;
+uniform int uType,uDir,uMode,uColorMode,uOpLife,uSrcN,uEmN;
 uniform float uT,uW,uT0,uT1,uTB,uRateMax,uLife,uLifeVar,uSizeVar,uSpread,uDirX,uDirY,uVelVar,uInheritE,uGain,uSeed;
-uniform vec3 uSizeXYZ,uColA,uColB,uColC;
-uniform int uColStops,uColEase,uSzEase; uniform float uColMid,uSzMid; uniform vec3 uSzR;
+uniform vec3 uSizeXYZ,uColA,uFirstStopColor;
+const int LIFE_SAMPLES=${LIFE_CURVE_SAMPLES};
+uniform float uSizeCurve[LIFE_SAMPLES],uFirstStopWeight[LIFE_SAMPLES];
+uniform vec3 uOtherStops[LIFE_SAMPLES];
 layout(location=0) out vec4 oP; layout(location=1) out vec4 oC;
 ${NOISE}
 ${PHYS}
 vec4 emRow(int r,float t){ float f=clamp(t*60.0,0.0,float(uEmN)-1.001); int n=int(f); float u=f-float(n); return mix(texelFetch(uEm,ivec2(n,r),0),texelFetch(uEm,ivec2(n+1,r),0),u); }
 vec3 sph(float a,float b){ float z=2.0*a-1.0,r=sqrt(max(0.0,1.0-z*z)),ph=6.2831853*b; return vec3(r*cos(ph),z,r*sin(ph)); }
-float lifeEase(float a,int k){ return k==1?a*a*(3.0-2.0*a):k==2?a*a:k==3?1.0-(1.0-a)*(1.0-a):a; }
-
-vec2 seg3(float a,float m,int k){ m=clamp(m,0.01,0.99); return a<m?vec2(0.0,lifeEase(a/m,k)):vec2(1.0,lifeEase((a-m)/(1.0-m),k)); }
+float lifePosition(float age){ return clamp(age,0.0,1.0)*float(LIFE_SAMPLES-1); }
+int lifeIndex(float position){ return min(int(position),LIFE_SAMPLES-2); }
+float sizeOverLife(float age){ float position=lifePosition(age); int index=lifeIndex(position); return mix(uSizeCurve[index],uSizeCurve[index+1],position-float(index)); }
+vec3 colorOverLife(float age,vec3 firstColor){
+  float position=lifePosition(age); int index=lifeIndex(position); float blend=position-float(index);
+  float firstWeight=mix(uFirstStopWeight[index],uFirstStopWeight[index+1],blend);
+  return firstColor*firstWeight+mix(uOtherStops[index],uOtherStops[index+1],blend); }
 void main(){
   ivec2 tc=ivec2(gl_FragCoord.xy); int j=tc.y*1024+tc.x; float fj=float(j)+uSeed;
   float Pm=uLife*(1.0+uLifeVar),tb,k=0.0;
@@ -304,14 +312,10 @@ void main(){
   float wb=motRow(3,tb).w,e=max(uW-wb,0.0);
   vec3 pw=birth+flight(birth,v0,e,wb);
   float a=clamp(age/life,0.0,1.0);
-  float sz=uSizeLife==0?1.0:uSizeLife==1?(0.3+0.7*a):uSizeLife==2?(1.0-0.85*a):uSizeLife==3?sqrt(max(sin(3.14159*a),0.0)):1.0;
-  if(uSizeLife==4){ vec2 q=seg3(a,uSzMid,uSzEase); sz=q.x<0.5?mix(uSzR.x,uSzR.y,q.y):mix(uSzR.y,uSzR.z,q.y); }
+  float sz=sizeOverLife(a);
   float op=uOpLife==0?(1.0-a):uOpLife==1?smoothstep(0.0,0.12,a)*(1.0-smoothstep(0.6,1.0,a)):1.0;
-  if(uColorMode==1||uColorMode==3){
-    vec3 c0=uColorMode==3?col:uColA;
-    if(uColStops==3){ vec2 q=seg3(a,uColMid,uColEase); col=q.x<0.5?mix(c0,uColC,q.y):mix(uColC,uColB,q.y); }
-    else col=mix(c0,uColB,lifeEase(a,uColEase));
-  }
+  if(uColorMode==1) col=colorOverLife(a,uFirstStopColor);
+  else if(uColorMode==3) col=colorOverLife(a,col);
   oP=vec4(pw,op*e1.y); oC=vec4(col*e1.z*uGain,sz*(1.0+uSizeVar*(2.0*h9-1.0)));
 }`;
 

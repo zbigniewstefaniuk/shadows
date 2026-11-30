@@ -4,6 +4,7 @@ import { evalKeys, trackFrom, type Lerpable } from './ease.ts';
 import { CAMP, LOOKS, VARIANTS, type VariantInfo } from './project.ts';
 import type { Clip, Emitter, Project, TransKind } from './types.ts';
 import { applyTransition, variationFor, type Variation } from './transitions.ts';
+import { bakeColors, type BakedColors } from './lifeCurves.ts';
 import { AIR_RADIUS, CAMERA_FLOAT, GOLDEN_ANGLE_RADIANS, MPH, TABLE_HZ } from '../constants.ts';
 
 const FLOAT_WEIGHT_TOTAL = CAMERA_FLOAT.weights.reduce((sum, weight) => sum + weight, 0);
@@ -96,6 +97,8 @@ export interface CompiledEmitter extends Emitter {
   tBurst: number;
   live: number[];
   table: Float32Array;
+  sizeTable: Float32Array;
+  colors: BakedColors;
   rateMax: number;
   pool: number;
   maxLife: number;
@@ -691,6 +694,8 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
         tBurst,
         live,
         table,
+        sizeTable: Float32Array.from(e.sizeCurve),
+        colors: bakeColors(e.colorStops),
         rateMax: e.mode === 'explode' ? 1 : pool / maxLife,
         pool,
         maxLife,

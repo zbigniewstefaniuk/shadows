@@ -15,7 +15,8 @@ import {
 } from './glsl.ts';
 import { clamp } from '../model/song.ts';
 import type { Compiled, CompiledEmitter, FrameState } from '../model/derive.ts';
-import type { EmitterType, Emitter, LifeEase, Scene } from '../model/types.ts';
+import type { EmitterType, Emitter, Scene } from '../model/types.ts';
+import { sortedStops } from '../model/lifeCurves.ts';
 import type { CamMats } from './frame.ts';
 import {
   DEPTH_REFERENCE_DISTANCE,
@@ -39,10 +40,8 @@ const hexLin = (hex: string): [number, number, number] => {
 };
 const TYPES: Record<EmitterType, number> = { point: 0, box: 1, sphere: 2, disc: 3, layer: 4, logo: 5 };
 const DIRS: Record<Emitter['dir'], number> = { outwards: 0, uniform: 1, directional: 2, disc: 3, motion: 4, trail: 5 };
-const SIZE_LIFE_CODE: Record<Emitter['sizeLife'], number> = { constant: 0, grow: 1, shrink: 2, pulse: 3, ramp: 4 };
 const OPACITY_LIFE_CODE: Record<Emitter['opLife'], number> = { fade: 0, inout: 1, constant: 2 };
 const COLOR_MODE_CODE: Record<Emitter['colorMode'], number> = { single: 0, gradient: 1, layer: 2, layerRamp: 3 };
-const EASE: Record<LifeEase, number> = { linear: 0, smooth: 1, in: 2, out: 3 };
 
 export interface TargetVideo {
   el: HTMLVideoElement;
@@ -549,7 +548,6 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       gl.uniform1i(pr.u('uDir'), DIRS[e.dir] ?? 0);
       gl.uniform1i(pr.u('uMode'), e.mode === 'explode' ? 1 : 0);
       gl.uniform1i(pr.u('uColorMode'), COLOR_MODE_CODE[e.colorMode] ?? 1);
-      gl.uniform1i(pr.u('uSizeLife'), SIZE_LIFE_CODE[e.sizeLife] ?? 0);
       gl.uniform1i(pr.u('uOpLife'), OPACITY_LIFE_CODE[e.opLife] ?? 0);
       gl.uniform1i(pr.u('uSrcN'), src ? MAX_PARTICLES : 1);
       gl.uniform1i(pr.u('uEmN'), compiled.tableLength);
@@ -573,14 +571,10 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       ]);
       gl.uniform3f(pr.u('uSizeXYZ'), e.sizeX, e.sizeY, e.sizeZ);
       gl.uniform3f(pr.u('uColA'), ...hexLin(e.color));
-      gl.uniform3f(pr.u('uColB'), ...hexLin(e.color2));
-      gl.uniform3f(pr.u('uColC'), ...hexLin(e.color3));
-      gl.uniform1i(pr.u('uColStops'), e.colStops === '3' ? 3 : 2);
-      gl.uniform1i(pr.u('uColEase'), EASE[e.colEase] ?? 0);
-      gl.uniform1f(pr.u('uColMid'), e.colMid / 100);
-      gl.uniform3f(pr.u('uSzR'), e.sizeA / 100, e.sizeM / 100, e.sizeB / 100);
-      gl.uniform1f(pr.u('uSzMid'), e.sizeMid / 100);
-      gl.uniform1i(pr.u('uSzEase'), EASE[e.sizeEase] ?? 1);
+      gl.uniform3f(pr.u('uFirstStopColor'), ...hexLin(sortedStops(e.colorStops)[0].color));
+      gl.uniform1fv(pr.u('uSizeCurve'), e.sizeTable);
+      gl.uniform1fv(pr.u('uFirstStopWeight'), e.colors.firstStopWeight);
+      gl.uniform3fv(pr.u('uOtherStops'), e.colors.otherStops);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       return true;
     },
