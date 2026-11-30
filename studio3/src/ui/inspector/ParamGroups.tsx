@@ -1,9 +1,14 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useProject } from '../../store.ts';
 import { Section } from '../controls/Section.tsx';
 import { ParamRow } from '../controls/ParamRow.tsx';
 import { WindDirRow } from './WindDirRow.tsx';
 import type { ParamGroup, ParamSpec } from '../../model/types.ts';
+
+interface GroupExtra {
+  content: ReactNode;
+  keywords: string;
+}
 
 export const matches = (q: string, title: string, p: ParamSpec) =>
   !q ||
@@ -11,7 +16,15 @@ export const matches = (q: string, title: string, p: ParamSpec) =>
   title.toLowerCase().includes(q) ||
   (p.help ?? '').toLowerCase().includes(q);
 
-export function ParamGroups({ groups, tab }: { groups: ParamGroup[]; tab: string }) {
+export function ParamGroups({
+  groups,
+  tab,
+  extras = {},
+}: {
+  groups: ParamGroup[];
+  tab: string;
+  extras?: Record<string, GroupExtra>;
+}) {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState<string | null>(groups[0]?.title ?? null);
   const [all, setAll] = useState(false);
@@ -25,7 +38,12 @@ export function ParamGroups({ groups, tab }: { groups: ParamGroup[]; tab: string
   const q = query.trim().toLowerCase();
   const shown = groups
     .map(({ title, params }) => ({ title, params: params.filter(p => matches(q, title, p)) }))
-    .filter(group => group.params.length);
+    .filter(group => {
+      const extra = extras[group.title];
+      return (
+        group.params.length > 0 || (!!extra && (!q || `${group.title} ${extra.keywords}`.toLowerCase().includes(q)))
+      );
+    });
   const isOpen = (title: string) => !!q || all || open === title;
   const jump = (title: string) => {
     setOpen(title);
@@ -68,11 +86,12 @@ export function ParamGroups({ groups, tab }: { groups: ParamGroup[]; tab: string
             right={
               <span className="sh-meta">
                 {nAnim > 0 && <span className="sh-anim">{nAnim} animated</span>}
-                <span>{params.length}</span>
+                {params.length > 0 && <span>{params.length}</span>}
               </span>
             }
           >
             {params.map(p => (p.key === 'windDir' ? <WindDirRow key="wd" /> : <ParamRow key={p.key} path={p.key} />))}
+            {extras[title]?.content}
           </Section>
         );
       })}

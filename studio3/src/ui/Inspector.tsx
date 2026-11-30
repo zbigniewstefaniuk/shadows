@@ -7,6 +7,7 @@ import { EmitterPanel } from './inspector/EmitterPanel.tsx';
 import { KeyPanel } from './inspector/KeyPanel.tsx';
 import { TearMeter } from './inspector/TearMeter.tsx';
 import { FallOffLife } from './inspector/FallOffLife.tsx';
+import { PARTICLE_LIFE_GROUP, PARTICLE_LIFE_KEYWORDS } from '../constants.ts';
 import { ParamGroups } from './inspector/ParamGroups.tsx';
 import { SelectionHeader } from './inspector/SelectionHeader.tsx';
 
@@ -37,8 +38,11 @@ export default function Inspector() {
       </Activity>
       <Activity mode={shown('physics')}>
         <TearMeter />
-        <ParamGroups tab="physics" groups={SCENE_GROUPS} />
-        <FallOffLife />
+        <ParamGroups
+          tab="physics"
+          groups={SCENE_GROUPS}
+          extras={{ [PARTICLE_LIFE_GROUP]: { content: <FallOffLife />, keywords: PARTICLE_LIFE_KEYWORDS } }}
+        />
       </Activity>
       <Activity mode={shown('look')}>
         <ParamGroups tab="look" groups={LOOK_GROUPS} />

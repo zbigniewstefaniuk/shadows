@@ -1,4 +1,4 @@
-import { LIFE_CURVE_SAMPLES, MAX_COLOR_STOPS, MIN_COLOR_STOPS } from '../constants.ts';
+import { DEFAULT_LIFE_COLOR_SHARE, LIFE_CURVE_SAMPLES, MAX_COLOR_STOPS, MIN_COLOR_STOPS } from '../constants.ts';
 import type { ColorStop, FallOff, FallOffColorMode } from './types.ts';
 
 type LinearColor = readonly [number, number, number];
@@ -274,6 +274,7 @@ export const defaultFallOff = (accent: string): FallOff => ({
   opacityCurve: sampleShape(age => 1 - smoothStep(0.55, 1, age)),
   colorMode: 'picture',
   colorStops: defaultColorStops(accent),
+  colorShare: DEFAULT_LIFE_COLOR_SHARE,
 });
 
 export const readFallOff = (raw: unknown, accent: string): FallOff => {
@@ -285,6 +286,7 @@ export const readFallOff = (raw: unknown, accent: string): FallOff => {
     opacityCurve: storedCurve(raw.opacityCurve) ?? fallback.opacityCurve,
     colorMode,
     colorStops: readColorStops(raw, accent),
+    colorShare: Math.min(100, Math.max(0, numberOr(raw.colorShare, fallback.colorShare))),
   };
 };
 
@@ -295,6 +297,7 @@ export interface CompiledFallOff {
   otherStops: Float32Array;
   firstStopColor: string;
   colorCode: number;
+  colorShare: number;
 }
 
 export const compileFallOff = (fallOff: FallOff): CompiledFallOff => {
@@ -310,5 +313,6 @@ export const compileFallOff = (fallOff: FallOff): CompiledFallOff => {
     otherStops: colors.otherStops,
     firstStopColor: sortedStops(fallOff.colorStops)[0].color,
     colorCode: FALL_OFF_COLOR_CODE[fallOff.colorMode],
+    colorShare: fallOff.colorShare / 100,
   };
 };

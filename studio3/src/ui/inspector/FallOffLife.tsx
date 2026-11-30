@@ -1,8 +1,8 @@
 import { useStudio, useProject } from '../../store.ts';
-import { Section } from '../controls/Section.tsx';
 import { Popup } from '../controls/Popup.tsx';
 import type { FallOffColorMode } from '../../model/types.ts';
-import { ColorStopsEditor, CurveEditor, curveShapeName } from './LifeCurves.tsx';
+import { ColorStopsEditor, CurveEditor } from './LifeCurves.tsx';
+import { NumRow } from './NumRow.tsx';
 
 const COLOR_MODE_LABELS: Record<FallOffColorMode, string> = {
   picture: 'Keep the picture’s colour',
@@ -14,13 +14,10 @@ export function FallOffLife() {
   const fallOff = useProject(p => p.fallOff);
   const setFallOff = useStudio(s => s.setFallOff);
   return (
-    <Section
-      title="Fall-off particles · over life"
-      right={<span className="sh-sum">{`size ${curveShapeName(fallOff.sizeCurve).toLowerCase()}`}</span>}
-    >
+    <>
       <p className="help fall-help">
-        How particles that tear off the image change while they fly, from the moment they let go (birth) to the end of
-        their Life.
+        One look for every particle that leaves the picture: particles tearing off (Physics · falling off), motion spray
+        on videos, and transition debris. Birth is when it lets go, death is the end of its flight.
       </p>
       <div className="fall-label">Size over life</div>
       <CurveEditor
@@ -43,12 +40,24 @@ export function FallOffLife() {
         />
       </div>
       {fallOff.colorMode !== 'picture' && (
-        <ColorStopsEditor
-          stops={fallOff.colorStops}
-          firstFromPicture={fallOff.colorMode === 'pictureToStops'}
-          onChange={colorStops => setFallOff({ colorStops }, 'fallColor')}
-        />
+        <>
+          <NumRow
+            label="Colour mix"
+            unit="%"
+            value={fallOff.colorShare}
+            min={0}
+            max={100}
+            step={1}
+            help="Share of the flying particles that take these colours; the rest keep the picture's own colour."
+            onChange={colorShare => setFallOff({ colorShare }, 'fallColorShare')}
+          />
+          <ColorStopsEditor
+            stops={fallOff.colorStops}
+            firstFromPicture={fallOff.colorMode === 'pictureToStops'}
+            onChange={colorStops => setFallOff({ colorStops }, 'fallColor')}
+          />
+        </>
       )}
-    </Section>
+    </>
   );
 }

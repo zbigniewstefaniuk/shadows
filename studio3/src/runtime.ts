@@ -22,6 +22,7 @@ import {
   MAX_PARTICLES,
   PARTICLES_PER_QUALITY,
   PHONE_FORMAT,
+  QUICK_CHECK_PARTICLES,
   PRORES_BYTES_PER_PHONE_FRAME,
   REFINE_MS,
   SERVER,
@@ -377,7 +378,7 @@ export function renderPresets(f: Format) {
       sub: 1,
       w: dw,
       h: dh,
-      count: MAX_PARTICLES / 2,
+      count: QUICK_CHECK_PARTICLES,
       passes: 1,
     },
     final: {

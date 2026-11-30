@@ -32,7 +32,7 @@ export const DEPTH_REFERENCE_DISTANCE = 3.2;
 export const LOGO_ASPECT = 1.3223;
 
 export const TARGET_WIDTH = 1024;
-export const TARGET_HEIGHT = 512;
+export const TARGET_HEIGHT = 1024;
 export const MAX_PARTICLES = TARGET_WIDTH * TARGET_HEIGHT;
 export const ZERO_VEC4 = [0, 0, 0, 0];
 export const Z_FAR = 64;
@@ -53,12 +53,13 @@ export const FORMAT_PRESETS: Record<string, FormatPreset> = {
 export const FORMAT_MIN = 256;
 export const FORMAT_MAX = 4096;
 export const PARTICLES_PER_QUALITY: Record<Quality, number> = {
-  1: MAX_PARTICLES / 4,
-  2: MAX_PARTICLES / 2,
+  1: MAX_PARTICLES / 8,
+  2: MAX_PARTICLES / 4,
   4: MAX_PARTICLES,
 };
 export const COMPILE_EVERY_MS = 90;
-export const DRAFT_PARTICLES = MAX_PARTICLES / 8;
+export const DRAFT_PARTICLES = MAX_PARTICLES / 16;
+export const QUICK_CHECK_PARTICLES = MAX_PARTICLES / 4;
 export const REFINE_MS = 150;
 export const FORMAT_DESTINATIONS: Record<string, string> = {
   phone: 'Reels, TikTok, Shorts',
@@ -164,3 +165,13 @@ export const LIFE_GRADIENT_SAMPLES = 24;
 export const COLOR_STOP_REMOVE_DRAG_PX = 28;
 export const SIZE_SHAPE_MATCH_TOLERANCE = 0.02;
 export const FRONT_SURFACE_ERODE_PAIRS = 1;
+export const SPRAY_MOTION_LOOSEST = 0.002;
+export const SPRAY_MOTION_STRICTEST = 0.06;
+export const PARTICLE_LIFE_GROUP = 'Particle life · fall-off, spray, transitions';
+export const PARTICLE_LIFE_KEYWORDS = 'size opacity colour color over life mix stops gradient curve';
+export const DEFAULT_LIFE_COLOR_SHARE = 50;
+export const SPRAY_DEFAULT_AMOUNT = 25;
+export const SPRAY_DEFAULT_LENGTH = 0.6;
+export const SPRAY_DEFAULT_SENSITIVITY = 60;
+export const SPRAY_DEFAULT_LIFE = 1.2;
+export const SPRAY_SHORTEST_LIFE = 0.3;

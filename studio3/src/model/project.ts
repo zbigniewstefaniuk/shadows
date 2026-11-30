@@ -1,4 +1,16 @@
-import { DEFAULT_ACCENT, FORMAT_MAX, FORMAT_MIN, FORMAT_PRESETS, PHONE_FORMAT } from '../constants.ts';
+import {
+  DEFAULT_ACCENT,
+  FORMAT_MAX,
+  FORMAT_MIN,
+  FORMAT_PRESETS,
+  PARTICLE_LIFE_GROUP,
+  PHONE_FORMAT,
+  SPRAY_DEFAULT_AMOUNT,
+  SPRAY_DEFAULT_LENGTH,
+  SPRAY_DEFAULT_LIFE,
+  SPRAY_DEFAULT_SENSITIVITY,
+  SPRAY_SHORTEST_LIFE,
+} from '../constants.ts';
 import {
   CONSTANT_SIZE_CURVE,
   DEFAULT_SIZE_CURVE,
@@ -342,6 +354,55 @@ export const SCENE_GROUPS: ParamGroup[] = [
     ],
   },
   {
+    title: 'Motion spray · video',
+    params: [
+      numberParam(
+        'spray',
+        'Spray amount',
+        0,
+        100,
+        1,
+        '%',
+        SPRAY_DEFAULT_AMOUNT,
+        true,
+        'Where the footage itself moves (arms, heads, guitars), this share of its particles keeps streaming off along the motion. Size, opacity and colour follow "Particle life".',
+      ),
+      numberParam(
+        'sprayLength',
+        'Spray distance',
+        0,
+        2,
+        0.05,
+        'u',
+        SPRAY_DEFAULT_LENGTH,
+        true,
+        'How far a sprayed particle travels before it is gone.',
+      ),
+      numberParam(
+        'spraySens',
+        'Sensitivity',
+        0,
+        100,
+        1,
+        '%',
+        SPRAY_DEFAULT_SENSITIVITY,
+        true,
+        'Higher = slower movements already spray; lower = only fast movements do.',
+      ),
+      numberParam(
+        'sprayLife',
+        'Spray life',
+        SPRAY_SHORTEST_LIFE,
+        3,
+        0.05,
+        's',
+        SPRAY_DEFAULT_LIFE,
+        false,
+        'Seconds from leaving the body to fading out.',
+      ),
+    ],
+  },
+  {
     title: 'Physics · falling off',
     params: [
       numberParam(
@@ -416,6 +477,10 @@ export const SCENE_GROUPS: ParamGroup[] = [
         'How far particles fly when one photo burns off and the next one condenses out of the air.',
       ),
     ],
+  },
+  {
+    title: PARTICLE_LIFE_GROUP,
+    params: [],
   },
   {
     title: 'Wind',

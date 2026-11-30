@@ -75,6 +75,10 @@ export interface Scene {
   push: number;
   pushSwirl: number;
   pushFade: number;
+  spray: number;
+  sprayLength: number;
+  spraySens: number;
+  sprayLife: number;
   float: number;
   floatSpeed: number;
   breathe: number;
@@ -194,6 +198,7 @@ export interface FallOff {
   opacityCurve: number[];
   colorMode: FallOffColorMode;
   colorStops: ColorStop[];
+  colorShare: number;
 }
 
 export interface Project {

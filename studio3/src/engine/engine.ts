@@ -30,9 +30,21 @@ import {
   BREATHE_AMPLITUDE,
   TWINKLE_GAIN,
   FRONT_SURFACE_ERODE_PAIRS,
+  SPRAY_MOTION_LOOSEST,
+  SPRAY_MOTION_STRICTEST,
+  SPRAY_DEFAULT_AMOUNT,
+  SPRAY_DEFAULT_LENGTH,
+  SPRAY_DEFAULT_SENSITIVITY,
+  SPRAY_DEFAULT_LIFE,
+  SPRAY_SHORTEST_LIFE,
 } from '../constants.ts';
 
 const orNum = (x: number, d: number) => (Number.isFinite(x) ? x : d);
+
+const sprayThreshold = (sensitivityPct: number) => {
+  const strictness = 1 - clamp(sensitivityPct, 0, 100) / 100;
+  return SPRAY_MOTION_LOOSEST + (SPRAY_MOTION_STRICTEST - SPRAY_MOTION_LOOSEST) * strictness * strictness;
+};
 
 const hexLin = (hex: string): [number, number, number] => {
   const n = parseInt(String(hex).slice(1), 16) || 0;
@@ -483,6 +495,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       gl.uniform3fv(pr.u('uFallOtherStops'), fallOff.otherStops);
       gl.uniform3f(pr.u('uFallFirstColor'), ...hexLin(fallOff.firstStopColor));
       gl.uniform1i(pr.u('uFallColor'), fallOff.colorCode);
+      gl.uniform1f(pr.u('uFallColorShare'), fallOff.colorShare);
       const za = targetA.zs || [0, 0];
       const zb = targetB.zs || [0, 0];
       gl.uniform2f(pr.u('uZsA'), za[0], za[1]);
@@ -523,6 +536,10 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         ['uPush', Math.max(0, orNum(val('push'), 1))],
         ['uPushSwirl', Math.max(0, orNum(val('pushSwirl'), 0.6))],
         ['uPushFade', clamp(orNum(val('pushFade'), 0.5), 0, 1)],
+        ['uSpray', clamp(orNum(val('spray'), SPRAY_DEFAULT_AMOUNT), 0, 100) / 100],
+        ['uSprayLength', Math.max(0, orNum(val('sprayLength'), SPRAY_DEFAULT_LENGTH))],
+        ['uSprayFrom', sprayThreshold(orNum(val('spraySens'), SPRAY_DEFAULT_SENSITIVITY))],
+        ['uSprayLife', Math.max(SPRAY_SHORTEST_LIFE, orNum(sc.sprayLife, SPRAY_DEFAULT_LIFE))],
         ['uBreathe', (Math.max(0, orNum(val('breathe'), 50)) / 100) * BREATHE_AMPLITUDE],
         ['uTwinkle', (clamp(orNum(val('twinkle'), 25), 0, 100) / 100) * TWINKLE_GAIN],
         ['uFeather', sc.feather ?? 0.24],

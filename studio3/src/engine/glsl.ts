@@ -66,6 +66,7 @@ uniform int uMode; uniform float uLocal,uIgn,uFo,uSeed,uLo,uHand,uCrest,uWave,uC
 uniform vec2 uJit;
 uniform float uTurbA,uSwirlA,uLiftA,uGlowA,uDustK;
 uniform float uPush,uPushSwirl,uPushFade;
+uniform float uSpray,uSprayLength,uSprayFrom,uSprayLife;
 uniform float uBreathe,uTwinkle;
 uniform float uFeather; uniform vec2 uEdge;
 uniform float uMaskOcc;
@@ -74,7 +75,7 @@ uniform vec2 uHasMask;
 uniform float uSame,uCalm;
 const int FALL_SAMPLES=${LIFE_CURVE_SAMPLES};
 uniform vec3 uFallCurves[FALL_SAMPLES],uFallOtherStops[FALL_SAMPLES],uFallFirstColor;
-uniform int uFallColor;
+uniform int uFallColor; uniform float uFallColorShare;
 
 layout(location=0) out vec4 oP; layout(location=1) out vec4 oC;
 ${NOISE}
@@ -101,7 +102,7 @@ void unpack(inout vec4 P,inout vec3 c,sampler2D vid,out vec2 push){
   vu=mirror01(vu); float y=clamp(vu.y,0.003,0.997);
   c=texture(vid,vec2(vu.x,y*0.4)).rgb; float d=texture(vid,vec2(vu.x,0.4+y*0.4)).r;
   float py=0.8+clamp(y,0.01,0.99)*0.2, px=clamp(vu.x,0.004,0.996)*0.5;
-  if(uPush>0.001) push=vec2(pushDec(texture(vid,vec2(px,py)).r),pushDec(texture(vid,vec2(0.5+px,py)).r));
+  if(uPush>0.001||uSpray>0.0) push=vec2(pushDec(texture(vid,vec2(px,py)).r),pushDec(texture(vid,vec2(0.5+px,py)).r));
   P=vec4((uv.x*2.0-1.0)*0.75,1.0-2.0*uv.y,(d-0.45)*0.6,1.0); }
  else if(P.w>9.5){ float asp=P.w-10.0; vec2 uv=P.xy,vu=uv;
   if(asp>0.75) vu.x=0.5+(uv.x-0.5)*0.75/asp; else vu.y=0.5+(uv.y-0.5)*asp/0.75;
@@ -169,11 +170,11 @@ void main(){
     float nAs=uSeed==0.0?nA:clamp(0.5+0.9*snoiseGrad(A.xyz*1.1+vec3(3.1,1.7,uSeed)).w,0.0,1.0);
     oA=clamp(mix(0.9*nAs+0.1*r1,sweepK(A.xyz),uSw.w),0.0,1.0);
     if(uDepthOrder>0.0) oA=mix(oA,0.3*oA+0.7*clamp((qa.z+1.0)/1.6,0.0,1.0),uDepthOrder); }
-  float deb=step(r8,uDebris), m, fl, ign, side=1.0, gsel, vis, flag, smul, cr=0.0;
+  float deb=step(r8,uDebris), m, fl, ign, side=1.0, gsel, vis, flag, smul, cr=0.0, flightAge=0.0, flightWeight=0.0, flightColorWeight=0.0;
   vec3 p, col, rest;
   if(uMode==0){
     m=clamp((uMix-oA*uStagger)/max(1.0-uStagger,0.001),0.0,1.0); m=m*m*(3.0-2.0*m);
-    fl=4.0*m*(1.0-m); ign=fl*deb; gsel=m;
+    fl=4.0*m*(1.0-m); ign=fl*deb; gsel=m; flightAge=0.5*fl; flightWeight=smoothstep(0.0,0.1,fl); flightColorWeight=flightWeight;
     rest=mix(qa,qb,m); p=rest; col=mix(ca,cb,m); vis=mix(va,vb,m); flag=mix(A.w,B.w,m); smul=mix(smA,smB,m);
     if(uFl.w>0.0005&&fl>0.001) p+=flowD(mix(qa,qb,0.5),r4,deb)*fl;
   } else {
@@ -187,13 +188,13 @@ void main(){
     if(mi<=0.0){
       rest=qa; p=qa; if(mo>0.0&&uFl.w>0.0005) p+=flowD(qa,r4,deb)*(mo*mo);
       col=ca; vis=va; flag=A.w; smul=smA; gsel=0.0;
-      side=1.0-smoothstep(0.12,0.7,mo); fl=smoothstep(0.0,0.2,mo);
+      side=1.0-smoothstep(0.12,0.7,mo); fl=smoothstep(0.0,0.2,mo); flightAge=mo; flightWeight=smoothstep(0.0,0.1,mo); flightColorWeight=flightWeight;
       if(aI<aG) side*=1.0-smoothstep(max(aI-0.06,0.0),aI,uMix);
       ign=smoothstep(0.0,0.08,mo)*(1.0-smoothstep(0.2,0.6,mo)); cr=smoothstep(0.05,0.55,mo)*side;
     } else {
       float e=1.0-mi; rest=qb; p=qb; if(e>0.0&&uFl.w>0.0005) p+=flowD(qb,r4,deb)*(e*e);
       col=cb; vis=vb; flag=B.w; smul=smB; gsel=1.0;
-      side=smoothstep(0.05,0.6,mi); fl=1.0-smoothstep(0.7,1.0,mi);
+      side=smoothstep(0.05,0.6,mi); fl=1.0-smoothstep(0.7,1.0,mi); flightAge=e; flightColorWeight=smoothstep(0.0,0.1,e);
       ign=0.4*smoothstep(0.35,0.6,mi)*(1.0-smoothstep(0.65,1.0,mi)); cr=(1.0-smoothstep(0.1,0.65,mi))*side;
     }
 
@@ -211,6 +212,19 @@ void main(){
       p.xy+=bend+D*uPush*loose*(0.6+1.8*r4);
       p.z+=dm*(r2-0.3)*1.2*loose;
       if(uPushSwirl>0.001) p+=curl(base*2.2+vec3(0.0,0.0,uW*0.6),1)*dm*uPushSwirl*loose; } }
+
+  float spray=0.0,sprayAge=0.0; vec3 sprayShift=vec3(0.0);
+  { vec2 D=mix(puA,puB,gsel)*vec2(1.5,-2.0); float motion=length(D);
+    if(uSpray>0.0&&motion>uSprayFrom*0.5&&dustW<0.5){
+      float drive=smoothstep(uSprayFrom*0.5,uSprayFrom*2.0,motion)*smoothstep(-0.02,0.12,mix(A.z,B.z,gsel));
+      spray=smoothstep(0.0,0.05,drive*uSpray-hh(fi*0.4127+31.3))*(1.0-fl);
+      if(spray>0.0){
+        float cycle=uSprayLife*(0.7+0.6*r6);
+        sprayAge=fract(uW/cycle+r5);
+        vec2 along=D/motion;
+        vec3 travel=vec3(along*(0.5+r4),0.0)+vec3(r2-0.5,r3-0.5-0.5*sprayAge,(r8-0.5)*2.0)*0.35;
+        travel+=curl(base*2.5+vec3(0.0,0.0,uW*0.8),1)*0.6;
+        sprayShift=travel*uSprayLength*sprayAge; } } }
 
   float loc=mix(1.0,fl,uLocal), ampA=mix(0.08,1.0,deb);
   float amp=mix(ampA,mix(0.4,1.0,deb)*fl,uLocal), alpha=uOpacity*side*(1.0-(1.0-deb)*0.85*uBell*(1.0-uLocal));
@@ -232,19 +246,29 @@ void main(){
   vec3 pw; float L=uLife*(1.0+uLifeVar*(2.0*r6-1.0)), ph=r5*L, k=floor((uT-ph)/L), tb=ph+k*L, grip=uGrip*(1.0+uGripVar*(2.0*r7-1.0));
   bool canTear=uCalm<0.5&&hh(fi*0.3011+21.7)<uTearMax;
   if(canTear&&airspeedAt(tb,rest)>grip){
-    torn=1.0;
+    torn=1.0; spray=0.0;
     float wb=motRow(3,tb).w, e=max(uW-wb,0.0), age=uT-tb;
     vec3 p0=motApply(tb,p), v0=(p0-motApply(tb-1.0/30.0,p))*30.0*uInherit;
-    pw=p0+flight(p0,v0,e,wb); fallLife=fallCurvesAt(age/L,fallOther); alpha*=fallLife.y; smul*=fallLife.x;
+    pw=p0+flight(p0,v0,e,wb); fallLife=fallCurvesAt(age/L,fallOther); alpha*=fallLife.y*(1.0-smoothstep(0.9,1.0,age/L)); smul*=fallLife.x;
   } else {
-    pw=motApply(uT,p);
+    pw=motApply(uT,p+sprayShift*spray);
     if(canTear&&airspeedAt(tb-L,rest)>grip){ float a=clamp((uT-tb)/uReform,0.0,1.0); alpha*=a*a*(3.0-2.0*a); }
+    if(spray>0.0){
+      vec3 sprayOther; vec3 sprayLife=fallCurvesAt(sprayAge,sprayOther);
+      alpha*=mix(1.0,sprayLife.y*(1.0-smoothstep(0.9,1.0,sprayAge)),spray); smul*=mix(1.0,sprayLife.x,spray);
+      if(spray>0.5){ torn=1.0; fallLife=sprayLife; fallOther=sprayOther; } }
   }
+  vec3 flightLife=vec3(1.0),flightOther=vec3(0.0);
+  flightWeight*=(1.0-dustW)*(1.0-torn); flightColorWeight*=(1.0-dustW)*(1.0-torn);
+  if(flightWeight>0.0||flightColorWeight>0.0) flightLife=fallCurvesAt(flightAge,flightOther);
+  alpha*=mix(1.0,flightLife.y,flightWeight); smul*=mix(1.0,flightLife.x,flightWeight);
   float glow=(uGlow*loc+uGlowA)*(0.6+0.8*r4);
   alpha*=burstFade*mix(1.0,(0.18+2.2*pow(r6,6.0))*uDustK,dustW);
   alpha*=1.0-uPushFade*pushed*(0.3+0.7*r6); smul*=1.0-0.4*pushed;
   vec3 lin=pow(max(col,vec3(0.0)),vec3(2.2));
-  if(torn>0.5&&uFallColor>0) lin=(uFallColor==1?lin:uFallFirstColor)*fallLife.z+fallOther;
+  float lifeColorPick=uFallColor>0?step(hh(fi*0.5279+41.1),uFallColorShare):0.0;
+  if(torn>0.5) lin=mix(lin,(uFallColor==1?lin:uFallFirstColor)*fallLife.z+fallOther,lifeColorPick);
+  else if(flightColorWeight>0.0) lin=mix(lin,(uFallColor==1?lin:uFallFirstColor)*flightLife.z+flightOther,flightColorWeight*lifeColorPick);
   float l=dot(lin,vec3(0.2126,0.7152,0.0722));
   float red=clamp((col.r-max(col.g,col.b))*2.2,0.0,1.0);
   lin=mix(lin,mix(vec3(l),lin,red),uMono)*uTint*mix(uGA,uGB,gsel);
@@ -252,6 +276,7 @@ void main(){
   if(uTwinkle>0.0) lin*=1.0+uTwinkle*(1.0-dustW)*step(0.75,r9)*pow(0.5+0.5*sin(uW*(0.8+1.6*r9)+r8*6.2832),12.0);
   if(r1>0.95) lin=mix(lin,uAcc*1.4,clamp(glow*0.9,0.0,1.0));
   lin*=1.0+pushed*(0.5+1.5*r6*r6);
+  lin*=1.0+spray*(1.2+2.5*r6*r6); smul*=1.0-0.45*spray;
 
   float ig=clamp(ign*uIgn,0.0,1.5)*(1.0-dustW);
   if(ig>0.001) lin=mix(lin,mix(uAcc*1.3,vec3(1.0,0.93,0.86),step(0.7,r3)*deb)*(l*1.6+0.02),clamp(ig*0.8,0.0,0.85));
@@ -262,7 +287,7 @@ void main(){
   oC=vec4(lin*fth*mix(uBg,1.0,photoW)*vis*uGain*(1.0+1.3*glow*(1.0-0.8*ring))*(1.0+1.8*ig)*(1.0+1.1*crl),
           smul*(1.0+0.7*glow*(1.0-ring))*(1.0-0.3*clamp(ig,0.0,1.0))*(1.0+uSizeVar*(2.0*r3-1.0)));
 
-  float solid=(settled&&mov<0.05&&torn<0.5&&dustW<0.5&&ring<0.002&&alpha>0.5)?1.0:0.0, test=(bd<0.05&&ring<0.002)?(photoW<0.5?2.0:1.0):0.0;
+  float solid=(settled&&mov<0.05&&torn<0.5&&spray<0.05&&dustW<0.5&&ring<0.002&&alpha>0.5)?1.0:0.0, test=(bd<0.05&&ring<0.002)?(photoW<0.5?2.0:1.0):0.0;
   oP=vec4(pw,clamp(alpha,0.0,3.9)+4.0*(solid+2.0*test));
 }`;
 
