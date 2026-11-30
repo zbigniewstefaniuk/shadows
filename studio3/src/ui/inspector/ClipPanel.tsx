@@ -8,6 +8,7 @@ import { setPlaying, seek } from '../../runtime.ts';
 import type { MediaItem } from '../../model/types.ts';
 import { NumRow } from './NumRow.tsx';
 import { useCurrentClip } from './useCurrentClip.ts';
+import { VideoTrimSection } from './VideoTrim.tsx';
 
 const MOTION_PRESETS: { preset: MotionPreset; label: string }[] = [
   { preset: 'spin-left', label: 'Spin left' },
@@ -33,6 +34,7 @@ export function ClipPanel() {
   if (!clip) return <div className="empty">No clip.</div>;
   const { id, trans } = clip;
   const length = clip.end - clip.start;
+  const video = media.find(m => m.id === clip.subject && m.type === 'video');
   return (
     <>
       <Section
@@ -87,6 +89,7 @@ export function ClipPanel() {
           </button>
         </div>
       </Section>
+      {video && <VideoTrimSection key={id} clip={clip} item={video} />}
       <Section title="Transition in">
         <div className="row">
           <div className="lab static">Type</div>

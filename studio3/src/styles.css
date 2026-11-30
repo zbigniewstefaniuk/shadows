@@ -3062,3 +3062,81 @@ body.dragging-subject .lane.clips .clip {
   color: var(--t3);
   line-height: 1.4;
 }
+.vtrim {
+  position: relative;
+  height: 54px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--field);
+  border: 1px solid var(--sep);
+  margin: 2px 0 4px;
+  touch-action: none;
+}
+.vtrim-strip {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.vtrim-cut {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(8, 8, 10, 0.72);
+  pointer-events: none;
+}
+.vtrim-cut.left {
+  left: 0;
+}
+.vtrim-cut.right {
+  right: 0;
+}
+.vtrim-keep {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border: 2px solid var(--yellow);
+  border-radius: 7px;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6);
+  cursor: grab;
+}
+.vtrim-keep:active {
+  cursor: grabbing;
+}
+.vtrim-handle {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 12px;
+  background: var(--yellow);
+  cursor: ew-resize;
+}
+.vtrim-handle::after {
+  content: '';
+  position: absolute;
+  left: 5px;
+  top: 35%;
+  bottom: 35%;
+  width: 2px;
+  border-radius: 1px;
+  background: rgba(0, 0, 0, 0.55);
+}
+.vtrim-handle.left {
+  left: -2px;
+  border-radius: 7px 0 0 7px;
+}
+.vtrim-handle.right {
+  right: -2px;
+  border-radius: 0 7px 7px 0;
+}
+.vtrim-scale {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: var(--t3);
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 6px;
+}
+.vtrim-scale span:nth-child(2) {
+  color: var(--yellow);
+}

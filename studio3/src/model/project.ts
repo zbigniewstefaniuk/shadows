@@ -26,6 +26,7 @@ import type {
   SelectSpec,
   TransKind,
   Variant,
+  VideoTrim,
 } from './types.ts';
 
 export interface VariantInfo {
@@ -1196,6 +1197,10 @@ const oneOf = <K extends string>(x: unknown, table: Record<K, unknown>, fallback
 const str = (x: unknown, fallback: string) => (typeof x === 'string' && x ? x : fallback);
 const readFormat = (f: unknown): Format =>
   isObj(f) && fin(f.w) && fin(f.h) ? { w: evenSize(Number(f.w)), h: evenSize(Number(f.h)) } : { ...PHONE_FORMAT };
+const readVideoTrim = (t: unknown): VideoTrim | null =>
+  isObj(t) && fin(t.start) && fin(t.end) && (Number(t.start) > 0 || Number(t.end) > 0)
+    ? { start: Math.max(0, Number(t.start)), end: Math.max(0, Number(t.end)) }
+    : null;
 
 const V2_DIRS: Record<string, { dir: number; mode: Scene['windMode'] }> = {
   back: { dir: 180, mode: 'directional' },
@@ -1263,7 +1268,9 @@ export function sanitize(p: unknown, mediaIds: string[] = []): Project | null {
     .filter(c => fin(c.start) && fin(c.end) && Number(c.end) > Number(c.start))
     .map((c): Clip => {
       const tr = isObj(c.trans) ? c.trans : null;
+      const videoTrim = readVideoTrim(c.videoTrim);
       return {
+        ...(videoTrim ? { videoTrim } : {}),
         id: str(c.id, uid('c')),
         start: Number(c.start),
         end: Number(c.end),

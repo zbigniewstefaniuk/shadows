@@ -44,6 +44,10 @@ export interface Transition {
   lead: number;
   debris: number | null;
 }
+export interface VideoTrim {
+  start: number;
+  end: number;
+}
 export interface Clip {
   id: string;
   start: number;
@@ -52,6 +56,7 @@ export interface Clip {
   camera: CameraMove;
   look: LookKind;
   trans: Transition;
+  videoTrim?: VideoTrim;
 }
 
 export interface Scene {

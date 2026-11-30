@@ -3,6 +3,7 @@ import { BAR, BEAT } from '../model/song.ts';
 import type { Engine, GpuTarget } from './engine.ts';
 import type { Compiled } from '../model/derive.ts';
 import type { MediaItem, Variant } from '../model/types.ts';
+import { playedSpan, videoDuration } from '../model/videoTrim.ts';
 import { errMsg } from '../util.ts';
 import { buildTarget, forgetVideo, setTargetMedia, setTargetVariant as setVariantAccent } from '../targets/index.ts';
 
@@ -69,7 +70,7 @@ export function createTargets(engine: Engine, onStatus?: (status: string) => voi
 
 export function videoTime(compiled: Compiled, media: MediaItem[], id: string, t: number): number {
   const item = media.find(entry => entry.id === id);
-  const duration = Math.max(0.5, item?.duration || 8) - 0.05;
+  const duration = videoDuration(item);
   const clips = compiled.clips;
   let index = clips.findIndex(clip => clip.subject === id && t >= clip.t0 - BAR && t < clip.t1 + 0.1);
   if (index < 0)
@@ -79,7 +80,8 @@ export function videoTime(compiled: Compiled, media: MediaItem[], id: string, t:
     );
   let first = index;
   while (first > 0 && clips[first - 1].subject === id) first--;
-  return Math.max(0, t - (clips[first].t0 - BAR)) % duration;
+  const span = playedSpan(duration, clips[first].videoTrim);
+  return span.skip + (Math.max(0, t - (clips[first].t0 - BAR)) % span.length);
 }
 
 export const videoRate = (compiled: Compiled, media: MediaItem[], id: string, t: number): number =>

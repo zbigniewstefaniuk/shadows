@@ -11,6 +11,7 @@ export const clipsSlice: StudioSlice<ClipsSlice> = (set, get) => ({
       if (!c) return;
       const { trans, ...rest } = patch;
       if (trans) c.trans = { ...c.trans, ...trans };
+      if (rest.subject !== undefined && rest.subject !== c.subject) delete c.videoTrim;
       Object.assign(c, rest);
     }, tag);
   },
@@ -64,7 +65,9 @@ export const clipsSlice: StudioSlice<ClipsSlice> = (set, get) => ({
   assignSubject(id, subject) {
     get().edit(p => {
       const c = p.clips.find(x => x.id === id);
-      if (c) c.subject = subject;
+      if (!c || c.subject === subject) return;
+      c.subject = subject;
+      delete c.videoTrim;
     });
   },
 });
