@@ -37,6 +37,14 @@ REACT_COMPILER_LOG=1 npx vite build         # show components React Compiler ski
 ```
 **The user sees `dist/`, not `src/`.** The studio at `http://127.0.0.1:8771/studio3/dist/index.html` serves the built bundle. After any `src` change, run `npm run build` (or keep `npm run watch` in the background) and tell the user to **reload (F5)**. "I don't see the changes" almost always means the build or the reload was missed. Server (`studio_server.py`) changes need a **server restart**.
 
+## Python tools (server + AI scripts)
+- `tools/studio_server.py` uses only the standard library (Python 3.11). Every route is a small function listed in `ROUTES`. Errors come back as JSON `{"error"}`, never as a dropped connection.
+- Requests from other sites are refused with 403. So are requests whose Host is not 127.0.0.1/localhost. Test with `curl http://127.0.0.1:8771/...`, not with a LAN IP.
+- On Windows the port is exclusive: a second server on 8771 exits with "port is in use" instead of silently sharing the requests.
+- Static files: `/studio3/dist/assets/*` are cached forever (hashed names), everything else revalidates with an ETag (a 304 when unchanged), and `/frames` + `/renders` are never cached.
+- Lint and types: `ruff check tools && ruff format tools` (settings in `tools/ruff.toml`) and `ty check --python-version 3.11 tools/studio_server.py`. Neither tool is installed globally. Run them with `uvx`, or install them in the scratchpad with `pip install --target <scratch>/pytools ruff ty`.
+- Benchmark and probe the server against a throw-away copy: a temp root with `assets/media.json` = `[]`, started on another port such as 8792. Never test against the real 8771.
+
 ## Restart the studio server safely
 Use `~/.claude/skills/wyhi-studio/scripts/restart-server.ps1`. It refuses to run while a render is writing frames or a depth job is running, kills only `studio_server.py`, restarts it hidden and prints the media count. Run `python -I -m py_compile tools/studio_server.py` first.
 
