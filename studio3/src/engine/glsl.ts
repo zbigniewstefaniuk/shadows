@@ -326,7 +326,8 @@ void main(){
   if(crl>0.001) lin=mix(lin,uFxCol*(l*1.3+0.04),clamp(crl*0.6,0.0,0.7));
   float fxTint=0.0, fxBoost=0.0;
   if(uFx==FX_BEAM){ float off=(beamAngle(rest)-uFxP[1].x)/uFxP[1].y, hit=exp(-off*off)*uFxP[1].z*(1.0-dustW); fxTint=0.85*hit; fxBoost=2.2*hit; }
-  else if(uFx==FX_TORNADO){ float inFunnel=smoothstep(0.0,0.4,flightAge)*(1.0-dustW); fxTint=0.35*inFunnel; alpha*=mix(1.0,mix(${TORNADO_TUNING.debrisOpacity.toFixed(3)},1.0,deb),inFunnel); }
+  else if(uFx==FX_GUST) fxTint=0.5*smoothstep(0.0,0.3,flightAge)*(1.0-dustW);
+  else if(uFx==FX_TORNADO){ float inFunnel=smoothstep(0.0,0.4,flightAge)*(1.0-dustW); fxTint=0.6*inFunnel; alpha*=mix(1.0,mix(${TORNADO_TUNING.debrisOpacity.toFixed(3)},1.0,deb),inFunnel); }
   else if(uFx==FX_CO2){ fxTint=0.8*(1.0-smoothstep(0.0,0.3,jetGap(rest)))*smoothstep(0.0,0.4,flightAge)*(1.0-dustW); fxBoost=0.6*fxTint; }
   if(fxTint>0.001) lin=mix(lin,uFxCol*(l*1.3+0.25),clamp(fxTint,0.0,0.92));
   lin=mix(lin,mix(vec3(1.0,0.95,0.9)*1.1,uAcc*1.2,step(0.6,r3)),ring);
