@@ -1,4 +1,4 @@
-import { LIFE_CURVE_SAMPLES, MAX_SHAFTS, TORNADO_TUNING } from '../constants.ts';
+import { LIFE_CURVE_SAMPLES, MAX_SHAFTS, TABLE_HZ, TARGET_WIDTH, TORNADO_TUNING } from '../constants.ts';
 import { TRANSITION_FX } from '../model/transitions.ts';
 
 const NOISE = `
@@ -30,11 +30,13 @@ vec3 curl(vec3 p,int oct){
   for(int o=0;o<4;o++){ if(o>=oct) break; g1+=a*snoiseGrad(p*f).xyz; g2+=a*snoiseGrad(p*f+vec3(19.1,-7.3,31.7)).xyz; a*=0.45; f*=2.03; }
   vec3 c=cross(g1,g2)*0.12; return c*(1.5/(1.0+length(c)));
 }`;
+const GRID = `const int TARGET_W=${TARGET_WIDTH};`;
 const PHYS = `
+const float TABLE_HZ=float(${TABLE_HZ});
 uniform sampler2D uMot; uniform int uMotN, uOct, uWMode;
-uniform float uAir,uGrav,uNT,uNS,uEvo,uWindAff; uniform vec3 uWind,uWC;
+uniform float uAir,uGrav,uNT,uNS,uEvo,uWindAff;
 float hh(float n){ return fract(sin(n)*43758.5453123); }
-vec4 motRow(int r,float t){ float f=clamp(t*60.0,0.0,float(uMotN)-1.001); int n=int(f); float u=f-float(n); return mix(texelFetch(uMot,ivec2(n,r),0),texelFetch(uMot,ivec2(n+1,r),0),u); }
+vec4 motRow(int r,float t){ float f=clamp(t*TABLE_HZ,0.0,float(uMotN)-1.001); int n=int(f); float u=f-float(n); return mix(texelFetch(uMot,ivec2(n,r),0),texelFetch(uMot,ivec2(n+1,r),0),u); }
 vec3 motApply(float t,vec3 p){ vec4 a=motRow(0,t),b=motRow(1,t),c=motRow(2,t); return vec3(dot(a.xyz,p)+a.w,dot(b.xyz,p)+b.w,dot(c.xyz,p)+c.w); }
 vec3 centreAt(float t){ return vec3(motRow(0,t).w,motRow(1,t).w,motRow(2,t).w); }
 vec3 windField(vec3 pw,vec3 wv,vec3 ctr){
@@ -42,18 +44,32 @@ vec3 windField(vec3 pw,vec3 wv,vec3 ctr){
   float s=length(wv); vec3 d=pw-ctr; vec2 r=d.xz; float l=max(length(r),0.2); vec2 tg=vec2(-r.y,r.x)/l;
   return s*normalize(vec3(tg.x,0.0,tg.y)+vec3(r.x/l*0.1,(d.y>0.0?1.0:-1.0)*0.38,r.y/l*0.1));
 }
-vec3 fvel(vec3 q,vec3 v0,float e,float tn){
-  float ek=exp(-uAir*e); vec3 w=windField(q,uWind*uWindAff,uWC);
+vec3 windCentreAt(float t){ return uWMode==0?vec3(0.0):centreAt(t); }
+vec3 fvel(vec3 q,vec3 v0,float e,float tn,vec3 wind,vec3 windCentre){
+  float ek=exp(-uAir*e); vec3 w=windField(q,wind,windCentre);
   vec3 v=w+(v0-w)*ek;
   v.y+=uGrav*(uAir>0.01?(1.0-ek)/uAir:e);
-  v+=curl(q*uNS+vec3(0.0,0.0,tn*uEvo),uOct)*uNT*(0.35+0.65*(1.0-ek))*(0.5+0.2*length(w));
+  if(uNT>0.0) v+=curl(q*uNS+vec3(0.0,0.0,tn*uEvo),uOct)*uNT*(0.35+0.65*(1.0-ek))*(0.5+0.2*length(w));
   return v;
 }
-vec3 flight(vec3 p0,vec3 v0,float ec,float tw0){
+vec3 flight(vec3 p0,vec3 v0,float ec,float tw0,float tb){
   float h=ec/5.0; vec3 off=vec3(0.0);
-  for(int j=0;j<5;j++){ float e=float(j)*h; vec3 v1=fvel(p0+off,v0,e,tw0+e); vec3 v2=fvel(p0+off+0.5*h*v1,v0,e+0.5*h,tw0+e+0.5*h); off+=h*v2; }
+  for(int j=0;j<5;j++){
+    float ts=mix(tb,uT,(float(j)+0.5)/5.0); vec3 wind=motRow(3,ts).xyz*uWindAff, windCentre=windCentreAt(ts);
+    float e=float(j)*h; vec3 v1=fvel(p0+off,v0,e,tw0+e,wind,windCentre); vec3 v2=fvel(p0+off+0.5*h*v1,v0,e+0.5*h,tw0+e+0.5*h,wind,windCentre); off+=h*v2; }
   return off;
 }`;
+const VIDEO = `
+vec2 mirror01(vec2 x){ return clamp(1.0-abs(1.0-abs(x)),0.0,1.0); }
+vec3 videoPoint(inout vec4 P,sampler2D vid,out vec2 vu){
+  float kind=P.w>19.5?20.0:P.w>9.5?10.0:2.0, asp=P.w-kind; vec2 uv=P.xy; vu=uv;
+  if(asp>0.75) vu.x=0.5+(uv.x-0.5)*0.75/asp; else vu.y=0.5+(uv.y-0.5)*asp/0.75;
+  vu=mirror01(vu); vec3 c; float z;
+  if(kind>19.5){ float y=clamp(vu.y,0.003,0.997); c=texture(vid,vec2(vu.x,y*0.4)).rgb; z=(texture(vid,vec2(vu.x,0.4+y*0.4)).r-0.45)*0.6; }
+  else if(kind>9.5){ float y=clamp(vu.y,0.002,0.998)*0.5; c=texture(vid,vec2(vu.x,y)).rgb; z=(texture(vid,vec2(vu.x,0.5+y)).r-0.45)*0.6; }
+  else { c=texture(vid,vu).rgb; z=(dot(c,vec3(0.3,0.59,0.11))-0.4)*0.3; }
+  P=vec4((uv.x*2.0-1.0)*0.75,1.0-2.0*uv.y,z,1.0);
+  return c; }`;
 export const VS_TRI = `#version 300 es
 out vec2 vUv; void main(){ vec2 p=vec2((gl_VertexID<<1)&2, gl_VertexID&2); vUv=p; gl_Position=vec4(p*2.0-1.0,0.0,1.0); }`;
 
@@ -61,7 +77,7 @@ export const FS_FORM = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
 uniform sampler2D uPA,uCA,uPB,uCB,uVA,uVB,uMaskA,uMaskB;
 uniform float uMix,uStagger,uBurst,uTurb,uSwirl,uLift,uCollapse,uW,uT,uGlow,uRing,uRingR,uGA,uGB,uBg,uMono,uGain,uBell,uDebris;
-uniform float uDepth,uThick,uOpacity,uSizeVar,uGrip,uGripVar,uTearMax,uInherit,uLife,uLifeVar,uReform,uTurbT,uNST;
+uniform float uDepth,uThick,uOpacity,uSizeVar,uGrip,uGripVar,uTearMax,uInherit,uLife,uLifeVar,uReform,uNST;
 uniform vec3 uC,uTint,uAcc; uniform vec2 uZsA,uZsB; uniform vec3 uEye; uniform float uDref;
 uniform int uMode; uniform float uLocal,uIgn,uFo,uSeed,uLo,uHand,uCrest,uWave,uCurl,uFz,uDepthOrder; uniform vec4 uSw,uFl; uniform vec2 uSwC;
 uniform vec2 uJit;
@@ -83,16 +99,16 @@ uniform vec3 uFallCurves[FALL_SAMPLES],uFallOtherStops[FALL_SAMPLES],uFallFirstC
 uniform int uFallColor; uniform float uFallColorShare;
 
 layout(location=0) out vec4 oP; layout(location=1) out vec4 oC;
+${GRID}
 ${NOISE}
 ${PHYS}
+${VIDEO}
 vec3 rotY(vec3 p,float a){ float c=cos(a),s=sin(a); return vec3(c*p.x+s*p.z,p.y,-s*p.x+c*p.z); }
 float occl(vec3 q,sampler2D M,vec2 zs){ float vis=1.0;
   for(int j=0;j<2;j++){ float z=j==0?zs.x:zs.y, dz=q.z-uEye.z; if(abs(dz)<1e-4) continue; float t=(z-uEye.z)/dz; if(t<=0.0||t>=1.0) continue;
     vec2 xy=(uEye.xy+(q.xy-uEye.xy)*t)*uDref/(uDref-z), uv=vec2((xy.x/0.75+1.0)*0.5,(1.0-xy.y)*0.5);
     if(uv.x>0.0&&uv.x<1.0&&uv.y>0.0&&uv.y<1.0) vis=min(vis,1.0-textureLod(M,uv,0.0).r); }
   return vis; }
-
-vec2 mirror01(vec2 x){ return clamp(1.0-abs(1.0-abs(x)),0.0,1.0); }
 
 const float PUSH_DMAX=0.35;
 float pushDec(float q){ float e=q*2.0-1.0; return sign(e)*e*e*PUSH_DMAX; }
@@ -102,23 +118,11 @@ vec3 fallCurvesAt(float age,out vec3 otherStops){
   return mix(uFallCurves[index],uFallCurves[index+1],blend); }
 void unpack(inout vec4 P,inout vec3 c,sampler2D vid,out vec2 push){
  push=vec2(0.0);
- if(P.w>19.5){ float asp=P.w-20.0; vec2 uv=P.xy,vu=uv;
-  if(asp>0.75) vu.x=0.5+(uv.x-0.5)*0.75/asp; else vu.y=0.5+(uv.y-0.5)*asp/0.75;
-  vu=mirror01(vu); float y=clamp(vu.y,0.003,0.997);
-  c=texture(vid,vec2(vu.x,y*0.4)).rgb; float d=texture(vid,vec2(vu.x,0.4+y*0.4)).r;
-  float py=0.8+clamp(y,0.01,0.99)*0.2, px=clamp(vu.x,0.004,0.996)*0.5;
-  if(uPush>0.001||uSpray>0.0) push=vec2(pushDec(texture(vid,vec2(px,py)).r),pushDec(texture(vid,vec2(0.5+px,py)).r));
-  P=vec4((uv.x*2.0-1.0)*0.75,1.0-2.0*uv.y,(d-0.45)*0.6,1.0); }
- else if(P.w>9.5){ float asp=P.w-10.0; vec2 uv=P.xy,vu=uv;
-  if(asp>0.75) vu.x=0.5+(uv.x-0.5)*0.75/asp; else vu.y=0.5+(uv.y-0.5)*asp/0.75;
-  vu=mirror01(vu); float y=clamp(vu.y,0.002,0.998)*0.5;
-  c=texture(vid,vec2(vu.x,y)).rgb; float d=texture(vid,vec2(vu.x,0.5+y)).r;
-  P=vec4((uv.x*2.0-1.0)*0.75,1.0-2.0*uv.y,(d-0.45)*0.6,1.0); }
- else if(P.w>1.5){ float asp=P.w-2.0; vec2 uv=P.xy,vu=uv;
-  if(asp>0.75) vu.x=0.5+(uv.x-0.5)*0.75/asp; else vu.y=0.5+(uv.y-0.5)*asp/0.75;
-  c=texture(vid,mirror01(vu)).rgb; float l=dot(c,vec3(0.3,0.59,0.11));
-  P=vec4((uv.x*2.0-1.0)*0.75,1.0-2.0*uv.y,(l-0.4)*0.3,1.0); } }
-float airspeedAt(float tb,vec3 rest){ vec3 a=motApply(tb,rest),b=motApply(tb-1.0/30.0,rest); vec3 v=(a-b)*30.0; return length(v-windField(a,motRow(3,tb).xyz,centreAt(tb))); }
+ if(P.w<=1.5) return;
+ bool pushStack=P.w>19.5; vec2 vu; c=videoPoint(P,vid,vu);
+ if(pushStack&&(uPush>0.001||uSpray>0.0)){ float py=0.8+clamp(vu.y,0.01,0.99)*0.2, px=clamp(vu.x,0.004,0.996)*0.5;
+  push=vec2(pushDec(texture(vid,vec2(px,py)).r),pushDec(texture(vid,vec2(0.5+px,py)).r)); } }
+float airspeedAt(float tb,vec3 rest){ vec3 a=motApply(tb,rest),b=motApply(tb-1.0/30.0,rest); vec3 v=(a-b)*30.0; return length(v-windField(a,motRow(3,tb).xyz,windCentreAt(tb))); }
 
 float bodyK(vec3 q,sampler2D M,float has){
   if(has<0.5) return 1.0;
@@ -170,7 +174,7 @@ vec3 flowD(vec3 q,float r,float deb){
   if(uCurl>0.001) d+=curl(q*1.3+vec3(uSeed*0.37,0.0,uW*0.25),1)*0.85*uCurl;
   return d*uFl.w*(0.6+1.4*r)*mix(0.45,1.0,deb)*exp(uFz*q.z*2.0); }
 void main(){
-  ivec2 tc=ivec2(gl_FragCoord.xy); int i=tc.y*1024+tc.x;
+  ivec2 tc=ivec2(gl_FragCoord.xy); int i=tc.y*TARGET_W+tc.x;
   bool same=uSame>0.5;
   vec4 A=texelFetch(uPA,tc,0),CA=texelFetch(uCA,tc,0),B,CB;
   vec3 ca=CA.rgb,cb; vec2 puA,puB; unpack(A,ca,uVA,puA);
@@ -286,13 +290,13 @@ void main(){
   if(r2<0.07&&uRing>0.002){ float a=r1*6.2832,rr=uRingR*(0.9+0.2*r3); vec3 rp=uC+vec3(cos(a)*rr,(r4-0.5)*0.02*rr+sin(a)*rr*0.55,sin(a)*rr*0.83); p=mix(p,rp,clamp(uRing*1.5,0.0,1.0)); ring=uRing; }
   if(uBreathe>0.0&&dustW<0.5) p+=curl(rest*1.4+vec3(0.0,0.0,uW*0.11),1)*uBreathe*(1.0-0.55*photoW)*(0.75+0.5*r5)*holdK;
 
-  vec3 pw; float L=uLife*(1.0+uLifeVar*(2.0*r6-1.0)), ph=r5*L, k=floor((uT-ph)/L), tb=ph+k*L, grip=uGrip*(1.0+uGripVar*(2.0*r7-1.0))*(1.0+3.0*uSubjectHold*subjectW);
+  vec3 pw; float L=max(uLife*(1.0+uLifeVar*(2.0*r6-1.0)),0.001), ph=r5*L, k=floor((uT-ph)/L), tb=ph+k*L, grip=uGrip*(1.0+uGripVar*(2.0*r7-1.0))*(1.0+3.0*uSubjectHold*subjectW);
   bool canTear=uCalm<0.5&&hh(fi*0.3011+21.7)<uTearMax;
   if(canTear&&airspeedAt(tb,rest)>grip){
     torn=1.0; spray=0.0; dissolve=0.0;
     float wb=motRow(3,tb).w, e=max(uW-wb,0.0), age=uT-tb;
     vec3 p0=motApply(tb,p), v0=(p0-motApply(tb-1.0/30.0,p))*30.0*uInherit;
-    pw=p0+flight(p0,v0,e,wb); fallLife=fallCurvesAt(age/L,fallOther); alpha*=fallLife.y*(1.0-smoothstep(0.9,1.0,age/L)); smul*=fallLife.x;
+    pw=p0+flight(p0,v0,e,wb,tb); fallLife=fallCurvesAt(age/L,fallOther); alpha*=fallLife.y*(1.0-smoothstep(0.9,1.0,age/L)); smul*=fallLife.x;
   } else {
     pw=motApply(uT,p+sprayShift*spray+dissolveShift*dissolve);
     if(canTear&&airspeedAt(tb-L,rest)>grip){ float a=clamp((uT-tb)/uReform,0.0,1.0); alpha*=a*a*(3.0-2.0*a); }
@@ -326,7 +330,8 @@ void main(){
   lin*=1.0+spray*(1.2+2.5*r6*r6); smul*=1.0-0.45*spray;
   if(uGlint>0.0&&dustW<0.5){
     vec3 facet=normalize(vec3(r2-0.5,r3-0.5,0.0)*1.6+vec3(0.0,0.0,1.0)+0.2*vec3(sin(uW*0.7+r5*6.2832),cos(uW*0.9+r6*6.2832),0.0));
-    float spec=pow(max(dot(facet,normalize(uGlintLight+normalize(uEye-rest))),0.0),uGlintSharp);
+    vec3 halfway=uGlintLight+normalize(uEye-rest);
+    float spec=pow(max(dot(facet,halfway),0.0)/max(length(halfway),0.0001),uGlintSharp);
     lin+=uGlintColor*spec*uGlint*(0.2+l); }
 
   float ig=clamp(ign*uIgn,0.0,1.5)*(1.0-dustW);
@@ -351,7 +356,7 @@ void main(){
 
 export const FS_EMIT = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
-uniform sampler2D uEm,uSrcP,uSrcC;
+uniform sampler2D uEm,uSrcP,uSrcC,uSrcV;
 uniform int uType,uDir,uMode,uColorMode,uOpLife,uSrcN,uEmN;
 uniform float uT,uW,uT0,uT1,uTB,uRateMax,uLife,uLifeVar,uSizeVar,uSpread,uDirX,uDirY,uVelVar,uInheritE,uGain,uSeed;
 uniform vec3 uSizeXYZ,uColA,uFirstStopColor;
@@ -359,9 +364,11 @@ const int LIFE_SAMPLES=${LIFE_CURVE_SAMPLES};
 uniform float uSizeCurve[LIFE_SAMPLES],uFirstStopWeight[LIFE_SAMPLES];
 uniform vec3 uOtherStops[LIFE_SAMPLES];
 layout(location=0) out vec4 oP; layout(location=1) out vec4 oC;
+${GRID}
 ${NOISE}
 ${PHYS}
-vec4 emRow(int r,float t){ float f=clamp(t*60.0,0.0,float(uEmN)-1.001); int n=int(f); float u=f-float(n); return mix(texelFetch(uEm,ivec2(n,r),0),texelFetch(uEm,ivec2(n+1,r),0),u); }
+${VIDEO}
+vec4 emRow(int r,float t){ float f=clamp(t*TABLE_HZ,0.0,float(uEmN)-1.001); int n=int(f); float u=f-float(n); return mix(texelFetch(uEm,ivec2(n,r),0),texelFetch(uEm,ivec2(n+1,r),0),u); }
 vec3 sph(float a,float b){ float z=2.0*a-1.0,r=sqrt(max(0.0,1.0-z*z)),ph=6.2831853*b; return vec3(r*cos(ph),z,r*sin(ph)); }
 float lifePosition(float age){ return clamp(age,0.0,1.0)*float(LIFE_SAMPLES-1); }
 int lifeIndex(float position){ return min(int(position),LIFE_SAMPLES-2); }
@@ -371,7 +378,7 @@ vec3 colorOverLife(float age,vec3 firstColor){
   float firstWeight=mix(uFirstStopWeight[index],uFirstStopWeight[index+1],blend);
   return firstColor*firstWeight+mix(uOtherStops[index],uOtherStops[index+1],blend); }
 void main(){
-  ivec2 tc=ivec2(gl_FragCoord.xy); int j=tc.y*1024+tc.x; float fj=float(j)+uSeed;
+  ivec2 tc=ivec2(gl_FragCoord.xy); int j=tc.y*TARGET_W+tc.x; float fj=float(j)+uSeed;
   float Pm=uLife*(1.0+uLifeVar),tb,k=0.0;
   if(uMode==1){ tb=uTB+hh(fj*0.37+1.3)*0.05; } else { float ph=hh(fj*0.71+2.1)*Pm; k=floor((uT-ph)/Pm); tb=ph+k*Pm; }
   float s=fj*1.6180339+k*7.13;
@@ -386,9 +393,11 @@ void main(){
   else if(uType==2) birth=epos+sph(h3,h4)*pow(h5,1.0/3.0)*0.5*uSizeXYZ;
   else if(uType==3){ float a=6.2831853*h3; birth=epos+vec3(cos(a)*0.5*uSizeXYZ.x,(h4-0.5)*uSizeXYZ.y,sin(a)*0.5*uSizeXYZ.z); }
   else if(fromLayer){
-    int idx=int(h3*float(uSrcN-1)); ivec2 st=ivec2(idx&1023,idx>>10); vec4 sp=texelFetch(uSrcP,st,0); vec4 sc=texelFetch(uSrcC,st,0);
-    if(sc.a*4.0>1.6||sp.w>1.5) return;
-    src=sp.xyz; birth=motApply(tb,src)+epos; if(uColorMode==2||uColorMode==3) col=pow(sc.rgb,vec3(2.2));
+    int idx=int(h3*float(uSrcN-1)); ivec2 st=ivec2(idx%TARGET_W,idx/TARGET_W); vec4 sp=texelFetch(uSrcP,st,0); vec4 sc=texelFetch(uSrcC,st,0);
+    if(sc.a*4.0>1.6) return;
+    vec3 srcColor=sc.rgb;
+    if(sp.w>1.5){ vec2 vu; srcColor=videoPoint(sp,uSrcV,vu); if(abs(sp.x)>0.75||abs(sp.y)>1.0) return; }
+    src=sp.xyz; birth=motApply(tb,src)+epos; if(uColorMode==2||uColorMode==3) col=pow(srcColor,vec3(2.2));
   }
   vec3 rnd=sph(h6,h7),dir;
   if(uDir==0) dir=(uType==0||length(birth-epos)<1e-4)?rnd:normalize(birth-epos);
@@ -396,7 +405,7 @@ void main(){
   else if(uDir==2){ float p=radians(uDirX),hd=radians(uDirY); dir=vec3(cos(p)*sin(hd),sin(p),cos(p)*cos(hd)); }
   else if(uDir==3){ float a=6.2831853*h6; dir=vec3(cos(a),0.0,sin(a)); }
   else {
-    const float dt=1.0/60.0;
+    const float dt=1.0/TABLE_HZ;
     vec3 mv=(emRow(0,tb).xyz-emRow(0,tb-dt).xyz)/dt;
     mv+=fromLayer?(motApply(tb,src)-motApply(tb-dt,src))/dt:(centreAt(tb)-centreAt(tb-dt))/dt;
     dir=length(mv)>1e-3?normalize(mv)*(uDir==5?-1.0:1.0):rnd;
@@ -405,13 +414,13 @@ void main(){
   vec3 v0=dir*e1.x*(1.0+uVelVar*(2.0*h8-1.0));
   if(uInheritE>0.0){ vec3 ev=(emRow(0,tb).xyz-emRow(0,tb-1.0/30.0).xyz)*30.0; if(fromLayer) ev+=(motApply(tb,src)-motApply(tb-1.0/30.0,src))*30.0; v0+=ev*uInheritE; }
   float wb=motRow(3,tb).w,e=max(uW-wb,0.0);
-  vec3 pw=birth+flight(birth,v0,e,wb);
+  vec3 pw=birth+flight(birth,v0,e,wb,tb);
   float a=clamp(age/life,0.0,1.0);
   float sz=sizeOverLife(a);
   float op=uOpLife==0?(1.0-a):uOpLife==1?smoothstep(0.0,0.12,a)*(1.0-smoothstep(0.6,1.0,a)):1.0;
   if(uColorMode==1) col=colorOverLife(a,uFirstStopColor);
   else if(uColorMode==3) col=colorOverLife(a,col);
-  oP=vec4(pw,op*e1.y); oC=vec4(col*e1.z*uGain,sz*(1.0+uSizeVar*(2.0*h9-1.0)));
+  oP=vec4(pw,clamp(op*e1.y,0.0,3.9)); oC=vec4(col*e1.z*uGain,sz*(1.0+uSizeVar*(2.0*h9-1.0)));
 }`;
 
 const EMIT = `
@@ -445,9 +454,10 @@ export const VS_DRAW = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
 uniform sampler2D uP1,uP0,uC1; uniform float uSize,uInvDt,uSpdLo,uSpdHi,uSpdAmt,uWt; uniform vec3 uSpdCol;
 uniform float uOccMode;
+${GRID}
 ${EMIT}
 void main(){
-  int i=gl_InstanceID; ivec2 tc=ivec2(i&1023,i>>10);
+  int i=gl_InstanceID; ivec2 tc=ivec2(i%TARGET_W,i/TARGET_W);
   vec4 P1=texelFetch(uP1,tc,0),P0=texelFetch(uP0,tc,0),C=texelFetch(uC1,tc,0);
   float f1=floor(P1.w*0.25),f0=floor(P0.w*0.25);
   float a=(P1.w-4.0*f1)*step(0.002,P0.w-4.0*f0); if(a<0.002){ hide(); return; }
@@ -476,8 +486,9 @@ export const VS_DEPTH = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
 uniform sampler2D uP1,uC1; uniform mat4 uVP1; uniform vec2 uRes; uniform float uPx,uSize,uFar;
 out vec2 vQ;
+${GRID}
 void main(){
-  int i=gl_InstanceID; ivec2 tc=ivec2(i&1023,i>>10);
+  int i=gl_InstanceID; ivec2 tc=ivec2(i%TARGET_W,i/TARGET_W);
   vec4 P=texelFetch(uP1,tc,0),c=uVP1*vec4(P.xyz,1.0);
   if(mod(floor(P.w*0.25),2.0)<0.5||c.w<0.06){ gl_Position=vec4(2.0,2.0,2.0,1.0); vQ=vec2(0.0); return; }
   float r=max(0.5*uSize*texelFetch(uC1,tc,0).a*uPx/c.w*1.25,0.75);
@@ -495,7 +506,8 @@ void main(){ ivec2 p=ivec2(gl_FragCoord.xy),e=textureSize(uSrc,0)-1; float m=tex
 export const FS_DOWN = `#version 300 es
 precision highp float; uniform sampler2D uT; uniform vec2 uTx; uniform float uThr,uKaris; in vec2 vUv; out vec4 o;
 float kw(vec3 c){ return 1.0/(1.0+max(c.r,max(c.g,c.b))*uKaris); }
-void main(){ vec3 a=texture(uT,vUv).rgb,b=texture(uT,vUv+uTx*vec2(-1,-1)).rgb,c=texture(uT,vUv+uTx*vec2(1,-1)).rgb,d=texture(uT,vUv+uTx*vec2(-1,1)).rgb,e=texture(uT,vUv+uTx*vec2(1,1)).rgb;
+vec3 tap(vec2 uv){ return min(texture(uT,uv).rgb,vec3(65000.0)); }
+void main(){ vec3 a=tap(vUv),b=tap(vUv+uTx*vec2(-1,-1)),c=tap(vUv+uTx*vec2(1,-1)),d=tap(vUv+uTx*vec2(-1,1)),e=tap(vUv+uTx*vec2(1,1));
   float wa=4.0*kw(a),wb=kw(b),wc=kw(c),wd=kw(d),we=kw(e); vec3 s=(a*wa+b*wb+c*wc+d*wd+e*we)/(wa+wb+wc+wd+we);
   if(uThr>0.0){ float br=max(s.r,max(s.g,s.b)),kn=0.5*uThr,sf=clamp(br-uThr+kn,0.0,2.0*kn); sf=sf*sf/(4.0*kn+1e-4); s*=max(sf,br-uThr)/max(br,1e-4); }
   o=vec4(s,1.0); }`;

@@ -137,7 +137,6 @@ export interface Compiled {
   variant: VariantInfo;
   motionSig: string;
   motStamp: number;
-  windAtVec(t: number): number[];
   worldAt(t: number): number;
 }
 type NumericEmitterKey = { [K in keyof Emitter]: Emitter[K] extends number ? K : never }[keyof Emitter];
@@ -410,10 +409,6 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
   const wdx = Math.sin(wA) * Math.cos(wE);
   const wdy = Math.sin(wE);
   const wdz = Math.cos(wA) * Math.cos(wE);
-  const windVec = (t: number) => {
-    const w = val('wind', t) / MPH;
-    return [w * wdx, w * wdy, w * wdz, w];
-  };
   const tableLength = Math.ceil(DUR * TABLE_HZ) + 3;
   const MOTION_INPUTS = [
     'motion.rotY',
@@ -667,7 +662,6 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
     variant: VARIANTS[project.variant],
     motionSig,
     motStamp,
-    windAtVec: windVec,
     worldAt: worldTime,
   };
 }
