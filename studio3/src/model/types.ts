@@ -84,6 +84,7 @@ export interface Scene {
   faceCam: boolean;
   grip: number;
   gripVar: number;
+  tearMax: number;
   inherit: number;
   airRes: number;
   gravity: number;

@@ -60,7 +60,7 @@ export const FS_FORM = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
 uniform sampler2D uPA,uCA,uPB,uCB,uVA,uVB,uMaskA,uMaskB;
 uniform float uMix,uStagger,uBurst,uTurb,uSwirl,uLift,uCollapse,uW,uT,uGlow,uRing,uRingR,uGA,uGB,uBg,uMono,uGain,uBell,uDebris;
-uniform float uDepth,uThick,uOpacity,uSizeVar,uGrip,uGripVar,uInherit,uLife,uLifeVar,uReform,uTurbT,uNST;
+uniform float uDepth,uThick,uOpacity,uSizeVar,uGrip,uGripVar,uTearMax,uInherit,uLife,uLifeVar,uReform,uTurbT,uNST;
 uniform vec3 uC,uTint,uAcc; uniform vec2 uZsA,uZsB; uniform vec3 uEye; uniform float uDref;
 uniform int uMode; uniform float uLocal,uIgn,uFo,uSeed,uLo,uHand,uCrest,uWave,uCurl,uFz; uniform vec4 uSw,uFl; uniform vec2 uSwC;
 uniform vec2 uJit;
@@ -228,14 +228,15 @@ void main(){
   if(uBreathe>0.0&&dustW<0.5) p+=curl(rest*1.4+vec3(0.0,0.0,uW*0.11),1)*uBreathe*(1.0-0.55*photoW)*(0.75+0.5*r5);
 
   vec3 pw; float L=uLife*(1.0+uLifeVar*(2.0*r6-1.0)), ph=r5*L, k=floor((uT-ph)/L), tb=ph+k*L, grip=uGrip*(1.0+uGripVar*(2.0*r7-1.0));
-  if(uCalm<0.5&&airspeedAt(tb,rest)>grip){
+  bool canTear=uCalm<0.5&&hh(fi*0.3011+21.7)<uTearMax;
+  if(canTear&&airspeedAt(tb,rest)>grip){
     torn=1.0;
     float wb=motRow(3,tb).w, e=max(uW-wb,0.0), age=uT-tb;
     vec3 p0=motApply(tb,p), v0=(p0-motApply(tb-1.0/30.0,p))*30.0*uInherit;
     pw=p0+flight(p0,v0,e,wb); fallLife=fallCurvesAt(age/L,fallOther); alpha*=fallLife.y; smul*=fallLife.x;
   } else {
     pw=motApply(uT,p);
-    if(uCalm<0.5&&airspeedAt(tb-L,rest)>grip){ float a=clamp((uT-tb)/uReform,0.0,1.0); alpha*=a*a*(3.0-2.0*a); }
+    if(canTear&&airspeedAt(tb-L,rest)>grip){ float a=clamp((uT-tb)/uReform,0.0,1.0); alpha*=a*a*(3.0-2.0*a); }
   }
   float glow=(uGlow*loc+uGlowA)*(0.6+0.8*r4);
   alpha*=burstFade*mix(1.0,(0.18+2.2*pow(r6,6.0))*uDustK,dustW);

@@ -139,11 +139,12 @@ export const emitterLive = (e: CompiledEmitter, t: number) => {
   for (let k = 0; k < e.live.length; k += 2) if (t + 0.1 >= e.live[k] && t - 0.1 <= e.live[k + 1]) return true;
   return false;
 };
-export const tearShare = (speed: number, grip: number, variancePct: number) => {
+export const tearShare = (speed: number, grip: number, variancePct: number, maxSharePct: number) => {
   const v = variancePct / 100;
   const lo = grip * (1 - v);
   const hi = grip * (1 + v);
-  return hi - lo < 1e-6 ? (speed > grip ? 1 : 0) : clamp((speed - lo) / (hi - lo), 0, 1);
+  const share = hi - lo < 1e-6 ? (speed > grip ? 1 : 0) : clamp((speed - lo) / (hi - lo), 0, 1);
+  return share * clamp(maxSharePct / 100, 0, 1);
 };
 export function compile(project: Project, prev: Compiled | null = null): Compiled {
   const clips: CompiledClip[] = project.clips.map(c => ({

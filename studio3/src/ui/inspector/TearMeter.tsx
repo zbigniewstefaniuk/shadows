@@ -9,9 +9,10 @@ export function TearMeter() {
   const t = usePlay(s => Math.round(s.t * 10) / 10);
   const grip = useStudio(s => Number(s.valueAt('grip', t)));
   const gripVar = useProject(p => p.scene.gripVar);
+  const tearMax = useStudio(s => Number(s.valueAt('tearMax', t)));
   const wind = useStudio(s => Number(s.valueAt('wind', t)));
   const speed = runtime.compiled ? runtime.compiled.speedAt(t) : 0;
-  const share = tearShare(speed, grip, gripVar);
+  const share = tearShare(speed, grip, gripVar, tearMax);
   const lo = grip * (1 - gripVar / 100);
   const hi = grip * (1 + gripVar / 100);
   return (

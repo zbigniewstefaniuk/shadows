@@ -52,7 +52,7 @@ function airReadout(compiled: Compiled, t: number, gripVar: number) {
   const speed = compiled.speedAt(t);
   const grip = compiled.val('grip', t);
   const wind = compiled.val('wind', t);
-  const share = tearShare(speed, grip, gripVar);
+  const share = tearShare(speed, grip, gripVar, compiled.val('tearMax', t));
   return `${fmt(t)} · bar ${fmtBar(tBar(t))} — air ${Math.round(speed)} mph · fall-off ${Math.round(grip)} · wind ${Math.round(wind)} · ${share > 0 ? Math.round(share * 100) + '% tearing off' : 'all holding'}`;
 }
 

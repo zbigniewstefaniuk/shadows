@@ -462,6 +462,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         ['uSizeVar', sc.sizeVar / 100],
         ['uGrip', val('grip') / MPH],
         ['uGripVar', sc.gripVar / 100],
+        ['uTearMax', clamp(orNum(val('tearMax'), 100) / 100, 0, 1)],
         ['uInherit', sc.inherit / 100],
         ['uLife', sc.life],
         ['uLifeVar', sc.lifeVar / 100],

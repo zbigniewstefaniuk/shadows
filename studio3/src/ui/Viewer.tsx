@@ -70,12 +70,13 @@ function Hud() {
   const t = usePlay(s => Math.round(s.t * 15) / 15);
   const grip = useStudio(s => Number(s.valueAt('grip', t)));
   const gripVar = useProject(p => p.scene.gripVar);
+  const tearMax = useStudio(s => Number(s.valueAt('tearMax', t)));
   const showPhysics = useStudio(s => !!s.view.hud);
   const emitters = useProject(p => p.emitters);
   const speed = runtime.compiled ? runtime.compiled.speedAt(t) : 0;
   const layer = runtime.compiled ? runtime.compiled.layerSpeedAt(t) : 0;
   const [, , sectionName] = sectionAt(tBar(t));
-  const share = tearShare(speed, grip, gripVar);
+  const share = tearShare(speed, grip, gripVar, tearMax);
   const bar = tBar(t);
   const armed = emitters.filter(e => e.enabled !== false && e.trigger === 'speed' && bar >= e.start && bar <= e.end);
   const firing = armed.filter(e => layer >= e.trigMph);

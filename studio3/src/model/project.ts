@@ -357,6 +357,17 @@ export const SCENE_GROUPS: ParamGroup[] = [
       ),
       numberParam('gripVar', 'Grip variance', 0, 100, 1, '%', 55),
       numberParam(
+        'tearMax',
+        'Max tear share',
+        0,
+        100,
+        1,
+        '%',
+        30,
+        true,
+        'At most this share of the picture can tear off, scattered across it; the rest stays a solid surface however fast it moves.',
+      ),
+      numberParam(
         'inherit',
         'Velocity from motion',
         0,
