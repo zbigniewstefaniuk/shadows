@@ -1,9 +1,7 @@
-/* Motion presets slice: one-click camera moves written as eased keys across a clip. */
 import { evalKeys } from '../../model/ease.ts';
 import { byT, loaded, newKey } from '../helpers.ts';
 import type { MotionPresetsSlice, StudioSlice } from '../types.ts';
 
-/** the motion parameters a 'reset' clears within the clip */
 const MOTION_PARAMS = [
   'motion.rotY',
   'motion.rotX',
@@ -14,21 +12,18 @@ const MOTION_PARAMS = [
   'motion.scale',
 ];
 
-/* ---------- motion presets for a clip (writes eased keys across the clip) ---------- */
 export const motionPresetsSlice: StudioSlice<MotionPresetsSlice> = (set, get) => ({
   applyMotionPreset(clipId, kind) {
     const c = loaded(get().project).clips.find(x => x.id === clipId);
     if (!c) return;
-    const a = c.start,
-      b = c.end,
-      mid = (a + b) / 2;
+    const a = c.start;
+    const b = c.end;
+    const mid = (a + b) / 2;
     get().edit(q => {
-      /** replace the keys of a parameter within the clip */
       const put = (path: string, keys: [t: number, v: number, o?: number, i?: number][]) => {
         const old = (q.anim[path] || []).filter(k => k.t < a - 1e-3 || k.t > b + 1e-3);
         q.anim[path] = [...old, ...keys.map(([t, v, o = 0.5, i = 0.5]) => newKey(t, v, o, i))].sort(byT);
       };
-      /** the parameter's value where the clip starts */
       const base = (path: string): number => {
         const keys = q.anim[path];
         return keys && keys.length ? evalKeys(keys, a) : Number(q.scene[path] ?? 0);

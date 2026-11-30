@@ -1,4 +1,3 @@
-/* A horizontal slider on Base UI's Slider: live onChange while dragging, onCommit when released. */
 import { Slider as BaseSlider } from '@base-ui/react/slider';
 
 export function Slider({

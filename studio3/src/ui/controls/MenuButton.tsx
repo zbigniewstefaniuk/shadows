@@ -1,14 +1,12 @@
-/* A toolbar button that pulls down a Base UI Menu of actions, each with an optional dimmed description. */
 import type { ReactNode } from 'react';
 import { Menu } from '@base-ui/react/menu';
 
-export interface MenuButtonItem {
+interface MenuButtonItem {
   label: string;
   description?: string;
   onClick: () => void;
 }
 
-/* pull-down menu button */
 export function MenuButton({
   label,
   items,

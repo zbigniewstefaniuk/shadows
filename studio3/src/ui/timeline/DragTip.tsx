@@ -1,4 +1,3 @@
-/* the value readout that follows the pointer while something is dragged */
 import { useStudio } from '../../store.ts';
 
 export function DragTip() {

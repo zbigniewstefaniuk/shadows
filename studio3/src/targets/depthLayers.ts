@@ -1,6 +1,15 @@
 import { clamp, smooth } from '../model/song.ts';
 import type { MediaItem } from '../model/types.ts';
-import { DEPTH_REFERENCE_DISTANCE } from '../constants.ts';
+import {
+  BITMAP_OPTIONS,
+  DEPTH_REFERENCE_DISTANCE,
+  GEO_FAR,
+  GEO_NEAR,
+  GEO_PRIOR_FOV_DEGREES,
+  GEO_PRIOR_SHIFT,
+  GEO_SUBJECT_GAIN_MAX,
+  GEO_SUBJECT_Z,
+} from '../constants.ts';
 import {
   blur121,
   boxBlur,
@@ -12,15 +21,7 @@ import {
   splitDepth,
 } from './imageOps.ts';
 
-const GEO_PRIOR_SHIFT = 0.5;
-const GEO_PRIOR_FOV_DEGREES = 18;
-export const GEO_SUBJECT_Z = 0.15;
-const GEO_FAR = 2.2;
-const GEO_NEAR = 0.45;
-const GEO_SUBJECT_GAIN_MAX = 1.6;
-const BITMAP_OPTIONS: ImageBitmapOptions = { colorSpaceConversion: 'none', premultiplyAlpha: 'none' };
-
-export interface DepthGeo {
+interface DepthGeo {
   shift: number;
   focalPixels: number;
   metresScale: number;
@@ -176,7 +177,7 @@ function geoDepth(
   return { z, gain: subjectGain, body };
 }
 
-export interface DepthLayers {
+interface DepthLayers {
   threshold: number;
   foreground: Float32Array;
   z: Float32Array;

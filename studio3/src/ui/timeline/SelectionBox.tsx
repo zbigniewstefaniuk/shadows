@@ -1,4 +1,3 @@
-/* the rubber band drawn while box-selecting keys */
 import type { Box } from './layout.ts';
 
 export function SelectionBox({ box }: { box: Box }) {

@@ -1,62 +1,69 @@
-/* The keyboard shortcut sheet (press ?): every shortcut the studio has, grouped by what you are doing. */
 import { Dialog } from '@base-ui/react/dialog';
 import { useStudio } from '../store.ts';
 
-const GROUPS: [title: string, keys: [keys: string, what: string][]][] = [
-  [
-    'Playback',
-    [
-      ['Space', 'Play / pause'],
-      ['← →', 'Back / forward one beat (Shift: one bar)'],
-      ['↑ ↓', 'Previous / next cut'],
-      ['Home  End', 'Start / end of the song'],
-      ['L', 'Loop the selected clip (again: play through)'],
-      ['F', 'Cinema mode (Esc leaves it)'],
-      ['G', 'Safe-zone guides'],
-      ['H', 'Physics overlay in the viewer'],
+interface Shortcut {
+  keys: string;
+  action: string;
+}
+interface ShortcutGroup {
+  title: string;
+  shortcuts: Shortcut[];
+}
+const GROUPS: ShortcutGroup[] = [
+  {
+    title: 'Playback',
+    shortcuts: [
+      { keys: 'Space', action: 'Play / pause' },
+      { keys: '← →', action: 'Back / forward one beat (Shift: one bar)' },
+      { keys: '↑ ↓', action: 'Previous / next cut' },
+      { keys: 'Home  End', action: 'Start / end of the song' },
+      { keys: 'L', action: 'Loop the selected clip (again: play through)' },
+      { keys: 'F', action: 'Cinema mode (Esc leaves it)' },
+      { keys: 'G', action: 'Safe-zone guides' },
+      { keys: 'H', action: 'Physics overlay in the viewer' },
     ],
-  ],
-  [
-    'Editing',
-    [
-      ['B', 'Split the clip at the playhead'],
-      ['C', 'Cut tool (Esc leaves it) · Alt-click cuts without it'],
-      ['Delete', 'Delete the selected clip, emitter or keyframes'],
-      ['N', 'Snapping on / off'],
-      ['Shift Z', 'Show the whole song'],
-      ['Ctrl Z', 'Undo'],
-      ['Ctrl Shift Z  Ctrl Y', 'Redo'],
+  },
+  {
+    title: 'Editing',
+    shortcuts: [
+      { keys: 'B', action: 'Split the clip at the playhead' },
+      { keys: 'C', action: 'Cut tool (Esc leaves it) · Alt-click cuts without it' },
+      { keys: 'Delete', action: 'Delete the selected clip, emitter or keyframes' },
+      { keys: 'N', action: 'Snapping on / off' },
+      { keys: 'Shift Z', action: 'Show the whole song' },
+      { keys: 'Ctrl Z', action: 'Undo' },
+      { keys: 'Ctrl Shift Z  Ctrl Y', action: 'Redo' },
     ],
-  ],
-  [
-    'Keyframes',
-    [
-      ['K', 'Add or remove a key for the graphed setting'],
-      ['[ ]', 'Previous / next key'],
-      ['Alt ← →', 'Nudge the selected keys (Shift: a whole beat)'],
-      ['F9', 'Easy ease (Shift: in · Ctrl Shift: out)'],
-      ['Ctrl C  Ctrl V', 'Copy keys / paste at the playhead'],
-      ['Ctrl Alt C  Ctrl Alt V', 'Copy one value / paste it onto the selected keys'],
-      ['Ctrl A', 'Select every key of the graphed setting'],
+  },
+  {
+    title: 'Keyframes',
+    shortcuts: [
+      { keys: 'K', action: 'Add or remove a key for the graphed setting' },
+      { keys: '[ ]', action: 'Previous / next key' },
+      { keys: 'Alt ← →', action: 'Nudge the selected keys (Shift: a whole beat)' },
+      { keys: 'F9', action: 'Easy ease (Shift: in · Ctrl Shift: out)' },
+      { keys: 'Ctrl C  Ctrl V', action: 'Copy keys / paste at the playhead' },
+      { keys: 'Ctrl Alt C  Ctrl Alt V', action: 'Copy one value / paste it onto the selected keys' },
+      { keys: 'Ctrl A', action: 'Select every key of the graphed setting' },
     ],
-  ],
-  [
-    'Mouse',
-    [
-      ['Drag a setting name', 'Scrub its value'],
-      ['Double-click a setting name', 'Back to its default'],
-      ['Ctrl + wheel', 'Zoom the timeline'],
-      ['Drag a photo onto a clip', 'Put it in that clip'],
-      ['Drag a transition’s end', 'Change its length'],
-      ['Drag on the Keyframes lane', 'Select keys across tracks (Shift adds)'],
-      ['Drag the blue bar’s ends', 'Stretch the selected keys in time'],
+  },
+  {
+    title: 'Mouse',
+    shortcuts: [
+      { keys: 'Drag a setting name', action: 'Scrub its value' },
+      { keys: 'Double-click a setting name', action: 'Back to its default' },
+      { keys: 'Ctrl + wheel', action: 'Zoom the timeline' },
+      { keys: 'Drag a photo onto a clip', action: 'Put it in that clip' },
+      { keys: 'Drag a transition’s end', action: 'Change its length' },
+      { keys: 'Drag on the Keyframes lane', action: 'Select keys across tracks (Shift adds)' },
+      { keys: 'Drag the blue bar’s ends', action: 'Stretch the selected keys in time' },
     ],
-  ],
+  },
 ];
 
 export function ShortcutSheet() {
-  const open = useStudio(s => !!s.view.help),
-    setView = useStudio(s => s.setView);
+  const open = useStudio(s => !!s.view.help);
+  const setView = useStudio(s => s.setView);
   if (!open) return null;
   return (
     <Dialog.Root
@@ -70,16 +77,16 @@ export function ShortcutSheet() {
         <Dialog.Popup className="sheet keys-sheet">
           <Dialog.Title className="sheet-title">Keyboard shortcuts</Dialog.Title>
           <div className="keys-grid">
-            {GROUPS.map(([title, keys]) => (
+            {GROUPS.map(({ title, shortcuts }) => (
               <section key={title}>
                 <h4>{title}</h4>
-                {keys.map(([k, what]) => (
-                  <div key={k} className="keys-row">
+                {shortcuts.map(({ keys, action }) => (
+                  <div key={keys} className="keys-row">
                     <span className="keys">
                       {title === 'Mouse' ? (
-                        <span className="keys-text">{k}</span>
+                        <span className="keys-text">{keys}</span>
                       ) : (
-                        k.split(/\s{2}/).map(alt => (
+                        keys.split(/\s{2}/).map(alt => (
                           <span key={alt} className="keys-alt">
                             {alt.split(' ').map(part => (
                               <kbd key={part}>{part}</kbd>
@@ -88,7 +95,7 @@ export function ShortcutSheet() {
                         ))
                       )}
                     </span>
-                    <span className="keys-what">{what}</span>
+                    <span className="keys-what">{action}</span>
                   </div>
                 ))}
               </section>

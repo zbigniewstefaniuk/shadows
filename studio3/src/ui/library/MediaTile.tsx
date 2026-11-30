@@ -1,9 +1,7 @@
-/* One photo/video tile in the Media tab: thumbnail (videos scrub under the pointer), depth badge and ⋯ menu. */
 import { useRef } from 'react';
 import type { JobState, MediaItem } from '../../model/types.ts';
 import { subjectDrag } from './subjectDrag.ts';
 
-/** the tile badge: the AI depth job's state, else what the item is */
 function badgeText(m: MediaItem, job: JobState | undefined) {
   if (job === 'queued') return 'depth queued';
   if (job === 'running') return m.type === 'video' ? 'RGB-D…' : 'depth…';
@@ -30,10 +28,9 @@ interface MediaTileProps {
 }
 
 export function MediaTile({ item, job, onAssign, onRename, onMenu, onRetryDepth }: MediaTileProps) {
-  const failed = job === 'error',
-    badge = badgeText(item, job),
-    videoRef = useRef<HTMLVideoElement>(null);
-  /* skim a video tile: the pointer's x picks the frame */
+  const failed = job === 'error';
+  const badge = badgeText(item, job);
+  const videoRef = useRef<HTMLVideoElement>(null);
   const skim = (x: number, el: HTMLElement) => {
     const v = videoRef.current;
     if (!v || !Number.isFinite(v.duration)) return;

@@ -1,9 +1,7 @@
-/* A collapsible inspector section (Base UI Collapsible) with an optional accessory on the right of its header. */
 import type { ReactNode } from 'react';
 import { Collapsible } from '@base-ui/react/collapsible';
-import { I } from './icons.tsx';
+import { icons } from './icons.tsx';
 
-/* disclosure group */
 export function Section({
   title,
   children,
@@ -17,7 +15,6 @@ export function Section({
   children: ReactNode;
   initiallyOpen?: boolean;
   right?: ReactNode;
-  /** controlled: whether the group is open (the inspector's accordion) */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   id?: string;
@@ -30,7 +27,7 @@ export function Section({
     >
       <Collapsible.Trigger className="sh">
         <svg className="chev" viewBox="0 0 16 16">
-          <path d={I.chev} fill="none" stroke="currentColor" strokeWidth="1.8" />
+          <path d={icons.chev} fill="none" stroke="currentColor" strokeWidth="1.8" />
         </svg>
         <span className="sh-title">{title}</span>
         {right}

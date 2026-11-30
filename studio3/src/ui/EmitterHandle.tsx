@@ -1,20 +1,15 @@
-/* Viewer overlay: the selected emitter's position as a handle you can drag in the picture.
-   Drag = move across the screen at the same depth; Shift-drag = push it away from / toward the camera.
-   Keyframed positions get a key at the playhead (like any other parameter edit). */
 import { useEffect, useRef, useState, type PointerEvent, type RefObject } from 'react';
 import { useStudio, usePlay, useProject, playState } from '../store.ts';
-import { RT } from '../runtime.ts';
+import { runtime } from '../runtime.ts';
 import { camMats } from '../engine/frame.ts';
 import { barT } from '../model/song.ts';
 
 type V3 = [number, number, number];
-/** clip-space position of a world point (column-major matrix) */
-const project = (M: Float32Array, p: V3) => {
+const project = (matrix: Float32Array, p: V3) => {
   const o = [0, 0, 0, 0];
-  for (let i = 0; i < 4; i++) o[i] = M[i] * p[0] + M[4 + i] * p[1] + M[8 + i] * p[2] + M[12 + i];
+  for (let i = 0; i < 4; i++) o[i] = matrix[i] * p[0] + matrix[4 + i] * p[1] + matrix[8 + i] * p[2] + matrix[12 + i];
   return o;
 };
-/** inverse of a column-major 4×4 (cofactors); null when singular */
 function inv4(m: Float32Array): Float64Array | null {
   const o = new Float64Array(16);
   o[0] =
@@ -134,10 +129,8 @@ function inv4(m: Float32Array): Float64Array | null {
   for (let i = 0; i < 16; i++) o[i] /= det;
   return o;
 }
-/** the camera at t for a canvas of w × h pixels */
-const camAt = (w: number, h: number, t: number) => (RT.C ? camMats(RT.C, t, w, h) : null);
+const camAt = (w: number, h: number, t: number) => (runtime.compiled ? camMats(runtime.compiled, t, w, h) : null);
 
-/** the canvas inside the stage: CSS box (x, y, w, h) and its pixel size (pw, ph) */
 interface Box {
   x: number;
   y: number;
@@ -156,23 +149,22 @@ interface Drag {
 }
 
 export function EmitterHandle({ canvasRef }: { canvasRef: RefObject<HTMLCanvasElement | null> }) {
-  const sel = useStudio(s => s.selection),
-    id = sel.kind === 'emitter' ? sel.id : null,
-    emitter = useProject(p => (id ? p.emitters.find(e => e.id === id) : undefined)),
-    t = usePlay(s => Math.round(s.t * 30) / 30),
-    px = useStudio(s => (id ? Number(s.valueAt(`em:${id}.posX`, t)) : 0)),
-    py = useStudio(s => (id ? Number(s.valueAt(`em:${id}.posY`, t)) : 0)),
-    pz = useStudio(s => (id ? Number(s.valueAt(`em:${id}.posZ`, t)) : 0)),
-    setParam = useStudio(s => s.setParam);
-  // where the canvas sits inside the stage (CSS px)
+  const sel = useStudio(s => s.selection);
+  const id = sel.kind === 'emitter' ? sel.id : null;
+  const emitter = useProject(p => (id ? p.emitters.find(e => e.id === id) : undefined));
+  const t = usePlay(s => Math.round(s.t * 30) / 30);
+  const px = useStudio(s => (id ? Number(s.valueAt(`em:${id}.posX`, t)) : 0));
+  const py = useStudio(s => (id ? Number(s.valueAt(`em:${id}.posY`, t)) : 0));
+  const pz = useStudio(s => (id ? Number(s.valueAt(`em:${id}.posZ`, t)) : 0));
+  const setParam = useStudio(s => s.setParam);
   const [box, setBox] = useState<Box | null>(null);
   useEffect(() => {
-    const c = canvasRef.current,
-      stage = c?.parentElement;
+    const c = canvasRef.current;
+    const stage = c?.parentElement;
     if (!c || !stage) return;
     const measure = () => {
-      const a = c.getBoundingClientRect(),
-        b = stage.getBoundingClientRect();
+      const a = c.getBoundingClientRect();
+      const b = stage.getBoundingClientRect();
       setBox({ x: a.left - b.left, y: a.top - b.top, w: a.width, h: a.height, pw: c.width, ph: c.height });
     };
     measure();
@@ -187,11 +179,11 @@ export function EmitterHandle({ canvasRef }: { canvasRef: RefObject<HTMLCanvasEl
   if (!emitter || !box || emitter.type === 'layer' || emitter.type === 'logo') return null;
   const cm = camAt(box.pw, box.ph, t);
   if (!cm) return null;
-  const c = project(cm.VP, [px, py, pz]);
-  if (c[3] < 0.06) return null; // behind the camera
-  const sx = (c[0] / c[3]) * 0.5 + 0.5,
-    sy = 0.5 - (c[1] / c[3]) * 0.5,
-    inRange = t >= barT(emitter.start) - 0.05 && t <= barT(emitter.end) + 0.05;
+  const c = project(cm.viewProjection, [px, py, pz]);
+  if (c[3] < 0.06) return null;
+  const sx = (c[0] / c[3]) * 0.5 + 0.5;
+  const sy = 0.5 - (c[1] / c[3]) * 0.5;
+  const inRange = t >= barT(emitter.start) - 0.05 && t <= barT(emitter.end) + 0.05;
 
   const write = (p: V3, tSec: number) => {
     const tag = 'emdrag' + emitter.id;
@@ -213,30 +205,33 @@ export function EmitterHandle({ canvasRef }: { canvasRef: RefObject<HTMLCanvasEl
     setDragging(true);
   };
   const onMove = (ev: PointerEvent<HTMLDivElement>) => {
-    const d = drag.current,
-      cv = canvasRef.current;
+    const d = drag.current;
+    const cv = canvasRef.current;
     if (!d || !cv) return;
     const m = camAt(cv.width, cv.height, d.t);
     if (!m) return;
-    const r = cv.getBoundingClientRect(),
-      dx = ev.clientX - d.x0,
-      dy = ev.clientY - d.y0;
+    const r = cv.getBoundingClientRect();
+    const dx = ev.clientX - d.x0;
+    const dy = ev.clientY - d.y0;
     if (ev.shiftKey) {
-      // depth: along the line from the camera through the emitter (drag down = toward the camera)
-      const v: V3 = [d.p0[0] - m.eye[0], d.p0[1] - m.eye[1], d.p0[2] - m.eye[2]],
-        len = Math.hypot(v[0], v[1], v[2]) || 1,
-        k = (-dy / r.height) * len * 2;
+      const v: V3 = [d.p0[0] - m.eye[0], d.p0[1] - m.eye[1], d.p0[2] - m.eye[2]];
+      const len = Math.hypot(v[0], v[1], v[2]) || 1;
+      const k = (-dy / r.height) * len * 2;
       write([d.p0[0] + (v[0] / len) * k, d.p0[1] + (v[1] / len) * k, d.p0[2] + (v[2] / len) * k], d.t);
       return;
     }
-    // across the screen at the emitter's depth: un-project the moved screen point
-    const c0 = project(m.VP, d.p0),
-      nx = c0[0] / c0[3] + (2 * dx) / r.width,
-      ny = c0[1] / c0[3] - (2 * dy) / r.height,
-      I = inv4(m.VP);
-    if (!I) return;
+    const c0 = project(m.viewProjection, d.p0);
+    const nx = c0[0] / c0[3] + (2 * dx) / r.width;
+    const ny = c0[1] / c0[3] - (2 * dy) / r.height;
+    const inverseViewProjection = inv4(m.viewProjection);
+    if (!inverseViewProjection) return;
     const w = [0, 0, 0, 0];
-    for (let i = 0; i < 4; i++) w[i] = I[i] * nx + I[4 + i] * ny + I[8 + i] * d.ndcZ + I[12 + i];
+    for (let i = 0; i < 4; i++)
+      w[i] =
+        inverseViewProjection[i] * nx +
+        inverseViewProjection[4 + i] * ny +
+        inverseViewProjection[8 + i] * d.ndcZ +
+        inverseViewProjection[12 + i];
     write([w[0] / w[3], w[1] / w[3], w[2] / w[3]], d.t);
   };
   const onUp = () => {

@@ -1,4 +1,3 @@
-/* One inspector row for any parameter path: label, the control its spec asks for, and keyframe buttons. */
 import { NumberField } from '@base-ui/react/number-field';
 import { Checkbox } from '@base-ui/react/checkbox';
 import { useStudio, usePlay, playState, useProject } from '../../store.ts';
@@ -11,16 +10,12 @@ import { numberFormat } from './numberFormat.ts';
 import { Popup } from './Popup.tsx';
 import { Slider } from './Slider.tsx';
 
-export interface ParamRowProps {
-  /** scene param, motion ('motion.rotY') or emitter param ('em:<id>.<key>') */
+interface ParamRowProps {
   path: string;
   label?: string;
-  /** a spec to use instead of the parameter's own */
   override?: ParamSpec;
 }
 
-/* one inspector row for any parameter path.
-   Numbers: the label is a scrub area (drag it like in Motion / Final Cut), plus slider and field. */
 export function ParamRow(props: ParamRowProps) {
   const animated = useProject(p => {
     const keys = p.anim[props.path];
@@ -29,7 +24,6 @@ export function ParamRow(props: ParamRowProps) {
   return animated ? <AnimatedRow {...props} /> : <StaticRow {...props} />;
 }
 
-/* rows without keyframes don't depend on time: they never re-render while you scrub or play */
 function StaticRow({ path, label, override }: ParamRowProps) {
   const value = useStudio(s => s.valueAt(path, 0));
   return <RowBody path={path} label={label} override={override} value={value} t={null} keys={null} />;
@@ -42,15 +36,13 @@ function AnimatedRow({ path, label, override }: ParamRowProps) {
   return <RowBody path={path} label={label} override={override} value={value} t={t} keys={keys} />;
 }
 
-/* a scene setting's default depends on the variant (its accent colours, its wind mode); built once per variant */
 const DEFAULTS = new Map<Variant, Scene>();
 function defaultFor(path: string, spec: ParamSpec, variant: Variant): ParamValue {
-  if (path.includes('.') || path.includes(':')) return spec.def; // motion and emitter params
+  if (path.includes('.') || path.includes(':')) return spec.def;
   let d = DEFAULTS.get(variant);
   if (!d) DEFAULTS.set(variant, (d = sceneDefaults(variant)));
   return path in d ? d[path] : spec.def;
 }
-/** a value that differs from its default (numbers by more than half a step) */
 const differs = (v: ParamValue, def: ParamValue, spec: ParamSpec) =>
   spec.type === 'num' && typeof v === 'number' && typeof def === 'number'
     ? Math.abs(v - def) > spec.step / 2
@@ -73,18 +65,17 @@ function RowBody({
   keys,
 }: ParamRowProps & { value: ParamValue; t: number | null; keys: Key[] | null | undefined }) {
   const spec = override || paramSpec(path);
-  const setParam = useStudio(s => s.setParam),
-    setFocus = useStudio(s => s.setFocusParam),
-    focus = useStudio(s => s.focusParam),
-    variant = useProject(p => p.variant);
+  const setParam = useStudio(s => s.setParam);
+  const setFocus = useStudio(s => s.setFocusParam);
+  const focus = useStudio(s => s.focusParam);
+  const variant = useProject(p => p.variant);
   if (!spec) return null;
-  const now = () => animatedT ?? playState().t; // static rows read the playhead only when clicked
+  const now = () => animatedT ?? playState().t;
   const set = (v: ParamValue) => setParam(path, v, now());
-  const keyList = keys && keys.length ? keys : null,
-    animated = !!keyList;
-  const def = defaultFor(path, spec, variant),
-    /* the dot marks scene settings you changed (emitter presets set many values on purpose, so they get none) */
-    changed = !path.includes(':') && !animated && differs(value, def, spec);
+  const keyList = keys && keys.length ? keys : null;
+  const animated = !!keyList;
+  const def = defaultFor(path, spec, variant);
+  const changed = !path.includes(':') && !animated && differs(value, def, spec);
   const rowClass =
     'row' + (animated ? ' animated' : '') + (focus === path && animated ? ' focus' : '') + (changed ? ' changed' : '');
   const name = label || spec.label;
@@ -142,7 +133,6 @@ function RowBody({
   );
 }
 
-/* the control of a non-numeric param: a pop-up for choices, a colour well, else a checkbox */
 function ValueControl({
   spec,
   value,

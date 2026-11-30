@@ -1,4 +1,3 @@
-/* Selection tab for a clip: what's on screen, its transition in, and its motion keyframes. */
 import { useStudio, useProject, type MotionPreset } from '../../store.ts';
 import { Section } from '../controls/Section.tsx';
 import { ParamRow } from '../controls/ParamRow.tsx';
@@ -10,31 +9,30 @@ import type { MediaItem } from '../../model/types.ts';
 import { NumRow } from './NumRow.tsx';
 import { useCurrentClip } from './useCurrentClip.ts';
 
-const MOTION_PRESETS: [MotionPreset, string][] = [
-  ['spin-left', 'Spin left'],
-  ['spin-right', 'Spin right'],
-  ['whip', 'Whip'],
-  ['swing', 'Swing'],
-  ['tilt', 'Tilt'],
-  ['push', 'Push'],
-  ['reset', 'Clear'],
+const MOTION_PRESETS: { preset: MotionPreset; label: string }[] = [
+  { preset: 'spin-left', label: 'Spin left' },
+  { preset: 'spin-right', label: 'Spin right' },
+  { preset: 'whip', label: 'Whip' },
+  { preset: 'swing', label: 'Swing' },
+  { preset: 'tilt', label: 'Tilt' },
+  { preset: 'push', label: 'Push' },
+  { preset: 'reset', label: 'Clear' },
 ];
 
-/** Popup options for one kind of library media: id → "id · label" */
 const mediaOptions = (media: MediaItem[], type: MediaItem['type']) =>
   Object.fromEntries(media.filter(m => m.type === type).map(m => [m.id, `${m.id} · ${m.label}`]));
 
 export function ClipPanel() {
-  const clip = useCurrentClip(),
-    media = useStudio(s => s.media),
-    setClip = useStudio(s => s.setClip),
-    setTransKind = useStudio(s => s.setTransKind),
-    applyMotionPreset = useStudio(s => s.applyMotionPreset);
-  const deleteClip = useStudio(s => s.deleteClip),
-    sceneDebris = useProject(p => p.scene.debris);
+  const clip = useCurrentClip();
+  const media = useStudio(s => s.media);
+  const setClip = useStudio(s => s.setClip);
+  const setTransKind = useStudio(s => s.setTransKind);
+  const applyMotionPreset = useStudio(s => s.applyMotionPreset);
+  const deleteClip = useStudio(s => s.deleteClip);
+  const sceneDebris = useProject(p => p.scene.debris);
   if (!clip) return <div className="empty">No clip.</div>;
-  const { id, trans } = clip,
-    length = clip.end - clip.start;
+  const { id, trans } = clip;
+  const length = clip.end - clip.start;
   return (
     <>
       <Section
@@ -137,7 +135,7 @@ export function ClipPanel() {
           direction they were moving.
         </p>
         <div className="btnrow">
-          {MOTION_PRESETS.map(([preset, label]) => (
+          {MOTION_PRESETS.map(({ preset, label }) => (
             <button key={preset} className="pill" onClick={() => applyMotionPreset(id, preset)}>
               {label}
             </button>

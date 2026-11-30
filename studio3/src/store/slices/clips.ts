@@ -1,11 +1,9 @@
-/* Clips slice: clip fields, transitions, cuts between clips, split and delete. */
 import { TRANS_LEN, TRANS_LEAD, uid } from '../../model/project.ts';
 import { clamp, snapBar, tBar } from '../../model/song.ts';
 import type { Clip } from '../../model/types.ts';
 import { clone, loaded } from '../helpers.ts';
 import type { ClipsSlice, StudioSlice } from '../types.ts';
 
-/* ---------- clips ---------- */
 export const clipsSlice: StudioSlice<ClipsSlice> = (set, get) => ({
   setClip(id, patch, tag) {
     get().edit(p => {
@@ -23,10 +21,9 @@ export const clipsSlice: StudioSlice<ClipsSlice> = (set, get) => ({
     });
   },
   moveBoundary(index, bar, tag) {
-    // the cut between clip index-1 and clip index
     get().edit(p => {
-      const a = p.clips[index - 1],
-        b = p.clips[index];
+      const a = p.clips[index - 1];
+      const b = p.clips[index];
       if (!a || !b) return;
       const cut = clamp(bar, a.start + 0.25, b.end - 0.25);
       a.end = cut;
@@ -34,14 +31,14 @@ export const clipsSlice: StudioSlice<ClipsSlice> = (set, get) => ({
     }, tag);
   },
   splitAt(tSec) {
-    const p = loaded(get().project),
-      bar = snapBar(tBar(tSec), get().view.snap),
-      c = p.clips.find(x => bar > x.start + 0.2 && bar < x.end - 0.2);
+    const p = loaded(get().project);
+    const bar = snapBar(tBar(tSec), get().view.snap);
+    const c = p.clips.find(x => bar > x.start + 0.2 && bar < x.end - 0.2);
     if (!c) return;
     const newId = uid('c');
     get().edit(q => {
-      const index = q.clips.findIndex(x => x.id === c.id),
-        head = q.clips[index];
+      const index = q.clips.findIndex(x => x.id === c.id);
+      const head = q.clips[index];
       const tail: Clip = {
         ...clone(head),
         id: newId,

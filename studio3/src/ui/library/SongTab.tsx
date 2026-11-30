@@ -1,6 +1,3 @@
-/* Library tab for the song: switch between songs, load a new one, and correct its tempo, first downbeat and sections.
-   The grid is fixed while the studio runs, so applying a change saves the song's map and reloads the studio
-   (the edit is saved first; every song keeps its own edit). */
 import { useEffect, useRef, useState } from 'react';
 import { useStudio, studio, playState, rememberSong } from '../../store.ts';
 import { fetchSongs } from '../../app/useBootProject.ts';
@@ -20,9 +17,9 @@ import { NumField } from '../controls/NumField.tsx';
 import { Popup } from '../controls/Popup.tsx';
 import { Section } from '../controls/Section.tsx';
 import { errMsg } from '../../util.ts';
+import { SERVER } from '../../constants.ts';
 
 type SongSection = SongMap['sections'][number];
-/** what the panel edits before it's applied */
 interface Draft {
   bpm: number;
   t0: number;
@@ -35,7 +32,6 @@ const draftOf = (s: SongMap): Draft => ({
 });
 const sameDraft = (a: Draft, b: Draft) => JSON.stringify(a) === JSON.stringify(b);
 
-/** reload the studio on another (or a corrected) song, once a pending save of the edit has gone through */
 function reloadOn(id: string) {
   rememberSong(id);
   window.setTimeout(() => location.reload(), 400);
@@ -47,12 +43,12 @@ async function serverJson<T>(res: Response): Promise<T> {
 }
 
 export function SongTab() {
-  const setStatus = useStudio(s => s.setStatus),
-    [songs, setSongs] = useState<SongMap[]>([SONG]),
-    [draft, setDraft] = useState<Draft>(() => draftOf(SONG)),
-    [busy, setBusy] = useState(''),
-    fileInput = useRef<HTMLInputElement>(null),
-    taps = useRef<number[]>([]);
+  const setStatus = useStudio(s => s.setStatus);
+  const [songs, setSongs] = useState<SongMap[]>([SONG]);
+  const [draft, setDraft] = useState<Draft>(() => draftOf(SONG));
+  const [busy, setBusy] = useState('');
+  const fileInput = useRef<HTMLInputElement>(null);
+  const taps = useRef<number[]>([]);
   useEffect(() => {
     let cancelled = false;
     fetchSongs().then(list => {
@@ -62,8 +58,8 @@ export function SongTab() {
       cancelled = true;
     };
   }, []);
-  const changed = !sameDraft(draft, draftOf(SONG)),
-    bar = (60 / draft.bpm) * 4;
+  const changed = !sameDraft(draft, draftOf(SONG));
+  const bar = (60 / draft.bpm) * 4;
 
   const run = async (label: string, work: () => Promise<void>) => {
     setBusy(label);
@@ -78,7 +74,7 @@ export function SongTab() {
   const load = (file: File) =>
     run(`Loading “${file.name}” and finding its tempo and sections…`, async () => {
       const song = await serverJson<SongMap>(
-        await fetch('/api/songs/upload?name=' + encodeURIComponent(file.name), { method: 'POST', body: file }),
+        await fetch(SERVER.songUpload + '?name=' + encodeURIComponent(file.name), { method: 'POST', body: file }),
       );
       setStatus(`Loaded ${song.name}: ${song.bpm} BPM. Opening it…`);
       reloadOn(song.id);
@@ -86,7 +82,7 @@ export function SongTab() {
   const apply = () =>
     run('Saving the song map…', async () => {
       await serverJson(
-        await fetch('/api/songs/' + SONG.id, {
+        await fetch(`${SERVER.songs}/${SONG.id}`, {
           method: 'PUT',
           body: JSON.stringify({ bpm: draft.bpm, t0: draft.t0, sections: draft.sections }),
         }),
@@ -95,19 +91,18 @@ export function SongTab() {
     });
   const remove = () =>
     run(`Removing ${SONG.name}…`, async () => {
-      await serverJson(await fetch('/api/songs/' + SONG.id, { method: 'DELETE' }));
+      await serverJson(await fetch(`${SERVER.songs}/${SONG.id}`, { method: 'DELETE' }));
       reloadOn(WYHI_SONG.id);
     });
   const redetect = () =>
     run('Analysing the song again…', async () => {
-      await serverJson(await fetch(`/api/songs/${SONG.id}/detect`, { method: 'POST' }));
+      await serverJson(await fetch(`${SERVER.songs}/${SONG.id}/detect`, { method: 'POST' }));
       reloadOn(SONG.id);
     });
 
-  /* tap tempo: the average of the last taps, restarting after a 2 s pause */
   const tap = () => {
-    const now = performance.now(),
-      list = taps.current.filter(t => now - t < 2000);
+    const now = performance.now();
+    const list = taps.current.filter(t => now - t < 2000);
     list.push(now);
     taps.current = list.slice(-12);
     if (taps.current.length >= 4) {
@@ -115,7 +110,6 @@ export function SongTab() {
       setDraft(d => ({ ...d, bpm: Math.round(((60000 * (taps.current.length - 1)) / span) * 100) / 100 }));
     }
   };
-  /** the first downbeat moves so a bar line falls exactly on the playhead */
   const downbeatAtPlayhead = () => {
     const t = playState().t;
     setDraft(d => ({ ...d, t0: Math.round((t - Math.floor(t / bar) * bar) * 1000) / 1000 }));

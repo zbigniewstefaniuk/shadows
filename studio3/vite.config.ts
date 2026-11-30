@@ -1,11 +1,6 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
-// Built into ./dist and served by tools/studio_server.py at http://127.0.0.1:8771/studio3/dist/
-// (the same server provides /assets, /frames, /encode and /api).
-//
-// React Compiler: the native (Rust) port via oxc-transform-react — no Babel.
-// Run with REACT_COMPILER_LOG=1 to print recoverable diagnostics (components the compiler skipped and why).
 const logDiagnostics = process.env.REACT_COMPILER_LOG === '1';
 
 export default defineConfig({

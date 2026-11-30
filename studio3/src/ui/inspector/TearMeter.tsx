@@ -1,22 +1,19 @@
-/* Physics tab readout: air speed vs. the spread of particle grips at the playhead. */
 import { useStudio, usePlay, useProject } from '../../store.ts';
 import { clamp } from '../../model/song.ts';
-import { RT } from '../../runtime.ts';
+import { runtime } from '../../runtime.ts';
 import { tearShare } from '../../model/derive.ts';
 
-/** the bar spans 0–150 mph; returns a CSS percentage */
 const onScale = (mph: number) => `${clamp(mph / 150, 0, 1) * 100}%`;
 
-/* live readout at the playhead: how fast the air moves over the image and how much of it is tearing off */
 export function TearMeter() {
-  const t = usePlay(s => Math.round(s.t * 10) / 10),
-    grip = useStudio(s => Number(s.valueAt('grip', t))),
-    gripVar = useProject(p => p.scene.gripVar),
-    wind = useStudio(s => Number(s.valueAt('wind', t)));
-  const speed = RT.C ? RT.C.speedAt(t) : 0,
-    share = tearShare(speed, grip, gripVar),
-    lo = grip * (1 - gripVar / 100),
-    hi = grip * (1 + gripVar / 100);
+  const t = usePlay(s => Math.round(s.t * 10) / 10);
+  const grip = useStudio(s => Number(s.valueAt('grip', t)));
+  const gripVar = useProject(p => p.scene.gripVar);
+  const wind = useStudio(s => Number(s.valueAt('wind', t)));
+  const speed = runtime.compiled ? runtime.compiled.speedAt(t) : 0;
+  const share = tearShare(speed, grip, gripVar);
+  const lo = grip * (1 - gripVar / 100);
+  const hi = grip * (1 + gripVar / 100);
   return (
     <div className="tearmeter">
       <div className="tm-head">

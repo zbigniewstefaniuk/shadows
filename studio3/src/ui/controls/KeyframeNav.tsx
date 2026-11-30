@@ -1,4 +1,3 @@
-/* A param row's keyframe buttons: jump to the previous key, add/remove a key at the playhead, jump to the next key. */
 import { useStudio } from '../../store.ts';
 import { barT } from '../../model/song.ts';
 import { seek } from '../../runtime.ts';
@@ -11,20 +10,17 @@ export function KeyframeNav({
   now,
 }: {
   path: string;
-  /** the row's keyframes, or null while it isn't animated */
   keys: Key[] | null;
-  /** the playhead, in bars */
   bar: number;
-  /** the playhead in seconds, read when a button is clicked */
   now: () => number;
 }) {
-  const toggleKey = useStudio(s => s.toggleKey),
-    clearKeys = useStudio(s => s.clearKeys),
-    setFocus = useStudio(s => s.setFocusParam);
-  const animated = !!keys,
-    onKey = !!keys && keys.some(k => Math.abs(k.t - bar) < 1e-3);
-  const prevKey = keys ? [...keys].reverse().find(k => k.t < bar - 1e-3) : undefined,
-    nextKey = keys ? keys.find(k => k.t > bar + 1e-3) : undefined;
+  const toggleKey = useStudio(s => s.toggleKey);
+  const clearKeys = useStudio(s => s.clearKeys);
+  const setFocus = useStudio(s => s.setFocusParam);
+  const animated = !!keys;
+  const onKey = !!keys && keys.some(k => Math.abs(k.t - bar) < 1e-3);
+  const prevKey = keys ? [...keys].reverse().find(k => k.t < bar - 1e-3) : undefined;
+  const nextKey = keys ? keys.find(k => k.t > bar + 1e-3) : undefined;
   return (
     <div className="kfnav">
       <button

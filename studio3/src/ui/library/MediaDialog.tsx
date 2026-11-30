@@ -1,4 +1,3 @@
-/* Confirm dialog for renaming or removing a library media item. */
 import { useState } from 'react';
 import { Dialog } from '@base-ui/react/dialog';
 import { useProject } from '../../store.ts';
@@ -9,7 +8,6 @@ export interface MediaAsk {
   m: MediaItem;
 }
 
-/* rename / remove, asked in the studio's own dialog */
 export function MediaDialog({
   ask,
   onClose,
@@ -22,8 +20,8 @@ export function MediaDialog({
   onRemove: (m: MediaItem) => Promise<void>;
 }) {
   const { kind, m } = ask;
-  const [label, setLabel] = useState(m.label),
-    [busy, setBusy] = useState(false);
+  const [label, setLabel] = useState(m.label);
+  const [busy, setBusy] = useState(false);
   const usedBy = useProject(p => p.clips.filter(c => c.subject === m.id).length);
   const submit = async () => {
     setBusy(true);

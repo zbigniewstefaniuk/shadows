@@ -1,16 +1,13 @@
-# Lint + format settings for the studio's Python tools.
-#   ruff check tools && ruff format tools        (ruff: https://docs.astral.sh/ruff/, e.g. `uvx ruff`)
-#   ty check --python-version 3.11 tools/studio_server.py
 target-version = "py311"
 line-length = 120
 
 [lint]
 select = ["E", "F", "W", "B", "UP", "SIM", "PL", "RUF"]
 ignore = [
-  "PLR2004",  # magic numbers: tempo, sizes and codec settings are clearer inline
+  "PLR2004",
   "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917",
-  "PLW0603",  # main() sets the module's paths once
-  "SIM105",   # try/except/pass with a comment reads better than suppress() in a few places
-  "SIM115",   # files that outlive the block on purpose (a render's ffmpeg log, a file handed to the response)
+  "PLW0603",
+  "SIM105",
+  "SIM115",
   "E501",
 ]

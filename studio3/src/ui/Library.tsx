@@ -5,10 +5,9 @@ import { ElementsTab } from './library/ElementsTab.tsx';
 import { EmittersTab } from './library/EmittersTab.tsx';
 import { SongTab } from './library/SongTab.tsx';
 
-/* left-hand panel: imported media, built-in particle elements, emitter presets, and the song */
 export default function Library() {
-  const tab = useStudio(s => s.view.library),
-    setView = useStudio(s => s.setView);
+  const tab = useStudio(s => s.view.library);
+  const setView = useStudio(s => s.setView);
   return (
     <div className="library">
       <div className="phead">

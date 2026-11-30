@@ -1,4 +1,3 @@
-/* the live content width of an element (ResizeObserver) */
 import { useLayoutEffect, useState, type RefObject } from 'react';
 
 export function useElementWidth(ref: RefObject<HTMLElement | null>, initialWidth: number) {

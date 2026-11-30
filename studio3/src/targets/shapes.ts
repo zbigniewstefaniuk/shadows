@@ -1,14 +1,18 @@
 import { clamp } from '../model/song.ts';
-import { NMAX, type TargetData } from '../engine/engine.ts';
-import { LOGO_ASPECT } from '../constants.ts';
-import { BASE_SIZE, buildInverseCdf, dust, hash01, newTarget, sampleInverseCdf, setParticle } from './sampling.ts';
+import { type TargetData } from '../engine/engine.ts';
+import {
+  BASE_SIZE,
+  DUST_MIN_SIZE,
+  LOGO_ASPECT,
+  LOGO_FIT,
+  LOGO_HALF,
+  MAX_PARTICLES,
+  SHAPE_CANVAS_SIZE,
+} from '../constants.ts';
+import { buildInverseCdf, dust, hash01, newTarget, sampleInverseCdf, setParticle } from './sampling.ts';
 
-const CANVAS_SIZE = 1024;
 const GLYPH = 2;
 const INNER = 1;
-const DUST_MIN_SIZE = 120;
-const LOGO_FIT = 0.5;
-const LOGO_HALF = 0.92;
 
 export const LOGO_GEOMETRY = {
   half: LOGO_HALF,
@@ -16,12 +20,12 @@ export const LOGO_GEOMETRY = {
   bar: 0.13 * LOGO_HALF,
 };
 
-export type Draw = (context: CanvasRenderingContext2D, size: number) => void;
-export type InnerTest = (x: number, y: number) => boolean;
+type Draw = (context: CanvasRenderingContext2D, size: number) => void;
+type InnerTest = (x: number, y: number) => boolean;
 export type InnerFill = (target: TargetData, index: number, x: number, y: number, size: number) => boolean;
 export type Accent = readonly [number, number, number];
 
-export interface MaskOptions {
+interface MaskOptions {
   span: number;
   depthJitter: number;
   accent: Accent;
@@ -30,7 +34,7 @@ export interface MaskOptions {
 }
 
 export function maskTarget(draw: Draw, options: MaskOptions): TargetData {
-  const size = CANVAS_SIZE;
+  const size = SHAPE_CANVAS_SIZE;
   const count = size * size;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
@@ -70,7 +74,7 @@ export function maskTarget(draw: Draw, options: MaskOptions): TargetData {
   const glyphSize = Math.round(clamp(90 * Math.sqrt(0.85 / Math.max(1e-9, glyphWeight * count)), 30, 96));
   const innerSize = Math.round(clamp(BASE_SIZE * Math.sqrt(1 / Math.max(1e-9, innerWeight * count)), 30, 96));
   const accent = options.accent;
-  for (let i = 0; i < NMAX; i++) {
+  for (let i = 0; i < MAX_PARTICLES; i++) {
     const sample = sampleInverseCdf(cdf, i);
     const k = sample.row * size + sample.column;
     const x = ((sample.column + sample.fractionX) / size - 0.5) * span;
@@ -95,10 +99,10 @@ export function maskTarget(draw: Draw, options: MaskOptions): TargetData {
   return target;
 }
 
-export function fitTarget(target: TargetData, scale: number): TargetData {
+function fitTarget(target: TargetData, scale: number): TargetData {
   const positions = target.pos;
   const colors = target.col;
-  for (let i = 0; i < NMAX; i++) {
+  for (let i = 0; i < MAX_PARTICLES; i++) {
     const offset = 4 * i;
     if (colors[offset + 3] >= DUST_MIN_SIZE) continue;
     positions[offset] *= scale;
@@ -161,6 +165,6 @@ export function drawTitle(lines: string[], hotWord: string | null): Draw {
 
 export function nebula(): TargetData {
   const target = newTarget();
-  for (let i = 0; i < NMAX; i++) dust(target, i, 0.6, 6.5, 0.55);
+  for (let i = 0; i < MAX_PARTICLES; i++) dust(target, i, 0.6, 6.5, 0.55);
   return target;
 }

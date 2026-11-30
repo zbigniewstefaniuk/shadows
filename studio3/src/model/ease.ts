@@ -1,13 +1,9 @@
 import { clamp, lerp } from './song.ts';
 import type { Interp } from './types.ts';
 
-/* After Effects-style temporal interpolation between keyframes.
-   Each key: { t, v, interp: 'ease' | 'linear' | 'hold', o: outgoing influence 0..1, i: incoming influence 0..1 } */
 export type EasePreset = 'easy' | 'smooth' | 'in' | 'out' | 'linear';
-/** a value that can be interpolated: a number, or a vector of numbers (look colours) */
 export type Lerpable = number | readonly number[];
-/** the fields interpolation reads (project keys have more; internal tracks have no ids) */
-export interface KeyShape<V extends Lerpable = number> {
+interface KeyShape<V extends Lerpable = number> {
   t: number;
   v: V;
   interp: Interp;
@@ -15,15 +11,14 @@ export interface KeyShape<V extends Lerpable = number> {
   i: number;
 }
 
-/** cubic-bezier ease: u in 0..1 with outgoing / incoming influence */
-export function bez(u: number, o: number, i: number) {
+function bez(u: number, o: number, i: number) {
   if (u <= 0) return 0;
   if (u >= 1) return 1;
-  const x1 = clamp(o, 0, 1),
-    x2 = 1 - clamp(i, 0, 1),
-    bx = (s: number) => 3 * (1 - s) * (1 - s) * s * x1 + 3 * (1 - s) * s * s * x2 + s * s * s;
-  let lo = 0,
-    hi = 1;
+  const x1 = clamp(o, 0, 1);
+  const x2 = 1 - clamp(i, 0, 1);
+  const bx = (s: number) => 3 * (1 - s) * (1 - s) * s * x1 + 3 * (1 - s) * s * s * x2 + s * s * s;
+  let lo = 0;
+  let hi = 1;
   for (let k = 0; k < 22; k++) {
     const s = (lo + hi) / 2;
     if (bx(s) < u) lo = s;
@@ -32,7 +27,6 @@ export function bez(u: number, o: number, i: number) {
   const s = (lo + hi) / 2;
   return 3 * (1 - s) * s * s + s * s * s;
 }
-/* presets offered in the keyframe inspector */
 export const EASES: Record<EasePreset, { label: string; o: number; i: number }> = {
   easy: { label: 'Easy Ease', o: 0.33, i: 0.33 },
   smooth: { label: 'Smooth', o: 0.66, i: 0.66 },
@@ -49,20 +43,18 @@ function evalAny(keys: readonly KeyShape<Lerpable>[] | null | undefined, t: numb
   if (t >= keys[n - 1].t) return keys[n - 1].v;
   let j = 0;
   while (j < n - 2 && t >= keys[j + 1].t) j++;
-  const a = keys[j],
-    b = keys[j + 1],
-    span = b.t - a.t;
+  const a = keys[j];
+  const b = keys[j + 1];
+  const span = b.t - a.t;
   if (span < 1e-9) return b.v;
   if (a.interp === 'hold') return a.v;
-  const u = (t - a.t) / span,
-    p = a.interp === 'linear' ? u : bez(u, a.o ?? 0.33, b.i ?? 0.33);
+  const u = (t - a.t) / span;
+  const p = a.interp === 'linear' ? u : bez(u, a.o ?? 0.33, b.i ?? 0.33);
   return lerpValue(a.v, b.v, p);
 }
-/** value of a keyframe track at t (keys sorted by t) */
 export function evalKeys(keys: readonly KeyShape[] | null | undefined, t: number, fallback = 0): number {
   return evalAny(keys, t, fallback) as number;
 }
-/** a generic eased track built from plain [t, v, o?, i?] points with one default influence */
 export function trackFrom<V extends Lerpable = number>(
   pairs: [t: number, v: V, o?: number, i?: number][],
   inf = 0.5,

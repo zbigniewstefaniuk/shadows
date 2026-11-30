@@ -1,5 +1,3 @@
-/* A tab of parameter groups (Physics, Look) that stays short: a search field, a jump bar of group chips, and
-   accordion groups (one open at a time, or all of them). Each group header counts its settings and the animated ones. */
 import { useState } from 'react';
 import { useProject } from '../../store.ts';
 import { Section } from '../controls/Section.tsx';
@@ -7,7 +5,6 @@ import { ParamRow } from '../controls/ParamRow.tsx';
 import { WindDirRow } from './WindDirRow.tsx';
 import type { ParamGroup, ParamSpec } from '../../model/types.ts';
 
-/** does a setting match the search (its label, its group's title or its help text)? */
 export const matches = (q: string, title: string, p: ParamSpec) =>
   !q ||
   p.label.toLowerCase().includes(q) ||
@@ -15,10 +12,9 @@ export const matches = (q: string, title: string, p: ParamSpec) =>
   (p.help ?? '').toLowerCase().includes(q);
 
 export function ParamGroups({ groups, tab }: { groups: ParamGroup[]; tab: string }) {
-  const [query, setQuery] = useState(''),
-    [open, setOpen] = useState<string | null>(groups[0]?.[0] ?? null),
-    [all, setAll] = useState(false);
-  /* animated parameter paths, as one string so the selector stays stable between edits */
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState<string | null>(groups[0]?.title ?? null);
+  const [all, setAll] = useState(false);
   const animated = new Set(
     useProject(p =>
       Object.keys(p.anim)
@@ -28,8 +24,8 @@ export function ParamGroups({ groups, tab }: { groups: ParamGroup[]; tab: string
   );
   const q = query.trim().toLowerCase();
   const shown = groups
-    .map(([title, params]) => [title, params.filter(p => matches(q, title, p))] as const)
-    .filter(([, params]) => params.length);
+    .map(({ title, params }) => ({ title, params: params.filter(p => matches(q, title, p)) }))
+    .filter(group => group.params.length);
   const isOpen = (title: string) => !!q || all || open === title;
   const jump = (title: string) => {
     setOpen(title);
@@ -43,7 +39,7 @@ export function ParamGroups({ groups, tab }: { groups: ParamGroup[]; tab: string
       <SettingSearch query={query} setQuery={setQuery} all={all} setAll={setAll} />
       {!q && (
         <div className="chips">
-          {groups.map(([title, params]) => (
+          {groups.map(({ title, params }) => (
             <button
               key={title}
               className="chip"
@@ -56,7 +52,7 @@ export function ParamGroups({ groups, tab }: { groups: ParamGroup[]; tab: string
           ))}
         </div>
       )}
-      {shown.map(([title, params]) => {
+      {shown.map(({ title, params }) => {
         const nAnim = params.filter(p => animated.has(p.key)).length;
         return (
           <Section
@@ -85,7 +81,6 @@ export function ParamGroups({ groups, tab }: { groups: ParamGroup[]; tab: string
   );
 }
 
-/* the search field and the open-every-group toggle at the top of a settings tab */
 export function SettingSearch({
   query,
   setQuery,

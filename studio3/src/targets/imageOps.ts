@@ -1,6 +1,6 @@
 import { clamp } from '../model/song.ts';
 
-export type Membership = (index: number) => boolean;
+type Membership = (index: number) => boolean;
 
 export function blur121(source: Float32Array, width: number, height: number, channels: number): Float32Array {
   const temp = new Float32Array(source.length);
@@ -134,7 +134,7 @@ export function capThin(
   return moved;
 }
 
-export interface Range {
+interface Range {
   min: Float32Array;
   max: Float32Array;
 }

@@ -1,14 +1,12 @@
-/* the keyframe context menu (shared by the graph, air and overview lanes) */
 import { studio, playState, currentProject, findKey } from '../../store.ts';
 import { paramSpec } from '../../model/project.ts';
 import type { MenuEntry } from '../controls/ContextMenu.tsx';
 import { formatValue } from './labels.ts';
 
-/** menu items for the keys `ids`; `target` is the key that was right-clicked */
 export const keyMenu = (ids: string[], target: string): MenuEntry[] => {
-  const clipboard = studio().valueClipboard,
-    targetKey = target ? findKey(currentProject(), target) : null,
-    clipboardSpec = clipboard ? paramSpec(clipboard.path) : null;
+  const clipboard = studio().valueClipboard;
+  const targetKey = target ? findKey(currentProject(), target) : null;
+  const clipboardSpec = clipboard ? paramSpec(clipboard.path) : null;
   return [
     {
       label: targetKey ? `Copy value (${formatValue(targetKey.k.v, paramSpec(targetKey.path))})` : 'Copy value',

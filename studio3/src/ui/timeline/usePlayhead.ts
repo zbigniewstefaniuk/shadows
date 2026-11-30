@@ -1,32 +1,28 @@
-/* the playhead line: positioned straight from the play clock, and keeps the view on it while playing */
 import { useEffect, useRef, type RefObject } from 'react';
 import { usePlay, playState } from '../../store.ts';
 import { BAR_START, tBar } from '../../model/song.ts';
-import { LEFT, HEAD, type NumFn } from './layout.ts';
+import { type NumFn } from './layout.ts';
+import { TIMELINE_LEFT, TRACK_HEADER_WIDTH } from '../../constants.ts';
 
-/** returns the ref for the playhead element inside the scrolling timeline body */
 export function usePlayhead(bodyRef: RefObject<HTMLDivElement | null>, pxPerBar: number, toX: NumFn) {
   const playheadRef = useRef<HTMLDivElement>(null);
-  /* playhead follows time without re-rendering React */
   useEffect(
     () =>
       usePlay.subscribe(s => {
         if (!playheadRef.current) return;
-        const x = LEFT + (tBar(s.t) - BAR_START) * pxPerBar;
+        const x = TIMELINE_LEFT + (tBar(s.t) - BAR_START) * pxPerBar;
         if (s.playing && bodyRef.current) {
           const body = bodyRef.current;
-          if (x > body.scrollLeft + body.clientWidth - 60 || x < body.scrollLeft + LEFT)
-            body.scrollLeft = x - LEFT - 80;
+          if (x > body.scrollLeft + body.clientWidth - 60 || x < body.scrollLeft + TIMELINE_LEFT)
+            body.scrollLeft = x - TIMELINE_LEFT - 80;
         }
         place(playheadRef.current, bodyRef.current, x);
       }),
     [bodyRef, pxPerBar],
   );
-  /* and after every render (zoom, resize) */
   useEffect(() => {
     place(playheadRef.current, bodyRef.current, toX(tBar(playState().t)));
   });
-  /* hidden while the lanes scroll it under the header column */
   useEffect(() => {
     const body = bodyRef.current;
     if (!body) return;
@@ -37,9 +33,8 @@ export function usePlayhead(bodyRef: RefObject<HTMLDivElement | null>, pxPerBar:
   return playheadRef;
 }
 
-/** put the playhead at x; hide it while it is under the pinned header column */
 function place(el: HTMLDivElement | null, body: HTMLDivElement | null, x: number) {
   if (!el) return;
   el.style.left = x + 'px';
-  el.style.visibility = body && x < body.scrollLeft + HEAD ? 'hidden' : '';
+  el.style.visibility = body && x < body.scrollLeft + TRACK_HEADER_WIDTH ? 'hidden' : '';
 }

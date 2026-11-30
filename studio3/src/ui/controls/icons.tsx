@@ -1,8 +1,6 @@
-/* The studio's small glyph set: SVG path data, the icon that draws one, and the menu check mark. */
 import type { CSSProperties } from 'react';
 
-export const I = {
-  // small SF-Symbols-like glyphs
+export const icons = {
   play: 'M4 2.5v11l9-5.5z',
   pause: 'M4 2.5h3v11H4zM9 2.5h3v11H9z',
   back: 'M3 3h1.6v10H3zM14 3v10L6 8z',
@@ -26,7 +24,6 @@ export const Icon = ({ d, size = 16, style }: { d: string; size?: number; style?
   </svg>
 );
 
-/** the check mark of a chosen pop-up item or a ticked checkbox */
 export const Check = () => (
   <svg viewBox="0 0 12 12" className="chk">
     <path d="M2 6.5l2.5 2.5L10 3.5" />

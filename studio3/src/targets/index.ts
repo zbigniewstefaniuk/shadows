@@ -1,3 +1,4 @@
+import { COMBO_FOCUS_X, COMBO_FOCUS_Y, COMBO_GRID, COMBO_PHOTO, LOGO_SPAN, TITLE_SPAN } from '../constants.ts';
 import type { TargetData } from '../engine/engine.ts';
 import { VARIANTS } from '../model/project.ts';
 import type { MediaItem, Variant } from '../model/types.ts';
@@ -17,13 +18,6 @@ import {
 import { getVideo, videoPlane } from './video.ts';
 
 export { forgetVideo } from './video.ts';
-
-const COMBO_PHOTO = 'p6';
-const COMBO_GRID = 600;
-const COMBO_FOCUS_X = 0.45;
-const COMBO_FOCUS_Y = 0.3;
-const LOGO_SPAN = 2.8;
-const TITLE_SPAN = 1.35;
 
 let mediaList: MediaItem[] = [];
 let accent: Accent = VARIANTS.wyhi.accent;

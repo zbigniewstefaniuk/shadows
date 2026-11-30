@@ -1,11 +1,9 @@
-/* Keyframes slice: keys addressed by id (selection, add, drag, ease, delete, copy/paste, navigation). */
 import { paramSpec, uid } from '../../model/project.ts';
 import { barT, clamp, snapBar, tBar } from '../../model/song.ts';
 import type { Key } from '../../model/types.ts';
 import { byT, findKey, loaded, newKey } from '../helpers.ts';
 import type { KeyframesSlice, StudioSlice, ValueClipboard } from '../types.ts';
 
-/* ---------- keyframes by id: selection, drag, ease, copy/paste ---------- */
 export const keyframesSlice: StudioSlice<KeyframesSlice> = (set, get) => {
   const proj = () => loaded(get().project);
   return {
@@ -62,12 +60,12 @@ export const keyframesSlice: StudioSlice<KeyframesSlice> = (set, get) => {
     addKeyAt(path, tSec, value = null) {
       const spec = paramSpec(path);
       if (!spec || spec.type !== 'num' || !spec.anim) return null;
-      const tb = snapBar(tBar(tSec), get().view.snap),
-        v = clamp(value ?? Number(get().valueAt(path, barT(tb))), spec.min, spec.max);
+      const tb = snapBar(tBar(tSec), get().view.snap);
+      const v = clamp(value ?? Number(get().valueAt(path, barT(tb))), spec.min, spec.max);
       let id = uid('k');
       get().edit(p => {
-        const keys = p.anim[path] || (p.anim[path] = []),
-          j = keys.findIndex(k => Math.abs(k.t - tb) < 1e-3);
+        const keys = p.anim[path] || (p.anim[path] = []);
+        const j = keys.findIndex(k => Math.abs(k.t - tb) < 1e-3);
         if (j >= 0) {
           keys[j].v = v;
           id = keys[j].id;
@@ -79,7 +77,6 @@ export const keyframesSlice: StudioSlice<KeyframesSlice> = (set, get) => {
       set({ selection: { kind: 'key', ids: [id], path }, focusParam: path });
       return id;
     },
-    /* base = keys captured when the drag started; dVal only applies to keys of valPath (the graph's parameter) */
     dragKeys(base, dBar, dVal, valPath, tag, snapMode = null) {
       const snap = snapMode || get().view.snap;
       get().edit(p => {
@@ -150,8 +147,8 @@ export const keyframesSlice: StudioSlice<KeyframesSlice> = (set, get) => {
       set({ selection: { kind: 'clip', id: null } });
     },
     copyKeys(ids) {
-      const p = proj(),
-        items = ids.map(id => findKey(p, id)).filter(found => found !== null);
+      const p = proj();
+      const items = ids.map(id => findKey(p, id)).filter(found => found !== null);
       if (!items.length) return 0;
       const t0 = Math.min(...items.map(x => x.k.t));
       set({
@@ -162,14 +159,14 @@ export const keyframesSlice: StudioSlice<KeyframesSlice> = (set, get) => {
     pasteKeys(tSec) {
       const clipboard = get().keyClipboard;
       if (!clipboard || !clipboard.length) return 0;
-      const tb = snapBar(tBar(tSec), get().view.snap),
-        ids: string[] = [];
+      const tb = snapBar(tBar(tSec), get().view.snap);
+      const ids: string[] = [];
       get().edit(p => {
         for (const c of clipboard) {
-          const keys = p.anim[c.path] || (p.anim[c.path] = []),
-            t = tb + c.dt,
-            j = keys.findIndex(k => Math.abs(k.t - t) < 1e-3),
-            id = uid('k');
+          const keys = p.anim[c.path] || (p.anim[c.path] = []);
+          const t = tb + c.dt;
+          const j = keys.findIndex(k => Math.abs(k.t - t) < 1e-3);
+          const id = uid('k');
           ids.push(id);
           const pasted: Key = { id, t, v: c.v, o: c.o, i: c.i, interp: c.interp };
           if (j >= 0) keys[j] = pasted;
@@ -181,17 +178,16 @@ export const keyframesSlice: StudioSlice<KeyframesSlice> = (set, get) => {
       return clipboard.length;
     },
     nudgeKeys(ids, dBar) {
-      const p = proj(),
-        base = ids
-          .map(id => findKey(p, id))
-          .filter(found => found !== null)
-          .map(found => ({ id: found.k.id, t: found.k.t, v: found.k.v }));
+      const p = proj();
+      const base = ids
+        .map(id => findKey(p, id))
+        .filter(found => found !== null)
+        .map(found => ({ id: found.k.id, t: found.k.t, v: found.k.v }));
       get().dragKeys(base, dBar, 0, null, null);
     },
-    /* time (s) of the previous / next key of a parameter, relative to t */
     keyNav(path, tSec, dir) {
-      const keys = proj().anim[path] || [],
-        tb = tBar(tSec);
+      const keys = proj().anim[path] || [];
+      const tb = tBar(tSec);
       const k = dir < 0 ? [...keys].reverse().find(x => x.t < tb - 1e-3) : keys.find(x => x.t > tb + 1e-3);
       return k ? barT(k.t) : null;
     },

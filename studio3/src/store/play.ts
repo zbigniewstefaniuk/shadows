@@ -1,4 +1,3 @@
-/* The playback store's state: playhead time and play/pause. */
 import type { StateCreator } from 'zustand';
 import { clamp, DUR } from '../model/song.ts';
 

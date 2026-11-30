@@ -1,9 +1,22 @@
 import { clamp, smooth } from '../model/song.ts';
-import { NMAX, type TargetData } from '../engine/engine.ts';
-import { DEPTH_REFERENCE_DISTANCE } from '../constants.ts';
-import { coverDepth, depthLayers, GEO_SUBJECT_Z, type FrameGeo, type LoadedDepth } from './depthLayers.ts';
+import { type TargetData } from '../engine/engine.ts';
 import {
+  BACKGROUND_DENSITY,
   BASE_SIZE,
+  DEPTH_REFERENCE_DISTANCE,
+  GEO_SUBJECT_Z,
+  MARGIN_DENSITY,
+  MAX_LAYER_SIZE,
+  MAX_PARTICLE_SIZE,
+  MAX_PARTICLES,
+  PLATE_PICK_SEED,
+  PORTRAIT_GRID_HEIGHT,
+  PORTRAIT_GRID_WIDTH,
+  PORTRAIT_OVERSCAN,
+  VOLUME_DENSITY,
+} from '../constants.ts';
+import { coverDepth, depthLayers, type FrameGeo, type LoadedDepth } from './depthLayers.ts';
+import {
   buildInverseCdf,
   coverPixels,
   hash01,
@@ -12,16 +25,6 @@ import {
   setParticle,
   type PixelSource,
 } from './sampling.ts';
-
-const GRID_WIDTH = 900;
-const GRID_HEIGHT = 1200;
-const BACKGROUND_DENSITY = 0.25;
-const MARGIN_DENSITY = 0.6 * BACKGROUND_DENSITY;
-const VOLUME_DENSITY = 0.3;
-const OVERSCAN = 0.08;
-const MAX_LAYER_SIZE = 200;
-const MAX_SIZE = 255;
-const PLATE_PICK_SEED = 7071 / 10000;
 
 const mirrorIndex = (q: number, size: number): number => {
   const wrapped = ((q % (2 * size)) + 2 * size) % (2 * size);
@@ -38,13 +41,13 @@ const median = (values: number[]): number => {
 
 function frameGeo(depth: LoadedDepth): FrameGeo | null {
   if (!depth.geo) return null;
-  const coverScale = Math.max(GRID_WIDTH / depth.bitmap.width, GRID_HEIGHT / depth.bitmap.height);
-  return { ...depth.geo, halfHeightTan: GRID_HEIGHT / 2 / coverScale / depth.geo.focalPixels };
+  const coverScale = Math.max(PORTRAIT_GRID_WIDTH / depth.bitmap.width, PORTRAIT_GRID_HEIGHT / depth.bitmap.height);
+  return { ...depth.geo, halfHeightTan: PORTRAIT_GRID_HEIGHT / 2 / coverScale / depth.geo.focalPixels };
 }
 
 export function portrait(image: PixelSource, depth: LoadedDepth, focusX?: number, focusY?: number): TargetData {
-  const width = GRID_WIDTH;
-  const height = GRID_HEIGHT;
+  const width = PORTRAIT_GRID_WIDTH;
+  const height = PORTRAIT_GRID_HEIGHT;
   const count = width * height;
   const layers = depthLayers(
     coverPixels(image, width, height, focusX, focusY),
@@ -54,8 +57,8 @@ export function portrait(image: PixelSource, depth: LoadedDepth, focusX?: number
     frameGeo(depth),
   );
   const target = newTarget();
-  const marginX = Math.round(OVERSCAN * width);
-  const marginY = Math.round(OVERSCAN * height);
+  const marginX = Math.round(PORTRAIT_OVERSCAN * width);
+  const marginY = Math.round(PORTRAIT_OVERSCAN * height);
   const extendedWidth = width + 2 * marginX;
   const extendedHeight = height + 2 * marginY;
   const volumeShare = (k: number): number =>
@@ -80,7 +83,7 @@ export function portrait(image: PixelSource, depth: LoadedDepth, focusX?: number
   const sizeAt = (share: number, z: number) =>
     layers.realScale
       ? Math.min(
-          MAX_SIZE,
+          MAX_PARTICLE_SIZE,
           Math.round(
             layerSize(share) *
               clamp((DEPTH_REFERENCE_DISTANCE - z) / (DEPTH_REFERENCE_DISTANCE - GEO_SUBJECT_Z), 0.6, 1.9),
@@ -93,7 +96,7 @@ export function portrait(image: PixelSource, depth: LoadedDepth, focusX?: number
   const focusYs: number[] = [];
   const focusZs: number[] = [];
   const plate = layers.plate;
-  for (let i = 0; i < NMAX; i++) {
+  for (let i = 0; i < MAX_PARTICLES; i++) {
     const sample = sampleInverseCdf(cdf, i);
     const u = (sample.column - marginX + sample.fractionX) / width;
     const v = (sample.row - marginY + sample.fractionY) / height;

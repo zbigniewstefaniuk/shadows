@@ -1,4 +1,3 @@
-/* A labelled slider + number field row for plain numeric props (not animatable params). */
 import { NumField } from '../controls/NumField.tsx';
 import { Slider } from '../controls/Slider.tsx';
 

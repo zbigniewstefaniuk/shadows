@@ -1,4 +1,3 @@
-/* Selection tab for keyframes: one key's time, value and ease, or bulk actions for several. */
 import { useStudio, useProject, findKey } from '../../store.ts';
 import { Section } from '../controls/Section.tsx';
 import { Popup } from '../controls/Popup.tsx';
@@ -10,16 +9,15 @@ import type { Key } from '../../model/types.ts';
 import { NumRow } from './NumRow.tsx';
 import { EasePreview } from './EasePreview.tsx';
 
-const EASE_BUTTONS: [preset: EasePreset | 'hold', label: string, shortcut: string][] = [
-  ['easy', 'Easy ease', 'F9'],
-  ['in', 'Ease in', 'Shift+F9'],
-  ['out', 'Ease out', 'Ctrl+Shift+F9'],
-  ['smooth', 'Smooth', ''],
-  ['linear', 'Linear', ''],
-  ['hold', 'Hold', ''],
+const EASE_BUTTONS: { preset: EasePreset | 'hold'; label: string; shortcut: string }[] = [
+  { preset: 'easy', label: 'Easy ease', shortcut: 'F9' },
+  { preset: 'in', label: 'Ease in', shortcut: 'Shift+F9' },
+  { preset: 'out', label: 'Ease out', shortcut: 'Ctrl+Shift+F9' },
+  { preset: 'smooth', label: 'Smooth', shortcut: '' },
+  { preset: 'linear', label: 'Linear', shortcut: '' },
+  { preset: 'hold', label: 'Hold', shortcut: '' },
 ];
 
-/** the ease preset this key matches, or 'custom' when its influences were shaped by hand */
 function easeNameOf(k: Key): EasePreset | 'hold' | 'custom' {
   if (k.interp === 'hold') return 'hold';
   if (k.interp === 'linear') return 'linear';
@@ -31,12 +29,12 @@ function easeNameOf(k: Key): EasePreset | 'hold' | 'custom' {
 }
 
 export function KeyPanel({ ids }: { ids: string[] }) {
-  const project = useProject(p => p),
-    setKeyFields = useStudio(s => s.setKeyFields),
-    setKeysEase = useStudio(s => s.setKeysEase),
-    deleteKeys = useStudio(s => s.deleteKeys),
-    nudgeKeys = useStudio(s => s.nudgeKeys),
-    copyKeys = useStudio(s => s.copyKeys);
+  const project = useProject(p => p);
+  const setKeyFields = useStudio(s => s.setKeyFields);
+  const setKeysEase = useStudio(s => s.setKeysEase);
+  const deleteKeys = useStudio(s => s.deleteKeys);
+  const nudgeKeys = useStudio(s => s.nudgeKeys);
+  const copyKeys = useStudio(s => s.copyKeys);
   const items = (ids || []).map(id => findKey(project, id)).filter(f => f !== null);
   if (!items.length)
     return (
@@ -48,7 +46,7 @@ export function KeyPanel({ ids }: { ids: string[] }) {
   const actions = (
     <>
       <div className="btnrow">
-        {EASE_BUTTONS.map(([preset, label, shortcut]) => (
+        {EASE_BUTTONS.map(({ preset, label, shortcut }) => (
           <button
             key={preset}
             className="pill"
@@ -92,10 +90,10 @@ export function KeyPanel({ ids }: { ids: string[] }) {
       </Section>
     );
   }
-  const { path, k } = items[0],
-    spec = paramSpec(path),
-    id = k.id,
-    easeName = easeNameOf(k);
+  const { path, k } = items[0];
+  const spec = paramSpec(path);
+  const id = k.id;
+  const easeName = easeNameOf(k);
   return (
     <Section title={`Keyframe · ${spec ? spec.label : path}`}>
       <NumRow

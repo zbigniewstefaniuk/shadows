@@ -1,5 +1,3 @@
-/* The top of the Selection tab: what you are editing, at a glance — a thumbnail or icon, its name, and where it
-   sits in the song (clip 3 of 14 · Drop 1 · A · bars 25–33). */
 import { useStudio, useProject } from '../../store.ts';
 import { ELEMENTS } from '../../model/project.ts';
 import { fmtBar, sectionAt } from '../../model/song.ts';
@@ -16,13 +14,13 @@ export function SelectionHeader() {
 const bars = (a: number, b: number) => `bars ${fmtBar(a)}–${fmtBar(b)}`;
 
 function ClipHeader() {
-  const clip = useCurrentClip(),
-    media = useStudio(s => s.media),
-    count = useProject(p => p.clips.length),
-    index = useProject(p => p.clips.findIndex(c => c.id === clip?.id));
+  const clip = useCurrentClip();
+  const media = useStudio(s => s.media);
+  const count = useProject(p => p.clips.length);
+  const index = useProject(p => p.clips.findIndex(c => c.id === clip?.id));
   if (!clip) return null;
-  const item = media.find(m => m.id === clip.subject),
-    name = item?.label || ELEMENTS[clip.subject] || clip.subject;
+  const item = media.find(m => m.id === clip.subject);
+  const name = item?.label || ELEMENTS[clip.subject] || clip.subject;
   return (
     <div className="selhead">
       <div className="selhead-thumb">

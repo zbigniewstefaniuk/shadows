@@ -1,4 +1,3 @@
-/* A number field on Base UI's NumberField: arrow keys step, Shift steps ×10, non-finite input is ignored. */
 import { NumberField } from '@base-ui/react/number-field';
 import { numberFormat } from './numberFormat.ts';
 

@@ -1,4 +1,3 @@
-/* Editor slice: the loaded project, status line, view settings, media, render jobs and selection. */
 import { ensureKeyIds } from '../helpers.ts';
 import type { EditorSlice, StudioSlice } from '../types.ts';
 
@@ -11,7 +10,7 @@ export const editorSlice: StudioSlice<EditorSlice> = set => ({
   selection: { kind: 'clip', id: null },
   focusParam: 'motion.rotY',
   view: {
-    quality: 1, // 131k particles in the preview
+    quality: 1,
     inspector: 'selection',
     library: 'media',
     pxPerBar: 0,

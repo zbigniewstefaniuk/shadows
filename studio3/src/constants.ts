@@ -1,3 +1,6 @@
+import type { Format, FormatPreset } from './model/types.ts';
+import type { Quality } from './store.ts';
+
 export interface CameraFloatTuning {
   frequenciesHz: readonly number[];
   weights: readonly number[];
@@ -23,3 +26,122 @@ export const GOLDEN_ANGLE_RADIANS = 2.399963;
 export const DEPTH_REFERENCE_DISTANCE = 3.2;
 
 export const LOGO_ASPECT = 1.3223;
+
+export const TARGET_WIDTH = 1024;
+export const TARGET_HEIGHT = 512;
+export const MAX_PARTICLES = TARGET_WIDTH * TARGET_HEIGHT;
+export const ZERO_VEC4 = [0, 0, 0, 0];
+export const Z_FAR = 64;
+export const OCCLUSION_EPSILON = 0.03;
+export const TABLE_HZ = 60;
+export const AIR_RADIUS = 4;
+export const MPH = 20;
+export const PHONE_FORMAT: Format = { w: 1080, h: 1920 };
+export const FORMAT_PRESETS: Record<string, FormatPreset> = {
+  phone: { label: 'Phone', ratio: '9:16', w: 1080, h: 1920, quick: true },
+  desktop: { label: 'Desktop', ratio: '16:9', w: 1920, h: 1080, quick: true },
+  square: { label: 'Square', ratio: '1:1', w: 1080, h: 1080, quick: true },
+  portrait: { label: 'Portrait feed', ratio: '4:5', w: 1080, h: 1350 },
+  cinema: { label: 'Cinema', ratio: '2.39:1', w: 2560, h: 1072 },
+  phone4k: { label: 'Phone 4K', ratio: '9:16', w: 2160, h: 3840 },
+  desktop4k: { label: 'Desktop 4K', ratio: '16:9', w: 3840, h: 2160 },
+};
+export const FORMAT_MIN = 256;
+export const FORMAT_MAX = 4096;
+export const PARTICLES_PER_QUALITY: Record<Quality, number> = {
+  1: MAX_PARTICLES / 4,
+  2: MAX_PARTICLES / 2,
+  4: MAX_PARTICLES,
+};
+export const COMPILE_EVERY_MS = 90;
+export const DRAFT_PARTICLES = MAX_PARTICLES / 8;
+export const REFINE_MS = 150;
+export const FORMAT_DESTINATIONS: Record<string, string> = {
+  phone: 'Reels, TikTok, Shorts',
+  phone4k: 'Reels, TikTok, Shorts',
+  desktop: 'YouTube',
+  desktop4k: 'YouTube 4K',
+  square: 'Instagram feed',
+  portrait: 'Instagram feed',
+  cinema: 'Cinema screen',
+};
+export const DEFAULT_ACCENT = '#ff2a3d';
+export const DEPTH_JOB_POLL_MS = 2000;
+export const STATUS_CLEAR_MS = 5000;
+export const STORAGE_PREFIX = 'wyhi-studio3-';
+export const VARIANT_STORAGE_KEY = `${STORAGE_PREFIX}variant`;
+export const SONG_STORAGE_KEY = `${STORAGE_PREFIX}song`;
+export const SERVER = {
+  media: '/api/media',
+  mediaUpload: '/api/media/upload',
+  jobs: '/api/jobs',
+  songs: '/api/songs',
+  songUpload: '/api/songs/upload',
+  frames: '/frames',
+  clearFrames: '/clear',
+  encode: '/encode',
+  masterStart: '/master/start',
+  masterFrame: '/master/frame',
+  masterFinish: '/master/finish',
+  masterAbort: '/master/abort',
+} as const;
+export const ASSETS = {
+  mediaLibrary: '/assets/media.json',
+  filmSongPreview: '/assets/track.m4a',
+} as const;
+export const FILM_SONG_BPM = 133.92;
+export const FILM_SONG_FIRST_DOWNBEAT = 0.36;
+export const PRORES_BYTES_PER_PHONE_FRAME = 0.95e6;
+export const RENDER_SETTINGS_KEY = `${STORAGE_PREFIX}render`;
+export const HISTORY_LIMIT = 120;
+export const HISTORY_COALESCE_MS = 700;
+
+export const EMITTER_POOL_MAX = MAX_PARTICLES / 2;
+export const TIMELINE_PADDING = 12;
+export const TRACK_HEADER_WIDTH = 188;
+export const TIMELINE_LEFT = TRACK_HEADER_WIDTH + TIMELINE_PADDING;
+export const LANE_HEIGHT = { ruler: 28, clips: 92, audio: 52, ovRow: 28, graph: 132, air: 108, em: 26, folded: 30 };
+export const MAX_PX_PER_BAR = 220;
+export const AIR_TOP = 18;
+export const AIR_BOTTOM = 8;
+export const AIR_MAX = 120;
+export const AIR_PLOT_HEIGHT = LANE_HEIGHT.air - AIR_TOP - AIR_BOTTOM;
+export const GRAPH_TOP = 22;
+export const GRAPH_BOTTOM = 10;
+export const GRAPH_PLOT_HEIGHT = LANE_HEIGHT.graph - GRAPH_TOP - GRAPH_BOTTOM;
+export const OVERVIEW_TOP = 26;
+export const PEAK_HZ = 200;
+export const PLASTIC_NUMBER = 1.324717957244746;
+export const R2_STEP_U = 1 / PLASTIC_NUMBER;
+export const R2_STEP_V = 1 / (PLASTIC_NUMBER * PLASTIC_NUMBER);
+export const BASE_SIZE = 64;
+export const DUST_SIZE = 150;
+export const GEO_PRIOR_SHIFT = 0.5;
+export const GEO_PRIOR_FOV_DEGREES = 18;
+export const GEO_SUBJECT_Z = 0.15;
+export const GEO_FAR = 2.2;
+export const GEO_NEAR = 0.45;
+export const GEO_SUBJECT_GAIN_MAX = 1.6;
+export const BITMAP_OPTIONS: ImageBitmapOptions = { colorSpaceConversion: 'none', premultiplyAlpha: 'none' };
+export const COMBO_PHOTO = 'p6';
+export const COMBO_GRID = 600;
+export const COMBO_FOCUS_X = 0.45;
+export const COMBO_FOCUS_Y = 0.3;
+export const LOGO_SPAN = 2.8;
+export const TITLE_SPAN = 1.35;
+export const PORTRAIT_GRID_WIDTH = 900;
+export const PORTRAIT_GRID_HEIGHT = 1200;
+export const BACKGROUND_DENSITY = 0.25;
+export const MARGIN_DENSITY = 0.6 * BACKGROUND_DENSITY;
+export const VOLUME_DENSITY = 0.3;
+export const PORTRAIT_OVERSCAN = 0.08;
+export const MAX_LAYER_SIZE = 200;
+export const MAX_PARTICLE_SIZE = 255;
+export const PLATE_PICK_SEED = 7071 / 10000;
+export const SHAPE_CANVAS_SIZE = 1024;
+export const DUST_MIN_SIZE = 120;
+export const LOGO_FIT = 0.5;
+export const LOGO_HALF = 0.92;
+export const VIDEO_OVERSCAN = 0.07;
+export const VIDEO_PUSH_STACK = 2.5;
+export const VIDEO_PLAIN_GAIN = 1.5;

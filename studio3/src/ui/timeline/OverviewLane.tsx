@@ -1,9 +1,3 @@
-/* ---------- the keyframe tracks (a dope sheet): one track per animated setting ----------
-   Each track has a header in the pinned column (name, live value, previous / add-remove / next key, a ⋯ menu)
-   and its keys drawn by interpolation: ◆ linear, ⧗ ease, ■ hold, with a faint bar wherever the value changes.
-   Drag on the background to box-select keys across tracks (Shift adds); a click there seeks.
-   With two or more keys selected, a stretch bar spans them: drag its ends to time-stretch the selection
-   around the other end, drag its middle to move them all. */
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { useStudio, usePlay, playState, studio } from '../../store.ts';
 import { seek } from '../../runtime.ts';
@@ -17,13 +11,11 @@ import { startBoxSelect } from './boxSelect.ts';
 import { SelectionBox } from './SelectionBox.tsx';
 import { captureDrag, lanePoint } from './pointer.ts';
 import { formatValue, paramLabel } from './labels.ts';
-import { LANE, type Box, type NumFn, type OpenKeyMenu } from './layout.ts';
+import { type Box, type NumFn, type OpenKeyMenu } from './layout.ts';
 import { LaneHead } from './LaneHead.tsx';
+import { LANE_HEIGHT, OVERVIEW_TOP } from '../../constants.ts';
 
-/** the tracks start under the lane's one-line header; the stretch bar lives in that header strip */
-const OV_TOP = 26;
 const swallow = (e: { stopPropagation: () => void }) => e.stopPropagation();
-/** the key's drawn shape: its interpolation */
 const shapeOf = (k: Key) => (k.interp === 'hold' ? 'hold' : k.interp === 'linear' ? 'lin' : 'ease');
 
 export function OverviewLane({
@@ -44,14 +36,13 @@ export function OverviewLane({
   toBar: NumFn;
   width: number;
   selectedKeyIds: string[];
-  /** the parameter shown in the graph lane (its track is highlighted) */
   graphPath: string;
   openKeyMenu: OpenKeyMenu;
 }) {
-  const selectKeys = useStudio(s => s.selectKeys),
-    ROW = LANE.ovRow;
-  const laneRef = useRef<HTMLDivElement>(null),
-    [box, setBox] = useState<Box | null>(null);
+  const selectKeys = useStudio(s => s.selectKeys);
+  const ROW = LANE_HEIGHT.ovRow;
+  const laneRef = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState<Box | null>(null);
   if (!paths.length)
     return (
       <div className="lane" style={{ height: 30 }}>
@@ -60,11 +51,10 @@ export function OverviewLane({
       </div>
     );
   const toLocal = (e: { clientX: number; clientY: number }) => lanePoint(laneRef.current, e, 'keyframe lane');
-  /* the background: a click seeks (and clears the selection unless Shift), a drag box-selects across tracks */
   const onBackgroundDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
-    const from = toLocal(e),
-      add = e.shiftKey;
+    const from = toLocal(e);
+    const add = e.shiftKey;
     startBoxSelect({
       from,
       toLocal,
@@ -74,14 +64,14 @@ export function OverviewLane({
         seek(clamp(barT(toBar(from[0])), 0, DUR - 0.01));
       },
       onSelect: b => {
-        const ax = Math.min(b.x0, b.x1),
-          bx = Math.max(b.x0, b.x1),
-          ay = Math.min(b.y0, b.y1),
-          by = Math.max(b.y0, b.y1);
+        const ax = Math.min(b.x0, b.x1);
+        const bx = Math.max(b.x0, b.x1);
+        const ay = Math.min(b.y0, b.y1);
+        const by = Math.max(b.y0, b.y1);
         const ids: string[] = [];
         let lastPath: string | null = null;
         paths.forEach((path, row) => {
-          const cy = OV_TOP + row * ROW + ROW / 2;
+          const cy = OVERVIEW_TOP + row * ROW + ROW / 2;
           if (cy < ay || cy > by) return;
           for (const k of anim[path])
             if (toX(k.t) >= ax && toX(k.t) <= bx) {
@@ -93,15 +83,14 @@ export function OverviewLane({
       },
     });
   };
-  /* the selected keys on these tracks, for the stretch bar */
   const selected = paths.flatMap(path => anim[path].filter(k => selectedKeyIds.includes(k.id)));
-  const t0 = Math.min(...selected.map(k => k.t)),
-    t1 = Math.max(...selected.map(k => k.t));
+  const t0 = Math.min(...selected.map(k => k.t));
+  const t1 = Math.max(...selected.map(k => k.t));
   return (
     <div
       className="lane ov"
       ref={laneRef}
-      style={{ height: OV_TOP + paths.length * ROW + 6 }}
+      style={{ height: OVERVIEW_TOP + paths.length * ROW + 6 }}
       onPointerDown={onBackgroundDown}
     >
       <LaneHead
@@ -111,14 +100,14 @@ export function OverviewLane({
       />
       {selected.length > 1 && t1 - t0 > 1e-3 && <StretchBar keys={selected} t0={t0} t1={t1} toX={toX} />}
       {paths.map((path, row) => {
-        const keys = anim[path],
-          label = paramLabel({ emitters }, path),
-          spec = paramSpec(path);
+        const keys = anim[path];
+        const label = paramLabel({ emitters }, path);
+        const spec = paramSpec(path);
         return (
           <div
             key={path}
             className={'ovrow' + (path === graphPath ? ' on' : '')}
-            style={{ top: OV_TOP + row * ROW, height: ROW, width }}
+            style={{ top: OVERVIEW_TOP + row * ROW, height: ROW, width }}
           >
             <TrackHead path={path} label={label} keys={keys} />
             {keys.slice(1).map((k, i) => {
@@ -162,12 +151,11 @@ export function OverviewLane({
   );
 }
 
-/* a track's header: name (click: show its graph), live value, ◀ ◆ ▶ and a ⋯ menu */
 function TrackHead({ path, label, keys }: { path: string; label: string; keys: Key[] }) {
-  const setFocusParam = useStudio(s => s.setFocusParam),
-    setView = useStudio(s => s.setView),
-    selectKeys = useStudio(s => s.selectKeys),
-    clearKeys = useStudio(s => s.clearKeys);
+  const setFocusParam = useStudio(s => s.setFocusParam);
+  const setView = useStudio(s => s.setView);
+  const selectKeys = useStudio(s => s.selectKeys);
+  const clearKeys = useStudio(s => s.clearKeys);
   const showGraph = () => {
     setFocusParam(path);
     setView({ graphOpen: true });
@@ -206,32 +194,29 @@ function TrackHead({ path, label, keys }: { path: string; label: string; keys: K
   );
 }
 
-/* the setting's value at the playhead (updates 8× a second while playing) */
 function TrackValue({ path }: { path: string }) {
-  const t = usePlay(s => (s.playing ? Math.floor(s.t * 8) / 8 : s.t)),
-    value = useStudio(s => s.valueAt(path, t));
+  const t = usePlay(s => (s.playing ? Math.floor(s.t * 8) / 8 : s.t));
+  const value = useStudio(s => s.valueAt(path, t));
   return <span className="trk-val">{formatValue(Number(value), paramSpec(path))}</span>;
 }
 
-/** ◀ ◆ ▶ for one animated setting at the playhead (tracks and the graph lane's header) */
 export function TrackNav({ path, keys }: { path: string; keys: Key[] | null }) {
   const bar = usePlay(s => tBar(s.playing ? Math.floor(s.t * 4) / 4 : s.t));
   return <KeyframeNav path={path} keys={keys && keys.length ? keys : null} bar={bar} now={() => playState().t} />;
 }
 
-/* the bar over a multi-key selection: ends time-stretch it around the other end, the middle moves it */
 function StretchBar({ keys, t0, t1, toX }: { keys: Key[]; t0: number; t1: number; toX: NumFn }) {
   const ids = keys.map(k => k.id);
   const stretch = (side: 'l' | 'r') =>
     captureDrag(
       () => keys.map(k => ({ id: k.id, t: k.t, v: k.v })),
       (dx, base, ev) => {
-        const pxPerBar = toX(1) - toX(0),
-          anchor = side === 'r' ? t0 : t1,
-          grabbed = side === 'r' ? t1 : t0,
-          raw = grabbed + dx / pxPerBar,
-          edge = clamp(ev.altKey ? raw : snapBar(raw, studio().view.snap), BAR_START, BAR_END),
-          factor = (edge - anchor) / (grabbed - anchor);
+        const pxPerBar = toX(1) - toX(0);
+        const anchor = side === 'r' ? t0 : t1;
+        const grabbed = side === 'r' ? t1 : t0;
+        const raw = grabbed + dx / pxPerBar;
+        const edge = clamp(ev.altKey ? raw : snapBar(raw, studio().view.snap), BAR_START, BAR_END);
+        const factor = (edge - anchor) / (grabbed - anchor);
         if (!(factor > 0.02)) return;
         studio().stretchKeys(base, anchor, factor, 'stretch' + ids[0]);
         studio().setDrag({

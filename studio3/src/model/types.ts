@@ -125,7 +125,7 @@ export interface Scene {
 }
 
 export type EmitterType = 'point' | 'box' | 'sphere' | 'disc' | 'layer' | 'logo';
-export type EmitMode = 'continuous' | 'explode';
+type EmitMode = 'continuous' | 'explode';
 export type LifeEase = 'linear' | 'smooth' | 'in' | 'out';
 export interface Emitter {
   id: string;
@@ -226,7 +226,10 @@ export interface BoolSpec extends SpecBase {
   def: boolean;
 }
 export type ParamSpec = NumSpec | SelectSpec | ColorSpec | BoolSpec;
-export type ParamGroup = readonly [title: string, params: ParamSpec[]];
+export interface ParamGroup {
+  readonly title: string;
+  readonly params: ParamSpec[];
+}
 
 export interface MediaItem {
   id: string;
@@ -246,3 +249,10 @@ export type Selection =
   | { kind: 'clip'; id: string | null }
   | { kind: 'emitter'; id: string }
   | { kind: 'key'; ids: string[]; path: string | null };
+export interface FormatPreset {
+  label: string;
+  ratio: string;
+  w: number;
+  h: number;
+  quick?: boolean;
+}

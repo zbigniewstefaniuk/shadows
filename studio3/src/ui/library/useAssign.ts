@@ -1,12 +1,11 @@
-/* Returns a handler that puts a subject on screen in the selected clip (or the one under the playhead). */
 import { useStudio, playState, useProject } from '../../store.ts';
 import { tBar } from '../../model/song.ts';
 
 export function useAssign() {
-  const selection = useStudio(s => s.selection),
-    clips = useProject(p => p.clips),
-    assignSubject = useStudio(s => s.assignSubject),
-    select = useStudio(s => s.select);
+  const selection = useStudio(s => s.selection);
+  const clips = useProject(p => p.clips);
+  const assignSubject = useStudio(s => s.assignSubject);
+  const select = useStudio(s => s.select);
   return (subject: string) => {
     let clip = selection.kind === 'clip' && selection.id ? clips.find(x => x.id === selection.id) : undefined;
     if (!clip) {

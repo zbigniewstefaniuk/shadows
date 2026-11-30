@@ -1,12 +1,11 @@
-/* the timeline's toolbar: snapping, split / cut tool, add emitter, selected keys, drag readout, graph parameter and zoom */
 import { useStudio, useProject, studio, playState } from '../../store.ts';
 import { Segmented } from '../controls/Segmented.tsx';
 import { Popup } from '../controls/Popup.tsx';
 import { AddEmitter } from './AddEmitter.tsx';
 import { KeyBar } from './KeyBar.tsx';
 import { paramLabel } from './labels.ts';
-import { MAX_PX_PER_BAR } from './layout.ts';
 import { toggleSnap } from '../../app/shortcuts.ts';
+import { MAX_PX_PER_BAR } from '../../constants.ts';
 
 export function TimelineBar({
   selectedKeyIds,
@@ -21,13 +20,12 @@ export function TimelineBar({
   pxPerBar: number;
   fitPxPerBar: number;
 }) {
-  const view = useStudio(s => s.view),
-    setView = useStudio(s => s.setView),
-    setFocusParam = useStudio(s => s.setFocusParam),
-    drag = useStudio(s => s.drag),
-    anim = useProject(p => p.anim),
-    emitters = useProject(p => p.emitters);
-  /* the zoom slider is logarithmic: 0 fits the song, 1 is the closest zoom */
+  const view = useStudio(s => s.view);
+  const setView = useStudio(s => s.setView);
+  const setFocusParam = useStudio(s => s.setFocusParam);
+  const drag = useStudio(s => s.drag);
+  const anim = useProject(p => p.anim);
+  const emitters = useProject(p => p.emitters);
   const zoomRange = MAX_PX_PER_BAR / fitPxPerBar;
   return (
     <div className="tl-bar">

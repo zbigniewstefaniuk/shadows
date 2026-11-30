@@ -1,4 +1,3 @@
-/* ---------- graph editor: value curve of one parameter ---------- */
 import { Fragment, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { useStudio, studio } from '../../store.ts';
 import { seek } from '../../runtime.ts';
@@ -10,23 +9,19 @@ import { keysInBox, startBoxSelect } from './boxSelect.ts';
 import { prepCanvas, strokeCurve } from './canvas.ts';
 import { addsToSelection, startKeyDrag } from './keyDrag.ts';
 import { formatValue, paramLabel } from './labels.ts';
-import { LANE, NO_KEYS, type Box, type ClientPoint, type NumFn, type OpenKeyMenu } from './layout.ts';
+import { NO_KEYS, type Box, type ClientPoint, type NumFn, type OpenKeyMenu } from './layout.ts';
 import { followPointer, lanePoint } from './pointer.ts';
 import { SelectionBox } from './SelectionBox.tsx';
 import { LaneHead } from './LaneHead.tsx';
 import { TrackNav } from './OverviewLane.tsx';
+import { GRAPH_PLOT_HEIGHT, GRAPH_TOP, LANE_HEIGHT } from '../../constants.ts';
 
-/* the curve is plotted between GRAPH_TOP and GRAPH_BOT px from the lane's edges */
-const GRAPH_TOP = 22,
-  GRAPH_BOT = 10,
-  PLOT_HEIGHT = LANE.graph - GRAPH_TOP - GRAPH_BOT;
-/** value → y for the value range lo…hi */
-const graphY = (lo: number, hi: number) => (v: number) => GRAPH_TOP + (1 - (v - lo) / (hi - lo || 1)) * PLOT_HEIGHT;
-/** the value range that shows all keys (or the static value) with some room, kept inside the parameter's limits */
+const graphY = (lo: number, hi: number) => (v: number) =>
+  GRAPH_TOP + (1 - (v - lo) / (hi - lo || 1)) * GRAPH_PLOT_HEIGHT;
 function autoRange(keys: Key[], staticV: number | undefined, spec: NumSpec | null | undefined): [number, number] {
   const vals = keys.length ? keys.map(k => k.v) : [staticV ?? (spec ? spec.def : 0)];
-  let lo = Math.min(...vals),
-    hi = Math.max(...vals);
+  let lo = Math.min(...vals);
+  let hi = Math.max(...vals);
   const pad = Math.max((hi - lo) * 0.2, spec ? (spec.max - spec.min) * 0.03 : 0.5);
   lo -= pad;
   hi += pad;
@@ -36,7 +31,6 @@ function autoRange(keys: Key[], staticV: number | undefined, spec: NumSpec | nul
   }
   return [lo, hi];
 }
-/** x of a key's ease handle: 'o' reaches toward the next key, 'i' back toward the previous one */
 const handleX = (toX: NumFn, k: Key, side: 'o' | 'i', other: Key) =>
   side === 'o' ? toX(k.t) + k.o * (toX(other.t) - toX(k.t)) : toX(k.t) - k.i * (toX(k.t) - toX(other.t));
 
@@ -59,38 +53,35 @@ export function GraphLane({
   width: number;
   selectedKeyIds: string[];
   openKeyMenu: OpenKeyMenu;
-  /** fold the lane back to one line */
   onCollapse: () => void;
 }) {
-  const spec = paramSpec(path),
-    keys = keysIn || NO_KEYS;
-  const selectKeys = useStudio(s => s.selectKeys),
-    addKeyAt = useStudio(s => s.addKeyAt),
-    setKeyFields = useStudio(s => s.setKeyFields);
+  const spec = paramSpec(path);
+  const keys = keysIn || NO_KEYS;
+  const selectKeys = useStudio(s => s.selectKeys);
+  const addKeyAt = useStudio(s => s.addKeyAt);
+  const setKeyFields = useStudio(s => s.setKeyFields);
   const staticV = useStudio(s => Number(s.valueAt(path, 0)));
-  /** the value range, held still while keys are dragged so the graph doesn't rescale under the pointer */
-  const [frozenRange, setFrozenRange] = useState<[number, number] | null>(null),
-    [box, setBox] = useState<Box | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null),
-    laneRef = useRef<HTMLDivElement>(null);
+  const [frozenRange, setFrozenRange] = useState<[number, number] | null>(null);
+  const [box, setBox] = useState<Box | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const laneRef = useRef<HTMLDivElement>(null);
   const [lo, hi] = frozenRange || autoRange(keys, staticV, spec && spec.type === 'num' ? spec : null);
-  const toY = graphY(lo, hi),
-    valueAt = (y: number) => lo + (1 - (y - GRAPH_TOP) / PLOT_HEIGHT) * (hi - lo);
+  const toY = graphY(lo, hi);
+  const valueAt = (y: number) => lo + (1 - (y - GRAPH_TOP) / GRAPH_PLOT_HEIGHT) * (hi - lo);
   useEffect(() => {
     const yOf = graphY(lo, hi);
     if (!canvasRef.current) return;
-    const ctx = prepCanvas(canvasRef.current, width, LANE.graph);
+    const ctx = prepCanvas(canvasRef.current, width, LANE_HEIGHT.graph);
     ctx.strokeStyle = 'rgba(255,255,255,.06)';
     ctx.lineWidth = 1;
     for (const f of [0, 0.5, 1]) {
-      const y = GRAPH_TOP + f * PLOT_HEIGHT;
+      const y = GRAPH_TOP + f * GRAPH_PLOT_HEIGHT;
       ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.lineTo(width, y);
       ctx.stroke();
     }
     if (!keys.length) {
-      /* not animated: a dashed line at the static value */
       ctx.strokeStyle = 'rgba(255,214,10,.35)';
       ctx.setLineDash([4, 4]);
       ctx.beginPath();
@@ -103,7 +94,6 @@ export function GraphLane({
     ctx.strokeStyle = 'rgba(255,214,10,.9)';
     ctx.lineWidth = 1.6;
     strokeCurve(ctx, toX, toBar, b => evalKeys(keys, b), yOf);
-    /* the ease handles' arms of the selected keys */
     ctx.strokeStyle = 'rgba(10,132,255,.95)';
     ctx.lineWidth = 1;
     keys.forEach((k, i) => {
@@ -135,13 +125,12 @@ export function GraphLane({
     const ids = selectedKeyIds.includes(k.id) ? selectedKeyIds : add ? [...selectedKeyIds, k.id] : [k.id];
     selectKeys(ids, path);
     setFrozenRange([lo, hi]);
-    startKeyDrag(e, ids, path, toX, (hi - lo) / PLOT_HEIGHT, () => setFrozenRange(null));
+    startKeyDrag(e, ids, path, toX, (hi - lo) / GRAPH_PLOT_HEIGHT, () => setFrozenRange(null));
   };
-  /* drag an ease handle: its distance from the key sets the influence */
   const onHandleDown = (e: ReactPointerEvent<HTMLDivElement>, k: Key, side: 'o' | 'i', other: Key) => {
     e.stopPropagation();
-    const span = Math.abs(toX(other.t) - toX(k.t)) || 1,
-      tag = 'infl' + k.id + side;
+    const span = Math.abs(toX(other.t) - toX(k.t)) || 1;
+    const tag = 'infl' + k.id + side;
     const move = (ev: PointerEvent) => {
       const [lx] = toLocal(ev);
       const influence = clamp(Math.abs(lx - toX(k.t)) / span, 0.01, 1);
@@ -156,11 +145,10 @@ export function GraphLane({
     };
     followPointer(move, () => studio().setDrag(null));
   };
-  /* on the background: a click seeks (and clears the selection unless Shift), a drag box-selects keys */
   const onBackgroundDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
-    const from = toLocal(e),
-      add = e.shiftKey;
+    const from = toLocal(e);
+    const add = e.shiftKey;
     startBoxSelect({
       from,
       toLocal,
@@ -182,7 +170,7 @@ export function GraphLane({
     <div
       className="lane graph"
       ref={laneRef}
-      style={{ height: LANE.graph }}
+      style={{ height: LANE_HEIGHT.graph }}
       onPointerDown={onBackgroundDown}
       onDoubleClick={e => {
         const [x, y] = toLocal(e);

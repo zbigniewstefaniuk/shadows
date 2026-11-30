@@ -1,9 +1,7 @@
-/* A macOS-style segmented control on a Base UI ToggleGroup: exactly one segment is always chosen. */
 import type { ReactNode } from 'react';
 import { ToggleGroup } from '@base-ui/react/toggle-group';
 import { Toggle } from '@base-ui/react/toggle';
 
-/* segmented control (single choice) */
 export function Segmented<T extends string>({
   value,
   options,

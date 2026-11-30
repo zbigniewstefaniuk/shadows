@@ -1,4 +1,3 @@
-/* The studio: boot, app-wide behaviour (depth jobs, shortcuts, status, accent) and the editor's panel layout. */
 import { useStudio, studio, playState } from './store.ts';
 import Toolbar from './ui/Toolbar.tsx';
 import Library from './ui/Library.tsx';
@@ -20,8 +19,8 @@ export default function App() {
   useKeyboard(e => shortcutFor(e, studio(), playState()));
   useStatusAutoClear();
   useAccentColor();
-  const project = useStudio(s => s.project),
-    view = useStudio(s => s.view);
+  const project = useStudio(s => s.project);
+  const view = useStudio(s => s.view);
   if (!project)
     return (
       <div className="empty" style={{ padding: 30 }}>

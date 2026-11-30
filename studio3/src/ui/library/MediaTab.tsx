@@ -1,7 +1,6 @@
-/* Library tab of imported photos/videos: drop zone, tile grid, tile menu and rename/remove dialog. */
 import { useState, useRef } from 'react';
 import { useStudio, studio, currentProject } from '../../store.ts';
-import { Icon, I } from '../controls/icons.tsx';
+import { Icon, icons } from '../controls/icons.tsx';
 import { ContextMenu, type MenuEntry } from '../controls/ContextMenu.tsx';
 import { invalidateMedia } from '../../runtime.ts';
 import type { MediaItem } from '../../model/types.ts';
@@ -9,36 +8,34 @@ import { importFiles, type MediaReply } from './mediaImport.ts';
 import { MediaDialog, type MediaAsk } from './MediaDialog.tsx';
 import { MediaTile } from './MediaTile.tsx';
 import { useAssign } from './useAssign.ts';
+import { SERVER } from '../../constants.ts';
 
 export function MediaTab() {
-  const media = useStudio(s => s.media),
-    jobs = useStudio(s => s.jobs),
-    setMedia = useStudio(s => s.setMedia),
-    setStatus = useStudio(s => s.setStatus),
-    assign = useAssign();
-  const [dragOver, setDragOver] = useState(false),
-    [busy, setBusy] = useState(''),
-    fileInput = useRef<HTMLInputElement>(null);
+  const media = useStudio(s => s.media);
+  const jobs = useStudio(s => s.jobs);
+  const setMedia = useStudio(s => s.setMedia);
+  const setStatus = useStudio(s => s.setStatus);
+  const assign = useAssign();
+  const [dragOver, setDragOver] = useState(false);
+  const [busy, setBusy] = useState('');
+  const fileInput = useRef<HTMLInputElement>(null);
   const upload = (files: File[]) => importFiles(files, { setBusy, setMedia, setStatus });
-  /* tile actions live in a menu (⋯ or right-click) and the studio's own dialogs: embedded browsers
-     (like the app's browser pane) silently block window.prompt / window.confirm */
-  const [menu, setMenu] = useState<{ x: number; y: number; m: MediaItem } | null>(null),
-    [ask, setAsk] = useState<MediaAsk | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; m: MediaItem } | null>(null);
+  const [ask, setAsk] = useState<MediaAsk | null>(null);
   const rename = async (m: MediaItem, label: string) => {
-    const res = await fetch('/api/media/' + m.id, { method: 'PATCH', body: JSON.stringify({ label }) }),
-      reply = (await res.json()) as MediaReply;
+    const res = await fetch(`${SERVER.media}/${m.id}`, { method: 'PATCH', body: JSON.stringify({ label }) });
+    const reply = (await res.json()) as MediaReply;
     if (res.ok && reply.media) setMedia(reply.media);
     else setStatus(`Could not rename ${m.label}: ${reply.error || res.statusText}`);
   };
   const remove = async (m: MediaItem) => {
-    const res = await fetch('/api/media/' + m.id, { method: 'DELETE' }),
-      reply = (await res.json()) as MediaReply;
+    const res = await fetch(`${SERVER.media}/${m.id}`, { method: 'DELETE' });
+    const reply = (await res.json()) as MediaReply;
     if (!res.ok || !reply.media) {
       setStatus(`Could not remove ${m.label}: ${reply.error || res.statusText}`);
       return;
     }
     setMedia(reply.media);
-    // clips that showed it fall back to the particle nebula instead of pointing at a missing file
     const used = currentProject().clips.some(c => c.subject === m.id);
     if (used)
       studio().edit(p => {
@@ -50,8 +47,8 @@ export function MediaTab() {
     );
   };
   const remakeDepth = async (m: MediaItem) => {
-    const res = await fetch(`/api/media/${m.id}/depth`, { method: 'POST' }),
-      reply = (await res.json()) as MediaReply;
+    const res = await fetch(`${SERVER.media}/${m.id}/depth`, { method: 'POST' });
+    const reply = (await res.json()) as MediaReply;
     setStatus(
       res.ok ? `Making the AI depth for ${m.label} again…` : `Could not restart: ${reply.error || res.statusText}`,
     );
@@ -92,7 +89,7 @@ export function MediaTab() {
             </small>
             <br />
             <button className="pill" style={{ marginTop: 8 }} onClick={() => fileInput.current?.click()}>
-              <Icon d={I.plus} size={12} style={{ display: 'inline', verticalAlign: -2 }} /> Import…
+              <Icon d={icons.plus} size={12} style={{ display: 'inline', verticalAlign: -2 }} /> Import…
             </button>
           </>
         )}

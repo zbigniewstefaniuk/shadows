@@ -1,17 +1,14 @@
-/* Emitter inspector extras: what the emitter is doing over its range, the speed checker (layer speed vs. the trigger threshold) and the colour / size
-   over-life ramp previews with one-click starting points. */
 import { useEffect, useState } from 'react';
 import { useStudio, usePlay } from '../../store.ts';
-import { RT } from '../../runtime.ts';
+import { runtime } from '../../runtime.ts';
 import { COLOR_RAMPS, SIZE_RAMPS } from '../../model/project.ts';
 import { barT, clamp, fmt } from '../../model/song.ts';
-import { TABLE_HZ } from '../../model/derive.ts';
-import type { Emitter, LifeEase } from '../../model/types.ts';
 
-/* ---------- the same ramp maths as FS_EMIT (glsl.ts), for the previews ---------- */
+import type { Emitter, LifeEase } from '../../model/types.ts';
+import { EMITTER_POOL_MAX, TABLE_HZ } from '../../constants.ts';
+
 const lifeEase = (a: number, k: LifeEase) =>
   k === 'smooth' ? a * a * (3 - 2 * a) : k === 'in' ? a * a : k === 'out' ? 1 - (1 - a) * (1 - a) : a;
-/** [segment 0 | 1, eased position inside it] for age a with the middle stop at m */
 const seg3 = (a: number, m: number, k: LifeEase): [number, number] => {
   m = clamp(m, 0.01, 0.99);
   return a < m ? [0, lifeEase(a / m, k)] : [1, lifeEase((a - m) / (1 - m), k)];
@@ -41,56 +38,52 @@ const linHex = (c: number[]) =>
     )
     .join('');
 const mixLin = (a: number[], b: number[], u: number) => a.map((x, i) => x + (b[i] - x) * u);
-/** the colour at age a; layer colours are drawn as a neutral grey stand-in */
 const colorAt = (e: Emitter, a: number) => {
-  const A = e.colorMode === 'layerRamp' ? hexLin('#8a8a8a') : hexLin(e.color),
-    B = hexLin(e.color2),
-    M = hexLin(e.color3);
+  const startColor = e.colorMode === 'layerRamp' ? hexLin('#8a8a8a') : hexLin(e.color);
+  const endColor = hexLin(e.color2);
+  const midColor = hexLin(e.color3);
   if (e.colStops === '3') {
     const [s, u] = seg3(a, e.colMid / 100, e.colEase);
-    return linHex(s === 0 ? mixLin(A, M, u) : mixLin(M, B, u));
+    return linHex(s === 0 ? mixLin(startColor, midColor, u) : mixLin(midColor, endColor, u));
   }
-  return linHex(mixLin(A, B, lifeEase(a, e.colEase)));
+  return linHex(mixLin(startColor, endColor, lifeEase(a, e.colEase)));
 };
 
-/* ---------- activity: when the emitter actually has particles, inside its bar range ---------- */
-const POOL_CAP = 262144;
-/** the compiled emitter, re-read shortly after an edit (the runtime compiles on the next frame) */
 function useCompiled(e: Emitter) {
   const [, bump] = useState(0);
   useEffect(() => {
-    // this emitter was just edited (or selected): look again once the runtime has recompiled it
-    const id = window.setTimeout(() => bump(n => n + (RT.C?.emitters.some(x => x.id === e.id) ? 1 : 2)), 160);
+    const id = window.setTimeout(
+      () => bump(n => n + (runtime.compiled?.emitters.some(x => x.id === e.id) ? 1 : 2)),
+      160,
+    );
     return () => window.clearTimeout(id);
   }, [e]);
-  return RT.C?.emitters.find(x => x.id === e.id) ?? null;
+  return runtime.compiled?.emitters.find(x => x.id === e.id) ?? null;
 }
 export function Activity({ e }: { e: Emitter }) {
   const t = usePlay(s => Math.round(s.t * 10) / 10);
   const ce = useCompiled(e);
-  const t0 = barT(e.start),
-    t1 = barT(e.end),
-    span = Math.max(t1 - t0, 1e-3);
+  const t0 = barT(e.start);
+  const t1 = barT(e.end);
+  const span = Math.max(t1 - t0, 1e-3);
   if (e.enabled === false) return <div className="activity off">Off: not drawn.</div>;
   if (!ce) return <div className="activity">Compiling…</div>;
-  // live spans clipped to the emitter's range (bursts and particle lifetimes may run past its end)
   const segs: [number, number][] = [];
   for (let k = 0; k < ce.live.length; k += 2) segs.push([ce.live[k], ce.live[k + 1]]);
-  const liveSec = segs.reduce((s, [a, b]) => s + (b - a), 0),
-    x = (s: number) => `${clamp((s - t0) / span, 0, 1) * 100}%`,
-    nowLive = segs.some(([a, b]) => t >= a && t <= b);
-  // pool cap: continuous emitters need about (peak rate) × life particles at once
+  const liveSec = segs.reduce((s, [a, b]) => s + (b - a), 0);
+  const x = (s: number) => `${clamp((s - t0) / span, 0, 1) * 100}%`;
+  const nowLive = segs.some(([a, b]) => t >= a && t <= b);
   let peak = 0;
   for (let n = 0; n < ce.table.length / 8; n++) peak = Math.max(peak, ce.table[4 * n + 3]);
-  const need = e.mode === 'explode' ? e.burst : peak * ce.maxLife * 1.05,
-    capped = need > POOL_CAP;
+  const need = e.mode === 'explode' ? e.burst : peak * ce.maxLife * 1.05;
+  const capped = need > EMITTER_POOL_MAX;
   const text = !segs.length
     ? e.trigger === 'speed'
       ? `Never fires: the layer stays under ${e.trigMph} mph in this range.`
       : 'Never emits in this range (rate is 0).'
     : e.mode === 'explode'
       ? `One burst at ${fmt(segs[0][0])} · ${Math.round(e.burst / 1000)}k particles`
-      : `Live ${segs.length === 1 ? 'once' : `${segs.length} times`} · ${liveSec.toFixed(1)} s · up to ${Math.round(Math.min(POOL_CAP, need) / 1000)}k particles`;
+      : `Live ${segs.length === 1 ? 'once' : `${segs.length} times`} · ${liveSec.toFixed(1)} s · up to ${Math.round(Math.min(EMITTER_POOL_MAX, need) / 1000)}k particles`;
   return (
     <div className={'activity' + (nowLive ? ' live' : '')}>
       <div className="act-bar" title="The emitter's bar range; bright = particles alive (the GPU skips it elsewhere)">
@@ -103,7 +96,8 @@ export function Activity({ e }: { e: Emitter }) {
         <span>{text}</span>
         {capped && (
           <span className="warn">
-            Over the {POOL_CAP / 1024}k particle cap: some births are dropped. Lower the rate, the burst or the life.
+            Over the {EMITTER_POOL_MAX / 1024}k particle cap: some births are dropped. Lower the rate, the burst or the
+            life.
           </span>
         )}
       </div>
@@ -111,33 +105,30 @@ export function Activity({ e }: { e: Emitter }) {
   );
 }
 
-/* ---------- speed checker ---------- */
-/** live layer speed at the playhead against the threshold, plus the speed graph over the emitter's range */
 export function SpeedTrigger({ e }: { e: Emitter }) {
   const t = usePlay(s => Math.round(s.t * 15) / 15);
-  const C = RT.C,
-    speed = C ? C.layerSpeedAt(t) : 0,
-    on = e.trigger === 'speed',
-    lo = e.trigMph,
-    hi = e.trigMph + e.trigRamp,
-    gate = !on ? 1 : e.trigRamp <= 0 ? (speed >= lo ? 1 : 0) : clamp((speed - lo) / e.trigRamp, 0, 1),
-    t0 = barT(e.start),
-    t1 = barT(e.end);
-  // graph: layer speed over the emitter's range, sampled into W columns
-  const W = 220,
-    H = 44,
-    pts: number[] = [];
+  const compiled = runtime.compiled;
+  const speed = compiled ? compiled.layerSpeedAt(t) : 0;
+  const on = e.trigger === 'speed';
+  const lo = e.trigMph;
+  const hi = e.trigMph + e.trigRamp;
+  const gate = !on ? 1 : e.trigRamp <= 0 ? (speed >= lo ? 1 : 0) : clamp((speed - lo) / e.trigRamp, 0, 1);
+  const t0 = barT(e.start);
+  const t1 = barT(e.end);
+  const width = 220;
+  const height = 44;
+  const pts: number[] = [];
   let top = Math.max(hi * 1.25, 40);
-  if (C) {
+  if (compiled) {
     for (let i = 0; i <= 110; i++) {
-      const n = Math.floor(clamp((t0 + ((t1 - t0) * i) / 110) * TABLE_HZ, 0, C.NT - 1));
-      pts.push(C.layerSpeed[n]);
+      const n = Math.floor(clamp((t0 + ((t1 - t0) * i) / 110) * TABLE_HZ, 0, compiled.tableLength - 1));
+      pts.push(compiled.layerSpeed[n]);
     }
     top = Math.max(top, ...pts);
   }
-  const y = (mph: number) => H - (clamp(mph, 0, top) / top) * (H - 2) - 1,
-    line = pts.map((v, i) => `${((i / 110) * W).toFixed(1)},${y(v).toFixed(1)}`).join(' '),
-    head = clamp((t - t0) / Math.max(t1 - t0, 1e-3), 0, 1) * W;
+  const y = (mph: number) => height - (clamp(mph, 0, top) / top) * (height - 2) - 1;
+  const line = pts.map((v, i) => `${((i / 110) * width).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  const head = clamp((t - t0) / Math.max(t1 - t0, 1e-3), 0, 1) * width;
   const scale = (mph: number) => `${clamp(mph / top, 0, 1) * 100}%`;
   return (
     <div className="tearmeter speedcheck">
@@ -152,11 +143,11 @@ export function SpeedTrigger({ e }: { e: Emitter }) {
         {on && <div className="tm-grip" style={{ left: scale(lo), width: scale(Math.max(hi - lo, 0.6)) }} />}
         <div className="tm-speed" style={{ left: scale(speed) }} />
       </div>
-      <svg className="sc-graph" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
-        {on && <rect x="0" y="0" width={W} height={y(lo)} className="sc-zone" />}
-        {on && <line x1="0" x2={W} y1={y(lo)} y2={y(lo)} className="sc-thr" />}
+      <svg className="sc-graph" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none">
+        {on && <rect x="0" y="0" width={width} height={y(lo)} className="sc-zone" />}
+        {on && <line x1="0" x2={width} y1={y(lo)} y2={y(lo)} className="sc-thr" />}
         <polyline points={line} />
-        <line x1={head} x2={head} y1="0" y2={H} className="sc-head" />
+        <line x1={head} x2={head} y1="0" y2={height} className="sc-head" />
       </svg>
       <div className="tm-legend">
         <span>bar {e.start + 1}</span>
@@ -167,19 +158,18 @@ export function SpeedTrigger({ e }: { e: Emitter }) {
   );
 }
 
-/* ---------- size over life ---------- */
 export function SizeRamp({ e }: { e: Emitter }) {
   const setEmitter = useStudio(s => s.setEmitter);
-  const W = 220,
-    H = 40,
-    top = Math.max(1, ...Array.from({ length: 41 }, (_, i) => sizeAt(e, i / 40)));
+  const width = 220;
+  const height = 40;
+  const top = Math.max(1, ...Array.from({ length: 41 }, (_, i) => sizeAt(e, i / 40)));
   const line = Array.from({ length: 81 }, (_, i) => {
     const a = i / 80;
-    return `${(a * W).toFixed(1)},${(H - 2 - (sizeAt(e, a) / top) * (H - 6)).toFixed(1)}`;
+    return `${(a * width).toFixed(1)},${(height - 2 - (sizeAt(e, a) / top) * (height - 6)).toFixed(1)}`;
   }).join(' ');
   return (
     <div className="ramp">
-      <svg className="easeprev" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
+      <svg className="easeprev" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none">
         <polyline points={line} />
       </svg>
       <div className="ramp-chips">
@@ -199,11 +189,10 @@ export function SizeRamp({ e }: { e: Emitter }) {
   );
 }
 
-/* ---------- colour over life ---------- */
 export function ColorRamp({ e }: { e: Emitter }) {
   const setEmitter = useStudio(s => s.setEmitter);
-  const ramped = e.colorMode === 'gradient' || e.colorMode === 'layerRamp',
-    stops = ramped ? Array.from({ length: 17 }, (_, i) => colorAt(e, i / 16)) : null;
+  const ramped = e.colorMode === 'gradient' || e.colorMode === 'layerRamp';
+  const stops = ramped ? Array.from({ length: 17 }, (_, i) => colorAt(e, i / 16)) : null;
   return (
     <div className="ramp">
       {stops && (

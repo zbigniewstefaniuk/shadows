@@ -1,4 +1,5 @@
-import { SECTIONS, SONG, WYHI_SONG, BEAT, clamp, dropStarts } from './song.ts';
+import { FORMAT_MAX, FORMAT_MIN, FORMAT_PRESETS, PHONE_FORMAT } from '../constants.ts';
+import { SECTIONS, SONG, WYHI_SONG, clamp, dropStarts } from './song.ts';
 import type {
   Anim,
   BoolSpec,
@@ -80,7 +81,7 @@ export const LOOKS: Record<LookKind, { label: string; v: number[] }> = {
   cool: { label: 'Cool', v: [0, 0.88, 1, 1.12, 0] },
   vibrance: { label: 'Color Vibrance', v: [0.6, 1, 1, 1, 0.9] },
 };
-export interface CameraPreset {
+interface CameraPreset {
   s: number[];
   m: number[];
   e: number[];
@@ -173,9 +174,8 @@ export const CAMP: Record<CameraMove, CameraPreset> = {
     label: 'Reveal · push through',
   },
 };
-export const MPH = 20;
 
-const N = (
+const numberParam = (
   key: string,
   label: string,
   min: number,
@@ -186,7 +186,13 @@ const N = (
   anim = false,
   help = '',
 ): NumSpec => ({ key, label, type: 'num', min, max, step, unit, def, anim, help });
-const S = (key: string, label: string, options: Record<string, string>, def: string, help = ''): SelectSpec => ({
+const selectParam = (
+  key: string,
+  label: string,
+  options: Record<string, string>,
+  def: string,
+  help = '',
+): SelectSpec => ({
   key,
   label,
   type: 'select',
@@ -194,23 +200,29 @@ const S = (key: string, label: string, options: Record<string, string>, def: str
   def,
   help,
 });
-const C = (key: string, label: string, def: string): ColorSpec => ({ key, label, type: 'color', def });
-const B = (key: string, label: string, def: boolean, help = ''): BoolSpec => ({ key, label, type: 'bool', def, help });
+const colorParam = (key: string, label: string, def: string): ColorSpec => ({ key, label, type: 'color', def });
+const toggleParam = (key: string, label: string, def: boolean, help = ''): BoolSpec => ({
+  key,
+  label,
+  type: 'bool',
+  def,
+  help,
+});
 
 export const MOTION_PARAMS: NumSpec[] = [
-  N('motion.rotY', 'Rotate Y (spin)', -1440, 1440, 1, '°', 0, true),
-  N('motion.rotX', 'Rotate X (tilt)', -360, 360, 1, '°', 0, true),
-  N('motion.rotZ', 'Rotate Z (roll)', -360, 360, 1, '°', 0, true),
-  N('motion.posX', 'Position X', -4, 4, 0.01, '', 0, true),
-  N('motion.posY', 'Position Y', -4, 4, 0.01, '', 0, true),
-  N('motion.posZ', 'Position Z', -6, 4, 0.01, '', 0, true),
-  N('motion.scale', 'Scale', 10, 400, 1, '%', 100, true),
+  numberParam('motion.rotY', 'Rotate Y (spin)', -1440, 1440, 1, '°', 0, true),
+  numberParam('motion.rotX', 'Rotate X (tilt)', -360, 360, 1, '°', 0, true),
+  numberParam('motion.rotZ', 'Rotate Z (roll)', -360, 360, 1, '°', 0, true),
+  numberParam('motion.posX', 'Position X', -4, 4, 0.01, '', 0, true),
+  numberParam('motion.posY', 'Position Y', -4, 4, 0.01, '', 0, true),
+  numberParam('motion.posZ', 'Position Z', -6, 4, 0.01, '', 0, true),
+  numberParam('motion.scale', 'Scale', 10, 400, 1, '%', 100, true),
 ];
 export const SCENE_GROUPS: ParamGroup[] = [
-  [
-    'Image particles',
-    [
-      N(
+  {
+    title: 'Image particles',
+    params: [
+      numberParam(
         'size',
         'Particle size',
         0.4,
@@ -221,9 +233,19 @@ export const SCENE_GROUPS: ParamGroup[] = [
         false,
         'Coverage only: light per particle stays constant. About 2.2 keeps the surface smooth enough to survive Instagram/TikTok compression (1.3 turned into blocky mush).',
       ),
-      N('sizeVar', 'Size random', 0, 100, 1, '%', 30),
-      N('depth', 'Depth relief', 0, 3, 0.05, '×', 1.2, true, 'How far the AI depth pushes particles forward.'),
-      N(
+      numberParam('sizeVar', 'Size random', 0, 100, 1, '%', 30),
+      numberParam(
+        'depth',
+        'Depth relief',
+        0,
+        3,
+        0.05,
+        '×',
+        1.2,
+        true,
+        'How far the AI depth pushes particles forward.',
+      ),
+      numberParam(
         'thick',
         'Volume thickness',
         0,
@@ -234,8 +256,8 @@ export const SCENE_GROUPS: ParamGroup[] = [
         true,
         'Spreads particles through depth so the image has volume.',
       ),
-      N('opacity', 'Opacity', 0, 100, 1, '%', 100, true),
-      N(
+      numberParam('opacity', 'Opacity', 0, 100, 1, '%', 100, true),
+      numberParam(
         'fill',
         'Fill the frame',
         0,
@@ -246,7 +268,7 @@ export const SCENE_GROUPS: ParamGroup[] = [
         false,
         'How close the camera comes to photos and videos: 100% = the image covers the vertical frame, 0% = the original distances (more dark space around it).',
       ),
-      N(
+      numberParam(
         'feather',
         'Edge feather',
         0,
@@ -257,7 +279,7 @@ export const SCENE_GROUPS: ParamGroup[] = [
         false,
         'Photos and videos end in a soft fade just outside their border (into a mirrored margin) instead of a hard edge; the picture itself keeps full brightness.',
       ),
-      N(
+      numberParam(
         'solid',
         'Solid subjects',
         0,
@@ -268,13 +290,13 @@ export const SCENE_GROUPS: ParamGroup[] = [
         false,
         "Particles behind the image's front surface fade out, so the subject hides what is behind it (no ghosting). 0% = the old fully additive look.",
       ),
-      B('faceCam', 'Face the camera', true, 'The image turns with orbiting cameras (2.5D photos look best).'),
+      toggleParam('faceCam', 'Face the camera', true, 'The image turns with orbiting cameras (2.5D photos look best).'),
     ],
-  ],
-  [
-    'Motion push · video',
-    [
-      N(
+  },
+  {
+    title: 'Motion push · video',
+    params: [
+      numberParam(
         'push',
         'Push strength',
         0,
@@ -285,14 +307,34 @@ export const SCENE_GROUPS: ParamGroup[] = [
         true,
         'Where the footage itself moves fast (arms, lights, crowd), its particles are thrown along the motion and settle back; slow motion barely moves them. Needs a clip baked with tools/make_flow.py.',
       ),
-      N('pushSwirl', 'Push swirl', 0, 3, 0.05, '×', 0.6, true, 'How much thrown particles curl and eddy, like water.'),
-      N('pushFade', 'Push fade', 0, 1, 0.05, '', 0.5, true, 'How much thrown particles thin out while they fly.'),
+      numberParam(
+        'pushSwirl',
+        'Push swirl',
+        0,
+        3,
+        0.05,
+        '×',
+        0.6,
+        true,
+        'How much thrown particles curl and eddy, like water.',
+      ),
+      numberParam(
+        'pushFade',
+        'Push fade',
+        0,
+        1,
+        0.05,
+        '',
+        0.5,
+        true,
+        'How much thrown particles thin out while they fly.',
+      ),
     ],
-  ],
-  [
-    'Physics · falling off',
-    [
-      N(
+  },
+  {
+    title: 'Physics · falling off',
+    params: [
+      numberParam(
         'grip',
         'Fall-off speed',
         5,
@@ -303,8 +345,8 @@ export const SCENE_GROUPS: ParamGroup[] = [
         true,
         'Particles hold on until the air speed they feel passes this — then they tear off.',
       ),
-      N('gripVar', 'Grip variance', 0, 100, 1, '%', 55),
-      N(
+      numberParam('gripVar', 'Grip variance', 0, 100, 1, '%', 55),
+      numberParam(
         'inherit',
         'Velocity from motion',
         0,
@@ -315,12 +357,12 @@ export const SCENE_GROUPS: ParamGroup[] = [
         false,
         "Torn-off particles keep the image's motion: spin left and they fly left.",
       ),
-      N('airRes', 'Air resistance', 0, 10, 0.05, '', 1.6),
-      N('gravity', 'Gravity', -5, 5, 0.05, '', 0, true),
-      N('life', 'Life', 0.3, 4, 0.05, 's', 1.4),
-      N('lifeVar', 'Life random', 0, 100, 1, '%', 40),
-      N('reform', 'Re-form time', 0.1, 2, 0.05, 's', 0.5),
-      N(
+      numberParam('airRes', 'Air resistance', 0, 10, 0.05, '', 1.6),
+      numberParam('gravity', 'Gravity', -5, 5, 0.05, '', 0, true),
+      numberParam('life', 'Life', 0.3, 4, 0.05, 's', 1.4),
+      numberParam('lifeVar', 'Life random', 0, 100, 1, '%', 40),
+      numberParam('reform', 'Re-form time', 0.1, 2, 0.05, 's', 0.5),
+      numberParam(
         'debris',
         'Transition debris',
         0,
@@ -331,7 +373,7 @@ export const SCENE_GROUPS: ParamGroup[] = [
         false,
         'Share of particles that fly as debris in transitions; the rest morph quietly.',
       ),
-      N(
+      numberParam(
         'flow',
         'Transition flow',
         0,
@@ -343,11 +385,11 @@ export const SCENE_GROUPS: ParamGroup[] = [
         'How far particles fly when one photo burns off and the next one condenses out of the air.',
       ),
     ],
-  ],
-  [
-    'Wind',
-    [
-      N(
+  },
+  {
+    title: 'Wind',
+    params: [
+      numberParam(
         'wind',
         'Wind speed',
         0,
@@ -358,24 +400,24 @@ export const SCENE_GROUPS: ParamGroup[] = [
         true,
         'Air moving past the image: strong wind strips particles even when the image is still.',
       ),
-      S('windMode', 'Wind field', { directional: 'Directional', vortex: 'Vortex (twist)' }, 'directional'),
-      N('windDir', 'Direction', -180, 180, 1, '°', -90, false, '0° = toward the camera, −90° = to the left.'),
-      N('windElev', 'Elevation', -90, 90, 1, '°', 0),
+      selectParam('windMode', 'Wind field', { directional: 'Directional', vortex: 'Vortex (twist)' }, 'directional'),
+      numberParam('windDir', 'Direction', -180, 180, 1, '°', -90, false, '0° = toward the camera, −90° = to the left.'),
+      numberParam('windElev', 'Elevation', -90, 90, 1, '°', 0),
     ],
-  ],
-  [
-    'Turbulence field',
-    [
-      N('turb', 'Affect position', 0, 3, 0.05, '', 0.8, true),
-      N('nscale', 'Scale', 0.2, 4, 0.05, '', 0.7),
-      N('oct', 'Complexity', 1, 4, 1, 'oct', 2),
-      N('evo', 'Evolution speed', 0, 2, 0.05, '', 0.35),
+  },
+  {
+    title: 'Turbulence field',
+    params: [
+      numberParam('turb', 'Affect position', 0, 3, 0.05, '', 0.8, true),
+      numberParam('nscale', 'Scale', 0.2, 4, 0.05, '', 0.7),
+      numberParam('oct', 'Complexity', 1, 4, 1, 'oct', 2),
+      numberParam('evo', 'Evolution speed', 0, 2, 0.05, '', 0.35),
     ],
-  ],
-  [
-    'Camera float',
-    [
-      N(
+  },
+  {
+    title: 'Camera float',
+    params: [
+      numberParam(
         'float',
         'Float',
         0,
@@ -386,7 +428,7 @@ export const SCENE_GROUPS: ParamGroup[] = [
         true,
         'The camera never stops: a slow, organic drift around the subject (sideways sway, height, distance, roll) that shows the depth. 0% = the locked moves.',
       ),
-      N(
+      numberParam(
         'floatSpeed',
         'Float speed',
         0.25,
@@ -398,22 +440,22 @@ export const SCENE_GROUPS: ParamGroup[] = [
         'How quickly the camera drifts. 1× breathes about once every 10 seconds.',
       ),
     ],
-  ],
+  },
 ];
 export const LOOK_GROUPS: ParamGroup[] = [
-  [
-    'Motion blur · depth of field',
-    [
-      N('shutter', 'Shutter angle', 0, 720, 5, '°', 180),
-      N('dof', 'Depth of field', 0, 3, 0.05, '', 1, true),
-      N('focus', 'Focus offset', -1.5, 1.5, 0.05, '', 0, true),
-      N('fog', 'Depth fade', 0, 1, 0.05, '', 0.35),
+  {
+    title: 'Motion blur · depth of field',
+    params: [
+      numberParam('shutter', 'Shutter angle', 0, 720, 5, '°', 180),
+      numberParam('dof', 'Depth of field', 0, 3, 0.05, '', 1, true),
+      numberParam('focus', 'Focus offset', -1.5, 1.5, 0.05, '', 0, true),
+      numberParam('fog', 'Depth fade', 0, 1, 0.05, '', 0.35),
     ],
-  ],
-  [
-    'Lens',
-    [
-      N(
+  },
+  {
+    title: 'Lens',
+    params: [
+      numberParam(
         'bloomSpread',
         'Glow spread',
         0,
@@ -424,8 +466,18 @@ export const LOOK_GROUPS: ParamGroup[] = [
         false,
         'Low: a tight glow hugging hot light. High: a wide haze.',
       ),
-      N('ana', 'Anamorphic streaks', 0, 2, 0.05, '', 0.5, true, 'Horizontal lens streaks from the hottest light.'),
-      N(
+      numberParam(
+        'ana',
+        'Anamorphic streaks',
+        0,
+        2,
+        0.05,
+        '',
+        0.5,
+        true,
+        'Horizontal lens streaks from the hottest light.',
+      ),
+      numberParam(
         'ca',
         'Chromatic aberration',
         0,
@@ -436,7 +488,7 @@ export const LOOK_GROUPS: ParamGroup[] = [
         false,
         'Colour fringes toward the frame edges, stronger on flashes.',
       ),
-      N(
+      numberParam(
         'bokeh',
         'Bokeh discs',
         0,
@@ -448,11 +500,11 @@ export const LOOK_GROUPS: ParamGroup[] = [
         'Out-of-focus particles become lens discs with a bright rim.',
       ),
     ],
-  ],
-  [
-    'Film grade',
-    [
-      N(
+  },
+  {
+    title: 'Film grade',
+    params: [
+      numberParam(
         'palette',
         'Palette',
         0,
@@ -463,7 +515,7 @@ export const LOOK_GROUPS: ParamGroup[] = [
         true,
         'Pulls every clip into one palette: hues near the accent keep their colour, the rest fall toward black and white.',
       ),
-      N(
+      numberParam(
         'split',
         'Split tone',
         0,
@@ -475,27 +527,27 @@ export const LOOK_GROUPS: ParamGroup[] = [
         'Shadows lean cool and deep (obsidian), highlights warm white.',
       ),
     ],
-  ],
-  [
-    'Color Vibrance',
-    [
-      N('vib', 'Vibrance', -100, 100, 1, '', 30),
-      C('cvcol', 'Colorize', '#ff2a3d'),
-      N('cvblend', 'Blend (all looks)', 0, 100, 1, '%', 0, true),
-      N('hot', 'Hot highlights', 0, 1, 0.05, '', 0.6),
-      N('exposure', 'Exposure', -2, 2, 0.05, 'EV', 0, true),
-      N('bloom', 'Glow', 0, 2, 0.05, '', 1),
-      N('stars', 'Star field', 0, 2, 0.05, '', 1),
+  },
+  {
+    title: 'Color Vibrance',
+    params: [
+      numberParam('vib', 'Vibrance', -100, 100, 1, '', 30),
+      colorParam('cvcol', 'Colorize', '#ff2a3d'),
+      numberParam('cvblend', 'Blend (all looks)', 0, 100, 1, '%', 0, true),
+      numberParam('hot', 'Hot highlights', 0, 1, 0.05, '', 0.6),
+      numberParam('exposure', 'Exposure', -2, 2, 0.05, 'EV', 0, true),
+      numberParam('bloom', 'Glow', 0, 2, 0.05, '', 1),
+      numberParam('stars', 'Star field', 0, 2, 0.05, '', 1),
     ],
-  ],
-  [
-    'Colour by speed',
-    [
-      C('spdcol', 'Speed colour', '#ff2a3d'),
-      N('spdamt', 'Amount', 0, 100, 1, '%', 80),
-      N('spdlo', 'Starts at', 0, 4, 0.05, 'u/s', 0.4),
-      N('spdhi', 'Full at', 0.2, 10, 0.05, 'u/s', 3),
-      N(
+  },
+  {
+    title: 'Colour by speed',
+    params: [
+      colorParam('spdcol', 'Speed colour', '#ff2a3d'),
+      numberParam('spdamt', 'Amount', 0, 100, 1, '%', 80),
+      numberParam('spdlo', 'Starts at', 0, 4, 0.05, 'u/s', 0.4),
+      numberParam('spdhi', 'Full at', 0.2, 10, 0.05, 'u/s', 3),
+      numberParam(
         'spark',
         'Spark streaks',
         0,
@@ -507,15 +559,18 @@ export const LOOK_GROUPS: ParamGroup[] = [
         'Fast particles thin into filaments with a white-hot head and a fading tail.',
       ),
     ],
-  ],
-  [
-    'Easing · state changes',
-    [N('ease', 'Change length', 0, 16, 1, 'beats', 4), N('infl', 'Ease influence', 0, 100, 1, '%', 66)],
-  ],
-  [
-    'Music',
-    [
-      N(
+  },
+  {
+    title: 'Easing · state changes',
+    params: [
+      numberParam('ease', 'Change length', 0, 16, 1, 'beats', 4),
+      numberParam('infl', 'Ease influence', 0, 100, 1, '%', 66),
+    ],
+  },
+  {
+    title: 'Music',
+    params: [
+      numberParam(
         'pulse',
         'Beat pulse',
         0,
@@ -526,7 +581,7 @@ export const LOOK_GROUPS: ParamGroup[] = [
         true,
         'The air swells into each new section and releases on its downbeat; the drops flash and throw a shockwave.',
       ),
-      N(
+      numberParam(
         'fadeStart',
         'Song fade-out from bar',
         1,
@@ -537,7 +592,7 @@ export const LOOK_GROUPS: ParamGroup[] = [
         false,
         'The bar number on the ruler where the sound and the picture start fading out.',
       ),
-      N(
+      numberParam(
         'fadeLen',
         'Song fade-out length',
         0,
@@ -549,13 +604,13 @@ export const LOOK_GROUPS: ParamGroup[] = [
         '0 = no fade. Applies to playback and to renders; after the fade the film is silent and black.',
       ),
     ],
-  ],
+  },
 ];
 export const EMITTER_GROUPS: ParamGroup[] = [
-  [
-    'Emission',
-    [
-      S(
+  {
+    title: 'Emission',
+    params: [
+      selectParam(
         'type',
         'Emit from',
         {
@@ -569,16 +624,21 @@ export const EMITTER_GROUPS: ParamGroup[] = [
         'point',
         'Layer: particles are born on the picture itself and move with it. Point / box / sphere / disc: a shape you place in the scene (drag it in the viewer).',
       ),
-      S('mode', 'Emission', { continuous: 'Continuous (particles/sec)', explode: 'Explode (one burst)' }, 'continuous'),
-      N('rate', 'Particles / second', 0, 60000, 10, '', 3000, true),
-      N('burst', 'Burst particles', 1000, 262144, 1000, '', 40000),
-      N('burstAt', 'Burst at bar', -1, 100, 0.25, 'bar', 22),
+      selectParam(
+        'mode',
+        'Emission',
+        { continuous: 'Continuous (particles/sec)', explode: 'Explode (one burst)' },
+        'continuous',
+      ),
+      numberParam('rate', 'Particles / second', 0, 60000, 10, '', 3000, true),
+      numberParam('burst', 'Burst particles', 1000, 262144, 1000, '', 40000),
+      numberParam('burstAt', 'Burst at bar', -1, 100, 0.25, 'bar', 22),
     ],
-  ],
-  [
-    'Position & shape',
-    [
-      N(
+  },
+  {
+    title: 'Position & shape',
+    params: [
+      numberParam(
         'posX',
         'Position X',
         -4,
@@ -589,8 +649,18 @@ export const EMITTER_GROUPS: ParamGroup[] = [
         true,
         'Left / right. Easier: drag the emitter’s handle in the viewer.',
       ),
-      N('posY', 'Position Y', -4, 4, 0.01, '', 0, true, 'Down / up. Easier: drag the emitter’s handle in the viewer.'),
-      N(
+      numberParam(
+        'posY',
+        'Position Y',
+        -4,
+        4,
+        0.01,
+        '',
+        0,
+        true,
+        'Down / up. Easier: drag the emitter’s handle in the viewer.',
+      ),
+      numberParam(
         'posZ',
         'Position Z',
         -6,
@@ -601,15 +671,15 @@ export const EMITTER_GROUPS: ParamGroup[] = [
         true,
         'Away / toward the camera. Shift-drag the handle in the viewer.',
       ),
-      N('sizeX', 'Shape width', 0, 8, 0.05, '', 1),
-      N('sizeY', 'Shape height', 0, 8, 0.05, '', 1),
-      N('sizeZ', 'Shape depth', 0, 8, 0.05, '', 1),
+      numberParam('sizeX', 'Shape width', 0, 8, 0.05, '', 1),
+      numberParam('sizeY', 'Shape height', 0, 8, 0.05, '', 1),
+      numberParam('sizeZ', 'Shape depth', 0, 8, 0.05, '', 1),
     ],
-  ],
-  [
-    'Direction & speed',
-    [
-      S(
+  },
+  {
+    title: 'Direction & speed',
+    params: [
+      selectParam(
         'dir',
         'Direction',
         {
@@ -623,9 +693,9 @@ export const EMITTER_GROUPS: ParamGroup[] = [
         'outwards',
         'Along layer motion: each particle leaves the way the layer is moving where it is born (a spinning layer flings them off tangentially).',
       ),
-      N('dirX', 'Direction pitch', -90, 90, 1, '°', 90),
-      N('dirY', 'Direction heading', -180, 180, 1, '°', 0),
-      N(
+      numberParam('dirX', 'Direction pitch', -90, 90, 1, '°', 90),
+      numberParam('dirY', 'Direction heading', -180, 180, 1, '°', 0),
+      numberParam(
         'spread',
         'Direction spread',
         0,
@@ -636,9 +706,9 @@ export const EMITTER_GROUPS: ParamGroup[] = [
         false,
         '0 = all particles leave the same way, 100 = any way.',
       ),
-      N('vel', 'Speed', 0, 12, 0.05, 'u/s', 1.2, true, 'How fast particles leave (1 u/s = 20 mph).'),
-      N('velVar', 'Speed random', 0, 100, 1, '%', 50),
-      N(
+      numberParam('vel', 'Speed', 0, 12, 0.05, 'u/s', 1.2, true, 'How fast particles leave (1 u/s = 20 mph).'),
+      numberParam('velVar', 'Speed random', 0, 100, 1, '%', 50),
+      numberParam(
         'inherit',
         'Carry layer motion',
         0,
@@ -650,18 +720,18 @@ export const EMITTER_GROUPS: ParamGroup[] = [
         'Particles keep this share of the speed the emitter (or the layer, for layer emitters) had when they were born.',
       ),
     ],
-  ],
-  [
-    'Speed trigger',
-    [
-      S(
+  },
+  {
+    title: 'Speed trigger',
+    params: [
+      selectParam(
         'trigger',
         'Emit when',
         { always: 'Always', speed: 'Layer is moving fast' },
         'always',
         'Like holding on to a moving car: below the threshold nothing happens, above it particles fly off.',
       ),
-      N(
+      numberParam(
         'trigMph',
         'Speed threshold',
         0,
@@ -672,7 +742,7 @@ export const EMITTER_GROUPS: ParamGroup[] = [
         false,
         'The layer speed (its fastest point, wind not counted) where emission starts. The HUD shows the layer speed live.',
       ),
-      N(
+      numberParam(
         'trigRamp',
         'Full rate after',
         0,
@@ -684,44 +754,49 @@ export const EMITTER_GROUPS: ParamGroup[] = [
         'Emission ramps from nothing at the threshold to the full rate this many mph above it (0 = a hard switch). Explode bursts on the first crossing.',
       ),
     ],
-  ],
-  [
-    'Particle',
-    [
-      N('life', 'Life', 0.2, 8, 0.05, 's', 2.5),
-      N('lifeVar', 'Life random', 0, 100, 1, '%', 40),
-      N('psize', 'Size', 0.2, 8, 0.05, '', 1.5),
-      N('psizeVar', 'Size random', 0, 100, 1, '%', 50),
-      N('opacity', 'Opacity', 0, 100, 1, '%', 80, true),
-      S('opLife', 'Opacity over life', { fade: 'Fade out', inout: 'Fade in & out', constant: 'Constant' }, 'inout'),
-      N('glow', 'Brightness', 0, 4, 0.05, '', 1, true),
+  },
+  {
+    title: 'Particle',
+    params: [
+      numberParam('life', 'Life', 0.2, 8, 0.05, 's', 2.5),
+      numberParam('lifeVar', 'Life random', 0, 100, 1, '%', 40),
+      numberParam('psize', 'Size', 0.2, 8, 0.05, '', 1.5),
+      numberParam('psizeVar', 'Size random', 0, 100, 1, '%', 50),
+      numberParam('opacity', 'Opacity', 0, 100, 1, '%', 80, true),
+      selectParam(
+        'opLife',
+        'Opacity over life',
+        { fade: 'Fade out', inout: 'Fade in & out', constant: 'Constant' },
+        'inout',
+      ),
+      numberParam('glow', 'Brightness', 0, 4, 0.05, '', 1, true),
     ],
-  ],
-  [
-    'Size over life',
-    [
-      S(
+  },
+  {
+    title: 'Size over life',
+    params: [
+      selectParam(
         'sizeLife',
         'Size over life',
         { constant: 'Constant', grow: 'Grow', shrink: 'Shrink', pulse: 'Swell & fade', ramp: 'Custom ramp' },
         'shrink',
       ),
-      N('sizeA', 'Size at birth', 0, 300, 1, '%', 100),
-      N('sizeM', 'Size at middle', 0, 300, 1, '%', 60),
-      N('sizeB', 'Size at death', 0, 300, 1, '%', 0),
-      N('sizeMid', 'Middle at', 1, 99, 1, '% of life', 50),
-      S(
+      numberParam('sizeA', 'Size at birth', 0, 300, 1, '%', 100),
+      numberParam('sizeM', 'Size at middle', 0, 300, 1, '%', 60),
+      numberParam('sizeB', 'Size at death', 0, 300, 1, '%', 0),
+      numberParam('sizeMid', 'Middle at', 1, 99, 1, '% of life', 50),
+      selectParam(
         'sizeEase',
         'Ramp curve',
         { linear: 'Linear', smooth: 'Smooth', in: 'Ease in (late)', out: 'Ease out (early)' },
         'smooth',
       ),
     ],
-  ],
-  [
-    'Colour over life',
-    [
-      S(
+  },
+  {
+    title: 'Colour over life',
+    params: [
+      selectParam(
         'colorMode',
         'Colour',
         {
@@ -733,23 +808,23 @@ export const EMITTER_GROUPS: ParamGroup[] = [
         'gradient',
         'From layer → ramp: particles are born with the picture’s colour and age into the ramp’s later colours.',
       ),
-      S('colStops', 'Ramp stops', { 2: 'Two colours', 3: 'Three colours' }, '2'),
-      C('color', 'Start colour', '#ffffff'),
-      C('color3', 'Middle colour', '#ffb347'),
-      C('color2', 'End colour', '#ff2a3d'),
-      N('colMid', 'Middle at', 1, 99, 1, '% of life', 35),
-      S(
+      selectParam('colStops', 'Ramp stops', { 2: 'Two colours', 3: 'Three colours' }, '2'),
+      colorParam('color', 'Start colour', '#ffffff'),
+      colorParam('color3', 'Middle colour', '#ffb347'),
+      colorParam('color2', 'End colour', '#ff2a3d'),
+      numberParam('colMid', 'Middle at', 1, 99, 1, '% of life', 35),
+      selectParam(
         'colEase',
         'Ramp curve',
         { linear: 'Linear', smooth: 'Smooth', in: 'Ease in (late)', out: 'Ease out (early)' },
         'linear',
       ),
     ],
-  ],
-  [
-    'Physics',
-    [
-      N(
+  },
+  {
+    title: 'Physics',
+    params: [
+      numberParam(
         'gravity',
         'Gravity',
         -5,
@@ -760,7 +835,7 @@ export const EMITTER_GROUPS: ParamGroup[] = [
         false,
         'Positive pulls down, negative makes particles rise (embers).',
       ),
-      N(
+      numberParam(
         'airRes',
         'Air resistance',
         0,
@@ -771,18 +846,18 @@ export const EMITTER_GROUPS: ParamGroup[] = [
         false,
         'How quickly particles slow down and drift with the air.',
       ),
-      N('windAffect', 'Wind affect', 0, 200, 1, '%', 100, false, 'How much the scene wind carries them.'),
-      N('turb', 'Turbulence', 0, 3, 0.05, '', 0.6, false, 'Swirling, smoke-like wander.'),
-      N('nscale', 'Turbulence scale', 0.2, 4, 0.05, '', 0.8, false, 'Larger = finer, busier swirls.'),
+      numberParam('windAffect', 'Wind affect', 0, 200, 1, '%', 100, false, 'How much the scene wind carries them.'),
+      numberParam('turb', 'Turbulence', 0, 3, 0.05, '', 0.6, false, 'Swirling, smoke-like wander.'),
+      numberParam('nscale', 'Turbulence scale', 0.2, 4, 0.05, '', 0.8, false, 'Larger = finer, busier swirls.'),
     ],
-  ],
+  },
 ];
-export const ALL_SCENE_PARAMS: ParamSpec[] = [
+const ALL_SCENE_PARAMS: ParamSpec[] = [
   ...MOTION_PARAMS,
-  ...SCENE_GROUPS.flatMap(g => g[1]),
-  ...LOOK_GROUPS.flatMap(g => g[1]),
+  ...SCENE_GROUPS.flatMap(group => group.params),
+  ...LOOK_GROUPS.flatMap(group => group.params),
 ];
-export const ALL_EMITTER_PARAMS: ParamSpec[] = EMITTER_GROUPS.flatMap(g => g[1]);
+const ALL_EMITTER_PARAMS: ParamSpec[] = EMITTER_GROUPS.flatMap(group => group.params);
 export const paramSpec = (path: string): ParamSpec | undefined => {
   if (path.startsWith('em:')) {
     const k = path.split('.').slice(1).join('.');
@@ -806,7 +881,7 @@ export const sceneDefaults = (v: Variant): Scene => {
 };
 
 export type EmitterPreset = 'sparks' | 'dust' | 'embers' | 'ring' | 'logo' | 'shed' | 'flyoff';
-export type EmitterDraft = Omit<Emitter, 'id' | 'enabled' | 'start' | 'end'> & Partial<Emitter>;
+type EmitterDraft = Omit<Emitter, 'id' | 'enabled' | 'start' | 'end'> & Partial<Emitter>;
 const em = (name: string, o: Partial<Emitter>): EmitterDraft =>
   Object.assign(defaultsOf(ALL_EMITTER_PARAMS) as unknown as EmitterDraft, { name }, o);
 export const EMITTER_PRESETS: Record<EmitterPreset, (v: Variant) => EmitterDraft> = {
@@ -1063,7 +1138,7 @@ function windKeysFromRows(rows: Row[]): Key[] {
   });
   return keys.filter((k, i) => i === 0 || i === keys.length - 1 || !(keys[i - 1].v === k.v && keys[i + 1].v === k.v));
 }
-export function projectFromRows(variant: Variant, rows: Row[], sceneOverride: Partial<Scene> | null = null): Project {
+function projectFromRows(variant: Variant, rows: Row[], sceneOverride: Partial<Scene> | null = null): Project {
   const clips = SECTIONS.map(([a, b], k) => mkClip(a, b, rows[k]));
   const anim: Anim = { wind: windKeysFromRows(rows) };
   const scene: Scene = Object.assign(sceneDefaults(variant), sceneOverride || {});
@@ -1094,7 +1169,7 @@ export function projectFromRows(variant: Variant, rows: Row[], sceneOverride: Pa
       end: SECTIONS[last][1],
     });
   }
-  return { version: 3, variant, clips, anim, scene, emitters, snap: 'beat', format: { ...PHONE } };
+  return { version: 3, variant, clips, anim, scene, emitters, snap: 'beat', format: { ...PHONE_FORMAT } };
 }
 function rowsForSong(v: Variant): Row[] {
   const subjects = [...new Set(ROWS[v].map(r => r[0]))].filter(s => s !== 'nebula');
@@ -1117,33 +1192,14 @@ function rowsForSong(v: Variant): Row[] {
 export const defaultProject = (v: Variant) =>
   projectFromRows(v, SONG.id === WYHI_SONG.id && SECTIONS.length === ROWS[v].length ? ROWS[v] : rowsForSong(v));
 
-export const PHONE: Format = { w: 1080, h: 1920 };
-export interface FormatPreset {
-  label: string;
-  ratio: string;
-  w: number;
-  h: number;
-  quick?: boolean;
-}
-export const FORMAT_PRESETS: Record<string, FormatPreset> = {
-  phone: { label: 'Phone', ratio: '9:16', w: 1080, h: 1920, quick: true },
-  desktop: { label: 'Desktop', ratio: '16:9', w: 1920, h: 1080, quick: true },
-  square: { label: 'Square', ratio: '1:1', w: 1080, h: 1080, quick: true },
-  portrait: { label: 'Portrait feed', ratio: '4:5', w: 1080, h: 1350 },
-  cinema: { label: 'Cinema', ratio: '2.39:1', w: 2560, h: 1072 },
-  phone4k: { label: 'Phone 4K', ratio: '9:16', w: 2160, h: 3840 },
-  desktop4k: { label: 'Desktop 4K', ratio: '16:9', w: 3840, h: 2160 },
-};
-export const FORMAT_MIN = 256,
-  FORMAT_MAX = 4096;
 export const evenSize = (n: number) => clamp(Math.round(n / 2) * 2, FORMAT_MIN, FORMAT_MAX);
 export const formatPreset = (f: Format) =>
   Object.entries(FORMAT_PRESETS).find(([, p]) => p.w === f.w && p.h === f.h)?.[0] ?? null;
 export function ratioLabel(f: Format) {
   const key = formatPreset(f);
   if (key) return FORMAT_PRESETS[key].ratio;
-  const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a),
-    g = gcd(f.w, f.h);
+  const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
+  const g = gcd(f.w, f.h);
   return f.w / g <= 64 ? `${f.w / g}:${f.h / g}` : (f.w / f.h).toFixed(2) + ':1';
 }
 
@@ -1156,20 +1212,20 @@ const oneOf = <K extends string>(x: unknown, table: Record<K, unknown>, fallback
   typeof x === 'string' && Object.hasOwn(table, x) ? (x as K) : fallback;
 const str = (x: unknown, fallback: string) => (typeof x === 'string' && x ? x : fallback);
 const readFormat = (f: unknown): Format =>
-  isObj(f) && fin(f.w) && fin(f.h) ? { w: evenSize(Number(f.w)), h: evenSize(Number(f.h)) } : { ...PHONE };
+  isObj(f) && fin(f.w) && fin(f.h) ? { w: evenSize(Number(f.w)), h: evenSize(Number(f.h)) } : { ...PHONE_FORMAT };
 
-const V2_DIRS: Record<string, [dir: number, mode: Scene['windMode']]> = {
-  back: [180, 'directional'],
-  left: [-90, 'directional'],
-  right: [90, 'directional'],
-  up: [0, 'directional'],
-  vortex: [0, 'vortex'],
+const V2_DIRS: Record<string, { dir: number; mode: Scene['windMode'] }> = {
+  back: { dir: 180, mode: 'directional' },
+  left: { dir: -90, mode: 'directional' },
+  right: { dir: 90, mode: 'directional' },
+  up: { dir: 0, mode: 'directional' },
+  vortex: { dir: 0, mode: 'vortex' },
 };
 export function fromV2(e: unknown): Project | null {
   if (!isObj(e) || !Array.isArray(e.rows) || e.rows.length !== 14) return null;
-  const v = oneOf(e.variant, VARIANTS, 'wyhi'),
-    fx = isObj(e.fx) ? e.fx : {},
-    sc: Partial<Scene> = {};
+  const v = oneOf(e.variant, VARIANTS, 'wyhi');
+  const fx = isObj(e.fx) ? e.fx : {};
+  const sc: Partial<Scene> = {};
   for (const k of [
     'vib',
     'cvcol',
@@ -1197,8 +1253,8 @@ export function fromV2(e: unknown): Project | null {
   }
   const wind = typeof fx.wind === 'string' && Object.hasOwn(V2_DIRS, fx.wind) ? V2_DIRS[fx.wind] : null;
   if (wind) {
-    sc.windDir = wind[0];
-    sc.windMode = wind[1];
+    sc.windDir = wind.dir;
+    sc.windMode = wind.mode;
     if (fx.wind === 'up') sc.windElev = 90;
   }
   const rows = (e.rows as unknown[]).map((r): Row => {
@@ -1216,9 +1272,9 @@ export function fromV2(e: unknown): Project | null {
 
 export function sanitize(p: unknown, mediaIds: string[] = []): Project | null {
   if (!isObj(p) || p.version !== 3 || !Array.isArray(p.clips) || !p.clips.length) return null;
-  const v = oneOf(p.variant, VARIANTS, 'wyhi'),
-    def = sceneDefaults(v),
-    okSubj = (id: unknown): id is string => typeof id === 'string' && (id in ELEMENTS || mediaIds.includes(id));
+  const v = oneOf(p.variant, VARIANTS, 'wyhi');
+  const def = sceneDefaults(v);
+  const okSubj = (id: unknown): id is string => typeof id === 'string' && (id in ELEMENTS || mediaIds.includes(id));
   const clips = (p.clips as unknown[])
     .filter(isObj)
     .filter(c => fin(c.start) && fin(c.end) && Number(c.end) > Number(c.start))
@@ -1266,8 +1322,8 @@ export function sanitize(p: unknown, mediaIds: string[] = []): Project | null {
           .sort((a, b) => a.t - b.t);
     }
   const emitters = (Array.isArray(p.emitters) ? (p.emitters as unknown[]) : []).filter(isObj).map((e): Emitter => {
-    const d = em(str(e.name, 'Emitter'), {}),
-      fields = d as unknown as Record<string, ParamValue>;
+    const d = em(str(e.name, 'Emitter'), {});
+    const fields = d as unknown as Record<string, ParamValue>;
     for (const k in fields) {
       const val = e[k];
       if (isParamValue(val) && typeof val === typeof fields[k]) fields[k] = val;
@@ -1291,6 +1347,3 @@ export function sanitize(p: unknown, mediaIds: string[] = []): Project | null {
     format: readFormat(p.format),
   };
 }
-export const BEATS_PER_BAR = 4,
-  beatsToBars = (b: number) => b / BEATS_PER_BAR,
-  secPerBeat = BEAT;

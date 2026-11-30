@@ -1,25 +1,23 @@
-/* ---------- the song's waveform: decoded once into min/max peaks ---------- */
 import { useEffect, useState } from 'react';
 import { SONG } from '../../model/song.ts';
+import { PEAK_HZ } from '../../constants.ts';
 
-export const PEAK_HZ = 200;
 let peaksPromise: Promise<Float32Array> | null = null;
 
-/** min/max pairs, PEAK_HZ per second of the song (the same file the player uses) */
 function loadPeaks(): Promise<Float32Array> {
   peaksPromise ??= (async () => {
     const res = await fetch(SONG.audio);
     if (!res.ok) throw new Error('the song file is missing');
     const song = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(await res.arrayBuffer());
-    const n = Math.ceil(song.duration * PEAK_HZ),
-      out = new Float32Array(n * 2),
-      step = song.sampleRate / PEAK_HZ,
-      channels = Array.from({ length: song.numberOfChannels }, (_, c) => song.getChannelData(c));
+    const n = Math.ceil(song.duration * PEAK_HZ);
+    const out = new Float32Array(n * 2);
+    const step = song.sampleRate / PEAK_HZ;
+    const channels = Array.from({ length: song.numberOfChannels }, (_, c) => song.getChannelData(c));
     for (let i = 0; i < n; i++) {
-      const a = Math.floor(i * step),
-        b = Math.min(song.length, Math.floor((i + 1) * step));
-      let lo = 0,
-        hi = 0;
+      const a = Math.floor(i * step);
+      const b = Math.min(song.length, Math.floor((i + 1) * step));
+      let lo = 0;
+      let hi = 0;
       for (const data of channels)
         for (let s = a; s < b; s++) {
           const v = data[s];
@@ -34,10 +32,9 @@ function loadPeaks(): Promise<Float32Array> {
   return peaksPromise;
 }
 
-/** the song's peaks once decoded (null until then); `failed` if the song couldn't be loaded */
 export function useSongPeaks() {
-  const [peaks, setPeaks] = useState<Float32Array | null>(null),
-    [failed, setFailed] = useState(false);
+  const [peaks, setPeaks] = useState<Float32Array | null>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     let live = true;
     loadPeaks().then(

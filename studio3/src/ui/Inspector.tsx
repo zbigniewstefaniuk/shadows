@@ -8,11 +8,10 @@ import { TearMeter } from './inspector/TearMeter.tsx';
 import { ParamGroups } from './inspector/ParamGroups.tsx';
 import { SelectionHeader } from './inspector/SelectionHeader.tsx';
 
-/* right-hand panel: the selection (clip, emitter or keyframes), scene physics, or the look */
 export default function Inspector() {
-  const tab = useStudio(s => s.view.inspector),
-    setView = useStudio(s => s.setView),
-    selection = useStudio(s => s.selection);
+  const tab = useStudio(s => s.view.inspector);
+  const setView = useStudio(s => s.setView);
+  const selection = useStudio(s => s.selection);
   const selectionLabel = selection.kind === 'emitter' ? 'Emitter' : selection.kind === 'key' ? 'Keyframe' : 'Clip';
   return (
     <div className="inspector">

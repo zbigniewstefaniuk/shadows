@@ -3,7 +3,7 @@ import { useStudio, useProject } from '../store.ts';
 import { Dialog } from '@base-ui/react/dialog';
 import { Popup } from './controls/Popup.tsx';
 import {
-  RT,
+  runtime,
   renderRange,
   measureRender,
   masterBytes,
@@ -15,33 +15,28 @@ import {
 import { barT, tBar, DUR, fmt, SECTIONS } from '../model/song.ts';
 import type { Clip } from '../model/types.ts';
 import { ratioLabel } from '../model/project.ts';
+import { RENDER_SETTINGS_KEY } from '../constants.ts';
 
-/** 3 h 05 min · 12 min · 40 s */
 const fmtDur = (s: number) => {
   if (s >= 3600) return `${Math.floor(s / 3600)} h ${String(Math.round((s % 3600) / 60)).padStart(2, '0')} min`;
   if (s >= 90) return `${Math.round(s / 60)} min`;
   return `${Math.max(1, Math.round(s))} s`;
 };
 
-/* the last range and quality you rendered with, remembered across sessions */
-const LAST_KEY = 'wyhi-studio3-render';
 function lastChoice(): { range: string; quality: RenderPresetName } {
   try {
-    const v: unknown = JSON.parse(localStorage.getItem(LAST_KEY) || 'null');
+    const v: unknown = JSON.parse(localStorage.getItem(RENDER_SETTINGS_KEY) || 'null');
     if (v && typeof v === 'object' && 'range' in v && 'quality' in v) {
       const { range, quality } = v as { range: unknown; quality: unknown };
       if (typeof range === 'string' && (quality === 'draft' || quality === 'final' || quality === 'master'))
         return { range, quality };
     }
-  } catch {
-    /* fall through */
-  }
+  } catch {}
   return { range: 'song', quality: 'draft' };
 }
 const rememberChoice = (range: string, quality: RenderPresetName) =>
-  localStorage.setItem(LAST_KEY, JSON.stringify({ range, quality }));
+  localStorage.setItem(RENDER_SETTINGS_KEY, JSON.stringify({ range, quality }));
 
-/** the chosen range in seconds, clipped to the song */
 function rangeSeconds(range: string, selectedClip: Clip | undefined): [t0: number, t1: number] {
   if (range === 'song') return [0, DUR];
   if (range === 'clip' && selectedClip)
@@ -50,33 +45,29 @@ function rangeSeconds(range: string, selectedClip: Clip | undefined): [t0: numbe
   return [Math.max(0, barT(s[0])), Math.min(DUR, barT(s[1]))];
 }
 
-/* the Render movie dialog: range, quality, file name, time estimate, progress */
 export function RenderSheet({ onClose }: { onClose: () => void }) {
-  const project = useProject(p => p),
-    selection = useStudio(s => s.selection);
+  const project = useProject(p => p);
+  const selection = useStudio(s => s.selection);
   const selectedClip = selection.kind === 'clip' ? project.clips.find(c => c.id === selection.id) : undefined;
-  /* 'song', 'clip' or 's<section index>' */
   const ranges: Record<string, string> = {
     song: 'Whole song',
     ...(selectedClip ? { clip: 'Selected clip' } : {}),
     ...Object.fromEntries(SECTIONS.map(([a, , n], k) => ['s' + k, `${n} (${fmt(barT(Math.max(a, tBar(0))))})`])),
   };
   const last = lastChoice();
-  const [range, setRange] = useState(last.range in ranges ? last.range : 'song'),
-    [quality, setQuality] = useState<RenderPresetName>(last.quality),
-    [name, setName] = useState(project.variant === 'experts' ? 'Experts Only' : 'Where Your Heart Is');
-  const [progress, setProgress] = useState<RenderProgress | null>(null),
-    [result, setResult] = useState<RenderState | null>(null),
-    /* measured seconds per frame, per quality */
-    [perFrame, setPerFrame] = useState<Partial<Record<RenderPresetName, number>>>({}),
-    [measuring, setMeasuring] = useState(false);
-  const [t0, t1] = rangeSeconds(range, selectedClip),
-    presets = renderPresets(project.format),
-    preset = presets[quality],
-    frames = Math.round((t1 - t0) * preset.fps),
-    isMaster = 'output' in preset && preset.output === 'prores',
-    secondsPerFrame = perFrame[quality];
-  /* the time estimate measures two real frames on this computer; it runs by itself for each quality you pick */
+  const [range, setRange] = useState(last.range in ranges ? last.range : 'song');
+  const [quality, setQuality] = useState<RenderPresetName>(last.quality);
+  const [name, setName] = useState(project.variant === 'experts' ? 'Experts Only' : 'Where Your Heart Is');
+  const [progress, setProgress] = useState<RenderProgress | null>(null);
+  const [result, setResult] = useState<RenderState | null>(null);
+  const [perFrame, setPerFrame] = useState<Partial<Record<RenderPresetName, number>>>({});
+  const [measuring, setMeasuring] = useState(false);
+  const [t0, t1] = rangeSeconds(range, selectedClip);
+  const presets = renderPresets(project.format);
+  const preset = presets[quality];
+  const frames = Math.round((t1 - t0) * preset.fps);
+  const isMaster = 'output' in preset && preset.output === 'prores';
+  const secondsPerFrame = perFrame[quality];
   const measure = async (q: RenderPresetName) => {
     setMeasuring(true);
     const seconds = await measureRender(presets[q], (t0 + t1) / 2);
@@ -92,7 +83,6 @@ export function RenderSheet({ onClose }: { onClose: () => void }) {
     setRange(r);
     rememberChoice(r, quality);
   };
-  /* measure the starting quality once, when the sheet opens (an Effect Event reads the current quality) */
   const measureOnOpen = useEffectEvent(() => void measure(quality));
   useEffect(() => {
     const timer = setTimeout(() => measureOnOpen(), 150);
@@ -211,7 +201,7 @@ export function RenderSheet({ onClose }: { onClose: () => void }) {
               <button
                 className="tb"
                 onClick={() => {
-                  if (RT.render) RT.render.stop = true;
+                  if (runtime.render) runtime.render.stop = true;
                 }}
               >
                 Stop

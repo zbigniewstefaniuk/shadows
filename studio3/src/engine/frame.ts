@@ -1,34 +1,34 @@
-import { NMAX, type Engine, type GpuTarget } from './engine.ts';
+import { type Engine, type GpuTarget } from './engine.ts';
 import { DUR, smooth, fadeOutGain } from '../model/song.ts';
 import { emitterLive, type Compiled, type CompiledEmitter, type FrameState } from '../model/derive.ts';
-import { DEPTH_REFERENCE_DISTANCE } from '../constants.ts';
+import { DEPTH_REFERENCE_DISTANCE, MAX_PARTICLES } from '../constants.ts';
 
 type Vec3 = [number, number, number];
 type Mat4 = Float32Array;
 
-export function persp(f: number, a: number, n: number, fa: number): Mat4 {
-  const t = 1 / Math.tan(f / 2),
-    nf = 1 / (n - fa);
+function persp(f: number, a: number, n: number, fa: number): Mat4 {
+  const t = 1 / Math.tan(f / 2);
+  const nf = 1 / (n - fa);
   return new Float32Array([t / a, 0, 0, 0, 0, t, 0, 0, 0, 0, (fa + n) * nf, -1, 0, 0, 2 * fa * n * nf, 0]);
 }
-export function lookAt(e: Vec3, c: Vec3, u: Vec3): Mat4 {
-  let zx = e[0] - c[0],
-    zy = e[1] - c[1],
-    zz = e[2] - c[2],
-    l = Math.hypot(zx, zy, zz);
+function lookAt(e: Vec3, c: Vec3, u: Vec3): Mat4 {
+  let zx = e[0] - c[0];
+  let zy = e[1] - c[1];
+  let zz = e[2] - c[2];
+  let l = Math.hypot(zx, zy, zz);
   zx /= l;
   zy /= l;
   zz /= l;
-  let xx = u[1] * zz - u[2] * zy,
-    xy = u[2] * zx - u[0] * zz,
-    xz = u[0] * zy - u[1] * zx;
+  let xx = u[1] * zz - u[2] * zy;
+  let xy = u[2] * zx - u[0] * zz;
+  let xz = u[0] * zy - u[1] * zx;
   l = Math.hypot(xx, xy, xz);
   xx /= l;
   xy /= l;
   xz /= l;
-  const yx = zy * xz - zz * xy,
-    yy = zz * xx - zx * xz,
-    yz = zx * xy - zy * xx;
+  const yx = zy * xz - zz * xy;
+  const yy = zz * xx - zx * xz;
+  const yz = zx * xy - zy * xx;
   return new Float32Array([
     xx,
     yx,
@@ -48,7 +48,7 @@ export function lookAt(e: Vec3, c: Vec3, u: Vec3): Mat4 {
     1,
   ]);
 }
-export function mul4(a: Mat4, b: Mat4): Mat4 {
+function mul4(a: Mat4, b: Mat4): Mat4 {
   const o = new Float32Array(16);
   for (let c = 0; c < 4; c++)
     for (let r = 0; r < 4; r++) {
@@ -59,57 +59,60 @@ export function mul4(a: Mat4, b: Mat4): Mat4 {
   return o;
 }
 export interface CamMats {
-  VP: Mat4;
+  viewProjection: Mat4;
   pxs: number;
   dist: number;
   eye: Vec3;
-  M: number[][];
+  motion: number[][];
   centre: Vec3;
   drift: Float32Array;
   focus: number;
   fd?: number;
 }
-export function camMats(C: Compiled, t: number, W: number, H: number): CamMats {
-  const [az, el, dist, ty, roll, fov] = C.camAt(t),
-    ce = Math.cos(el);
+export function camMats(compiled: Compiled, t: number, width: number, height: number): CamMats {
+  const [az, el, dist, ty, roll, fov] = compiled.camAt(t);
+  const ce = Math.cos(el);
   const eye: Vec3 = [dist * Math.sin(az) * ce, ty + dist * Math.sin(el), dist * Math.cos(az) * ce];
-  const V = lookAt(eye, [0, ty, 0], [Math.sin(roll) * Math.cos(az), Math.cos(roll), -Math.sin(roll) * Math.sin(az)]),
-    Pm = persp((fov * Math.PI) / 180, W / H, 0.03, 80),
-    M = C.motionAt(t);
+  const view = lookAt(eye, [0, ty, 0], [Math.sin(roll) * Math.cos(az), Math.cos(roll), -Math.sin(roll) * Math.sin(az)]);
+  const projection = persp((fov * Math.PI) / 180, width / height, 0.03, 80);
+  const motion = compiled.motionAt(t);
   return {
-    VP: mul4(Pm, V),
-    pxs: H / (2 * Math.tan((fov * Math.PI) / 360)),
+    viewProjection: mul4(projection, view),
+    pxs: height / (2 * Math.tan((fov * Math.PI) / 360)),
     dist,
     eye,
-    M,
-    centre: [M[0][3], M[1][3], M[2][3]],
-    drift: new Float32Array(C.driftAt(t)),
-    focus: C.val('focus', t),
+    motion,
+    centre: [motion[0][3], motion[1][3], motion[2][3]],
+    drift: new Float32Array(compiled.driftAt(t)),
+    focus: compiled.val('focus', t),
   };
 }
 const eyeLocal = (cm: CamMats) => {
-  const M = cm.M,
-    d = [0, 1, 2].map(i => cm.eye[i] - M[i][3]),
-    s2 = M[0][0] ** 2 + M[1][0] ** 2 + M[2][0] ** 2 || 1;
-  return [0, 1, 2].map(j => (M[0][j] * d[0] + M[1][j] * d[1] + M[2][j] * d[2]) / s2);
+  const motion = cm.motion;
+  const d = [0, 1, 2].map(i => cm.eye[i] - motion[i][3]);
+  const s2 = motion[0][0] ** 2 + motion[1][0] ** 2 + motion[2][0] ** 2 || 1;
+  return [0, 1, 2].map(j => (motion[0][j] * d[0] + motion[1][j] * d[1] + motion[2][j] * d[2]) / s2);
 };
-const project = (VP: Mat4, p: number[]) => {
-  const x = VP[0] * p[0] + VP[4] * p[1] + VP[8] * p[2] + VP[12],
-    y = VP[1] * p[0] + VP[5] * p[1] + VP[9] * p[2] + VP[13],
-    w = VP[3] * p[0] + VP[7] * p[1] + VP[11] * p[2] + VP[15];
+const project = (viewProjection: Mat4, p: number[]) => {
+  const x = viewProjection[0] * p[0] + viewProjection[4] * p[1] + viewProjection[8] * p[2] + viewProjection[12];
+  const y = viewProjection[1] * p[0] + viewProjection[5] * p[1] + viewProjection[9] * p[2] + viewProjection[13];
+  const w = viewProjection[3] * p[0] + viewProjection[7] * p[1] + viewProjection[11] * p[2] + viewProjection[15];
   return w > 0.05 ? [0.5 + (0.5 * x) / w, 0.5 + (0.5 * y) / w] : [0.5, 0.55];
 };
 
 function focusDist(cm: CamMats, g: GpuTarget | undefined, depth: number): number {
   const fp = g?.fp;
   if (!fp) return cm.dist - 0.2;
-  const z1 = fp[2] * depth,
-    s = Math.max(DEPTH_REFERENCE_DISTANCE - z1, 0.2) / Math.max(DEPTH_REFERENCE_DISTANCE - fp[2], 0.2),
-    q = [fp[0] * s, fp[1] * s, z1],
-    M = cm.M,
-    w = [0, 1, 2].map(i => M[i][0] * q[0] + M[i][1] * q[1] + M[i][2] * q[2] + M[i][3]),
-    VP = cm.VP;
-  return Math.max(0.1, VP[3] * w[0] + VP[7] * w[1] + VP[11] * w[2] + VP[15]);
+  const z1 = fp[2] * depth;
+  const s = Math.max(DEPTH_REFERENCE_DISTANCE - z1, 0.2) / Math.max(DEPTH_REFERENCE_DISTANCE - fp[2], 0.2);
+  const q = [fp[0] * s, fp[1] * s, z1];
+  const motion = cm.motion;
+  const w = [0, 1, 2].map(i => motion[i][0] * q[0] + motion[i][1] * q[1] + motion[i][2] * q[2] + motion[i][3]);
+  const viewProjection = cm.viewProjection;
+  return Math.max(
+    0.1,
+    viewProjection[3] * w[0] + viewProjection[7] * w[1] + viewProjection[11] * w[2] + viewProjection[15],
+  );
 }
 
 export interface FrameOptions {
@@ -122,56 +125,60 @@ export interface FrameOptions {
 interface Sample {
   slot: number;
   cm: CamMats;
-  S: FrameState;
+  frameState: FrameState;
   formOK: boolean;
   emOK: boolean[];
 }
 
 export function drawFrame(
-  E: Engine,
-  C: Compiled,
-  TG: Record<string, GpuTarget>,
+  engine: Engine,
+  compiled: Compiled,
+  gpuTargets: Record<string, GpuTarget>,
   t: number,
-  { sub = 1, count = NMAX / 4, fps = 60, still = false, passes = 1 }: FrameOptions = {},
+  { sub = 1, count = MAX_PARTICLES / 4, fps = 60, still = false, passes = 1 }: FrameOptions = {},
 ) {
-  const [W, H] = E.size,
-    sc = C.P.scene,
-    S0 = C.stateAt(t),
-    dt = still ? 0 : ((sc.shutter / 360 / fps) * S0.shut) / sub;
-  E.prepare(C);
-  E.clear();
-  const ems = C.emitters.filter(e => emitterLive(e, t));
-  const srcFor = (e: CompiledEmitter, S: FrameState) =>
-    e.type === 'layer' ? TG[S.mix > 0.5 ? S.b : S.a] || null : e.type === 'logo' ? TG.logo || null : null;
-  const np = Math.max(1, Math.round(passes)),
-    pdt = dt / np;
+  const [width, height] = engine.size;
+  const sc = compiled.project.scene;
+  const S0 = compiled.stateAt(t);
+  const dt = still ? 0 : ((sc.shutter / 360 / fps) * S0.shut) / sub;
+  engine.prepare(compiled);
+  engine.clear();
+  const ems = compiled.emitters.filter(e => emitterLive(e, t));
+  const srcFor = (e: CompiledEmitter, frameState: FrameState) =>
+    e.type === 'layer'
+      ? gpuTargets[frameState.mix > 0.5 ? frameState.b : frameState.a] || null
+      : e.type === 'logo'
+        ? gpuTargets.logo || null
+        : null;
+  const np = Math.max(1, Math.round(passes));
+  const pdt = dt / np;
   for (let pass = 0; pass < np; pass++) {
-    E.setJitter(np > 1 ? 2.5 * Math.sqrt(3 / count) : 0, pass + 1);
+    engine.setJitter(np > 1 ? 2.5 * Math.sqrt(3 / count) : 0, pass + 1);
     drawPass(t - pass * sub * pdt, pdt, 1 / np, pass);
   }
-  E.setJitter(0, 0);
-  E.setSegment(0, 1);
+  engine.setJitter(0, 0);
+  engine.setSegment(0, 1);
   function drawPass(t1: number, sdt: number, pw: number, pass: number) {
-    let prev: Sample | null = null,
-      slot = 0;
+    let prev: Sample | null = null;
+    let slot = 0;
     for (let j = 0; j <= sub; j++) {
-      const tt = t1 - j * sdt,
-        S = tt === t ? S0 : C.stateAt(tt),
-        A = TG[S.a],
-        B = TG[S.b],
-        cm = camMats(C, tt, W, H),
-        formOK = !!(A && B);
-      cm.focus += S.fshift;
-      if (A?.fp || B?.fp) {
-        const k = C.val('depth', tt),
-          m = smooth(S.mix);
-        cm.fd = focusDist(cm, A, k) * (1 - m) + focusDist(cm, B, k) * m;
+      const tt = t1 - j * sdt;
+      const frameState = tt === t ? S0 : compiled.stateAt(tt);
+      const targetA = gpuTargets[frameState.a];
+      const targetB = gpuTargets[frameState.b];
+      const cm = camMats(compiled, tt, width, height);
+      const formOK = !!(targetA && targetB);
+      cm.focus += frameState.fshift;
+      if (targetA?.fp || targetB?.fp) {
+        const k = compiled.val('depth', tt);
+        const m = smooth(frameState.mix);
+        cm.fd = focusDist(cm, targetA, k) * (1 - m) + focusDist(cm, targetB, k) * m;
       }
-      if (formOK) E.evalForm(slot, C, S, A, B, count, tt, eyeLocal(cm));
+      if (formOK) engine.evalForm(slot, compiled, frameState, targetA, targetB, count, tt, eyeLocal(cm));
       const emOK = ems.map(e => {
-        const src = srcFor(e, S);
+        const src = srcFor(e, frameState);
         if ((e.type === 'layer' || e.type === 'logo') && !src) return false;
-        return E.evalEmitter(e, slot, C, tt, src);
+        return engine.evalEmitter(e, slot, compiled, tt, src);
       });
       const drawPair = (
         cur: number,
@@ -183,35 +190,38 @@ export function drawFrame(
         segDt: number,
         wt: number,
       ) => {
-        E.frontDepth(cur, C, c1, count, tt, ok1.formOK && ok0.formOK);
-        E.beginDraw();
-        const aper = S.aper * C.val('dof', tt) * (1 + S.defocus);
-        E.drawStars(C, c1, c0, wt, aper);
-        if (ok1.formOK && ok0.formOK) E.drawSet('form', cur, prv, C, c1, c0, count, wt, segDt, aper);
+        engine.frontDepth(cur, compiled, c1, count, tt, ok1.formOK && ok0.formOK);
+        engine.beginDraw();
+        const aper = frameState.aper * compiled.val('dof', tt) * (1 + frameState.defocus);
+        engine.drawStars(compiled, c1, c0, wt, aper);
+        if (ok1.formOK && ok0.formOK) engine.drawSet('form', cur, prv, compiled, c1, c0, count, wt, segDt, aper);
         ems.forEach((e, k) => {
-          if (ok1.emOK[k] && ok0.emOK[k]) E.drawSet('emitter', cur, prv, C, c1, c0, e.pool, wt, segDt, aper, e);
+          if (ok1.emOK[k] && ok0.emOK[k])
+            engine.drawSet('emitter', cur, prv, compiled, c1, c0, e.pool, wt, segDt, aper, e);
         });
-        E.endDraw();
+        engine.endDraw();
       };
-      const me: Sample = { slot, cm, S, formOK, emOK };
+      const me: Sample = { slot, cm, frameState, formOK, emOK };
       if (sdt <= 0) {
-        E.setSegment(0, 1);
+        engine.setSegment(0, 1);
         drawPair(slot, slot, cm, cm, me, me, 0, pw);
         break;
       }
-      E.setSegment(pass * sub + j - 1, np * sub);
+      engine.setSegment(pass * sub + j - 1, np * sub);
       if (prev) drawPair(prev.slot, slot, prev.cm, cm, prev, me, sdt, pw / sub);
       prev = me;
       slot ^= 1;
     }
   }
-  const c = camMats(C, t, W, H),
-    M = c.M,
-    core = [0, 0.1, 0.12],
-    cw = [0, 1, 2].map(i => M[i][0] * core[0] + M[i][1] * core[1] + M[i][2] * core[2] + M[i][3]);
+  const c = camMats(compiled, t, width, height);
+  const motion = c.motion;
+  const core = [0, 0.1, 0.12];
+  const cw = [0, 1, 2].map(
+    i => motion[i][0] * core[0] + motion[i][1] * core[1] + motion[i][2] * core[2] + motion[i][3],
+  );
   const fade =
     smooth(t / 0.36) *
     (1 - smooth((t - (DUR - 1.5)) / 1.5)) *
-    fadeOutGain(C.val('fadeStart', t), C.val('fadeLen', t), t);
-  E.finish(C, t, fade, S0.flash, project(c.VP, cw), S0);
+    fadeOutGain(compiled.val('fadeStart', t), compiled.val('fadeLen', t), t);
+  engine.finish(compiled, t, fade, S0.flash, project(c.viewProjection, cw), S0);
 }

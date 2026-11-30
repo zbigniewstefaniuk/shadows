@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { useStudio, useProject } from '../store.ts';
 import { Segmented } from './controls/Segmented.tsx';
-import { Icon, I } from './controls/icons.tsx';
+import { Icon, icons } from './controls/icons.tsx';
 import { VARIANTS, sanitize } from '../model/project.ts';
 import { RenderSheet } from './RenderSheet.tsx';
 import { FormatPicker } from './FormatPicker.tsx';
@@ -9,7 +9,6 @@ import { MenuButton } from './controls/MenuButton.tsx';
 import type { Project } from '../model/types.ts';
 import { errMsg } from '../util.ts';
 
-/* file I/O lives outside the component (plain async code; React Compiler only optimizes render logic) */
 async function openProjectFile(
   file: File,
   mediaIds: string[],
@@ -25,21 +24,20 @@ async function openProjectFile(
     setStatus('Could not open: ' + errMsg(e));
   }
 }
-/* top bar: panel toggles, variant switch, undo/redo, open/save and the Render sheet */
 export default function Toolbar() {
-  const view = useStudio(s => s.view),
-    setView = useStudio(s => s.setView),
-    project = useProject(p => p),
-    media = useStudio(s => s.media);
-  const undo = useStudio(s => s.undo),
-    redo = useStudio(s => s.redo),
-    canUndo = useStudio(s => s.past.length > 0),
-    canRedo = useStudio(s => s.future.length > 0);
-  const setVariantProject = useStudio(s => s.setVariantProject),
-    replace = useStudio(s => s.replace),
-    setStatus = useStudio(s => s.setStatus);
-  const [renderSheetOpen, setRenderSheetOpen] = useState(false),
-    fileInput = useRef<HTMLInputElement>(null);
+  const view = useStudio(s => s.view);
+  const setView = useStudio(s => s.setView);
+  const project = useProject(p => p);
+  const media = useStudio(s => s.media);
+  const undo = useStudio(s => s.undo);
+  const redo = useStudio(s => s.redo);
+  const canUndo = useStudio(s => s.past.length > 0);
+  const canRedo = useStudio(s => s.future.length > 0);
+  const setVariantProject = useStudio(s => s.setVariantProject);
+  const replace = useStudio(s => s.replace);
+  const setStatus = useStudio(s => s.setStatus);
+  const [renderSheetOpen, setRenderSheetOpen] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
   const mediaIds = () => media.map(m => m.id);
   const save = () => {
     const a = document.createElement('a');
@@ -58,7 +56,7 @@ export default function Toolbar() {
           title="Show or hide the library"
           onClick={() => setView({ showLibrary: !view.showLibrary })}
         >
-          <Icon d={I.side} />
+          <Icon d={icons.side} />
         </button>
         <div className="brand">
           <i className="brand-mark" />
@@ -79,10 +77,10 @@ export default function Toolbar() {
       </div>
       <div className="tb-zone right">
         <button className="tb icon" title="Undo (Ctrl+Z)" disabled={!canUndo} onClick={undo}>
-          <Icon d={I.undo} />
+          <Icon d={icons.undo} />
         </button>
         <button className="tb icon" title="Redo (Ctrl+Shift+Z)" disabled={!canRedo} onClick={redo}>
-          <Icon d={I.redo} />
+          <Icon d={icons.redo} />
         </button>
         <span className="tb-div" />
         <span className="saved" title="Every change is saved in this browser as you work">
@@ -115,14 +113,14 @@ export default function Toolbar() {
           }}
         />
         <button className="tb prominent" onClick={() => setRenderSheetOpen(true)}>
-          <Icon d={I.render} /> Render
+          <Icon d={icons.render} /> Render
         </button>
         <button
           className={'tb icon' + (view.showInspector ? ' on' : '')}
           title="Show or hide the inspector"
           onClick={() => setView({ showInspector: !view.showInspector })}
         >
-          <Icon d={I.sideR} />
+          <Icon d={icons.sideR} />
         </button>
       </div>
       {renderSheetOpen && <RenderSheet onClose={() => setRenderSheetOpen(false)} />}

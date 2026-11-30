@@ -1,12 +1,9 @@
-/* A context menu shown from code at a point on screen (keyframes, clips, media), built on Base UI's Menu. */
 import { Menu } from '@base-ui/react/menu';
 
-/** a context-menu entry, or '-' for a separator */
 export type MenuEntry =
   | '-'
   | { label: string; onClick?: () => void; danger?: boolean; shortcut?: string; disabled?: boolean };
 
-/* context menu opened from code at the pointer (keyframes): a Base UI Menu anchored to a virtual point */
 export function ContextMenu({
   x,
   y,

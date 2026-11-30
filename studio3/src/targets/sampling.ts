@@ -1,12 +1,6 @@
 import { clamp } from '../model/song.ts';
-import { NMAX, type TargetData } from '../engine/engine.ts';
-
-const PLASTIC_NUMBER = 1.324717957244746;
-const R2_STEP_U = 1 / PLASTIC_NUMBER;
-const R2_STEP_V = 1 / (PLASTIC_NUMBER * PLASTIC_NUMBER);
-
-export const BASE_SIZE = 64;
-export const DUST_SIZE = 150;
+import { type TargetData } from '../engine/engine.ts';
+import { DUST_SIZE, MAX_PARTICLES, R2_STEP_U, R2_STEP_V } from '../constants.ts';
 
 export type PixelSource = HTMLImageElement | ImageBitmap;
 
@@ -54,10 +48,15 @@ export function coverPixels(
 }
 
 export function newTarget(): TargetData {
-  return { pos: new Float32Array(NMAX * 4), col: new Uint8ClampedArray(NMAX * 4), gain: 1, video: null };
+  return {
+    pos: new Float32Array(MAX_PARTICLES * 4),
+    col: new Uint8ClampedArray(MAX_PARTICLES * 4),
+    gain: 1,
+    video: null,
+  };
 }
 
-export interface Particle {
+interface Particle {
   x: number;
   y: number;
   z: number;
@@ -105,7 +104,7 @@ export function dust(
   });
 }
 
-export interface InverseCdf {
+interface InverseCdf {
   rows: Float64Array;
   columns: Float32Array;
   width: number;
@@ -130,7 +129,7 @@ export function buildInverseCdf(density: Float32Array | Float64Array, width: num
   return { rows, columns, width, height };
 }
 
-export interface SamplePoint {
+interface SamplePoint {
   column: number;
   row: number;
   fractionX: number;

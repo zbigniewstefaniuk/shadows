@@ -1,5 +1,4 @@
-/* Library tab of built-in particle subjects (nebula, shapes, logo combo). */
-import { Icon, I } from '../controls/icons.tsx';
+import { Icon, icons } from '../controls/icons.tsx';
 import { ELEMENTS } from '../../model/project.ts';
 import { useAssign } from './useAssign.ts';
 import { subjectDrag } from './subjectDrag.ts';
@@ -24,7 +23,7 @@ export function ElementsTab() {
           title="Click: put on screen in the selected clip · or drag onto a clip"
         >
           <div className="sw">
-            <Icon d={key === 'nebula' ? I.sparkle : I.shape} size={14} />
+            <Icon d={key === 'nebula' ? icons.sparkle : icons.shape} size={14} />
           </div>
           <div>
             <div className="nm">{label}</div>

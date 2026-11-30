@@ -1,15 +1,13 @@
-/* the toolbar's selected-keys group: how many, ease presets, copy and delete */
 import { studio } from '../../store.ts';
 import type { EasePreset } from '../../model/ease.ts';
 
-/** [ease, button label, shortcut, the key shape it gives (as drawn on the tracks)] */
 const EASE_BUTTONS = [
-  ['easy', 'Easy ease', 'F9', 'ease'],
-  ['in', 'In', '⇧F9', 'ease'],
-  ['out', 'Out', '⌃⇧F9', 'ease'],
-  ['linear', 'Linear', '', 'lin'],
-  ['hold', 'Hold', '', 'hold'],
-] satisfies [EasePreset | 'hold', string, string, string][];
+  { preset: 'easy', label: 'Easy ease', shortcut: 'F9', shape: 'ease' },
+  { preset: 'in', label: 'In', shortcut: '⇧F9', shape: 'ease' },
+  { preset: 'out', label: 'Out', shortcut: '⌃⇧F9', shape: 'ease' },
+  { preset: 'linear', label: 'Linear', shortcut: '', shape: 'lin' },
+  { preset: 'hold', label: 'Hold', shortcut: '', shape: 'hold' },
+] satisfies { preset: EasePreset | 'hold'; label: string; shortcut: string; shape: string }[];
 
 export function KeyBar({ selectedKeyIds }: { selectedKeyIds: string[] }) {
   return (
@@ -18,7 +16,7 @@ export function KeyBar({ selectedKeyIds }: { selectedKeyIds: string[] }) {
         {selectedKeyIds.length} {selectedKeyIds.length > 1 ? 'keys' : 'key'}
       </span>
       <div className="seg small">
-        {EASE_BUTTONS.map(([ease, label, shortcut, shape]) => (
+        {EASE_BUTTONS.map(({ preset: ease, label, shortcut, shape }) => (
           <button
             key={ease}
             title={`${label}${shortcut ? ' (' + shortcut + ')' : ''}`}

@@ -1,7 +1,5 @@
-/* An SVG dial for the wind direction: drag or click to aim (Shift snaps to 45°), arrow keys nudge (Shift ×15). */
 import type { PointerEvent } from 'react';
 
-/* wind direction dial: 0° = toward the camera (bottom), −90° = left, +90° = right, ±180° = away (top) */
 export function Compass({
   value,
   onChange,
@@ -11,12 +9,12 @@ export function Compass({
   onChange: (deg: number) => void;
   size?: number;
 }) {
-  const r = size / 2 - 8,
-    a = (value * Math.PI) / 180;
+  const r = size / 2 - 8;
+  const a = (value * Math.PI) / 180;
   const degreesAt = (e: PointerEvent<SVGSVGElement>) => {
-    const box = e.currentTarget.getBoundingClientRect(),
-      dx = e.clientX - box.left - size / 2,
-      dy = e.clientY - box.top - size / 2;
+    const box = e.currentTarget.getBoundingClientRect();
+    const dx = e.clientX - box.left - size / 2;
+    const dy = e.clientY - box.top - size / 2;
     let deg = (Math.atan2(dx, dy) * 180) / Math.PI;
     if (e.shiftKey) deg = Math.round(deg / 45) * 45;
     return Math.round(deg);
@@ -52,8 +50,8 @@ export function Compass({
     >
       <circle cx={c} cy={c} r={r} className="ring" />
       {[0, 90, 180, 270].map(d => {
-        const s = Math.sin((d * Math.PI) / 180),
-          co = Math.cos((d * Math.PI) / 180);
+        const s = Math.sin((d * Math.PI) / 180);
+        const co = Math.cos((d * Math.PI) / 180);
         return (
           <line key={d} x1={c + s * (r - 4)} y1={c + co * (r - 4)} x2={c + s * r} y2={c + co * r} className="tick" />
         );

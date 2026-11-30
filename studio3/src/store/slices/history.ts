@@ -1,13 +1,8 @@
-/* History slice: every project edit, undo/redo, and wholesale project replacement. */
 import { produce } from 'immer';
 import { ensureKeyIds, loaded } from '../helpers.ts';
 import { persist } from '../persistence.ts';
 import type { HistorySlice, StudioSlice } from '../types.ts';
-
-/** undo steps kept (plus the one being pushed) */
-const HISTORY_LIMIT = 120;
-/** edits with the same tag this close together (ms) form one undo step */
-const COALESCE_MS = 700;
+import { HISTORY_COALESCE_MS, HISTORY_LIMIT } from '../../constants.ts';
 
 export const historySlice: StudioSlice<HistorySlice> = (set, get) => {
   const proj = () => loaded(get().project);
@@ -17,19 +12,16 @@ export const historySlice: StudioSlice<HistorySlice> = (set, get) => {
     lastTag: null,
     lastTagAt: 0,
 
-    /* every edit goes through here: undoable, coalesced while dragging a slider (same tag within 700 ms) */
     edit(fn, tag = null) {
-      /* Immer: only the branches an edit touches get new identities, so components and canvases that
-         depend on untouched parts (other clips, other keyframe tracks, emitters) don't re-render */
-      const state = get(),
-        cur = proj(),
-        now = performance.now(),
-        next = produce(cur, draft => {
-          fn(draft);
-          ensureKeyIds(draft);
-        });
+      const state = get();
+      const cur = proj();
+      const now = performance.now();
+      const next = produce(cur, draft => {
+        fn(draft);
+        ensureKeyIds(draft);
+      });
       if (next === cur) return;
-      const coalesce = tag && tag === state.lastTag && now - state.lastTagAt < COALESCE_MS;
+      const coalesce = tag && tag === state.lastTag && now - state.lastTagAt < HISTORY_COALESCE_MS;
       set({
         project: next,
         past: coalesce ? state.past : [...state.past.slice(-HISTORY_LIMIT), cur],

@@ -1,9 +1,9 @@
-/* one emitter's lane: a bar to move, edges to trim, and the burst moment for exploding emitters */
 import { useStudio, type StudioState } from '../../store.ts';
 import type { Emitter, Selection } from '../../model/types.ts';
 import { captureDrag } from './pointer.ts';
-import { LANE, type NumFn } from './layout.ts';
+import { type NumFn } from './layout.ts';
 import { LaneHead } from './LaneHead.tsx';
+import { LANE_HEIGHT } from '../../constants.ts';
 
 type DragMode = 'move' | 'l' | 'r' | 'burst';
 
@@ -20,20 +20,19 @@ export function EmitterLane({
   selection: Selection;
   select: StudioState['select'];
 }) {
-  const setEmitter = useStudio(s => s.setEmitter),
-    setView = useStudio(s => s.setView),
-    on = selection.kind === 'emitter' && selection.id === emitter.id,
-    pxPerBar = toX(1) - toX(0);
-  /** a pointer-down handler that drags the whole emitter, its left/right edge or its burst moment (snapped) */
+  const setEmitter = useStudio(s => s.setEmitter);
+  const setView = useStudio(s => s.setView);
+  const on = selection.kind === 'emitter' && selection.id === emitter.id;
+  const pxPerBar = toX(1) - toX(0);
   const startDrag = (mode: DragMode) =>
     captureDrag(
       () => ({ start: emitter.start, end: emitter.end, burstAt: emitter.burstAt }),
       (dx, from) => {
-        const bars = dx / pxPerBar,
-          id = emitter.id;
+        const bars = dx / pxPerBar;
+        const id = emitter.id;
         if (mode === 'move') {
-          const start = snap(from.start + bars),
-            shift = start - from.start;
+          const start = snap(from.start + bars);
+          const shift = start - from.start;
           setEmitter(id, { start, end: from.end + shift, burstAt: from.burstAt + shift }, 'emv' + id);
         }
         if (mode === 'l') setEmitter(id, { start: Math.min(snap(from.start + bars), from.end - 0.25) }, 'eml' + id);
@@ -42,7 +41,7 @@ export function EmitterLane({
       },
     );
   return (
-    <div className="lane" style={{ height: LANE.em }}>
+    <div className="lane" style={{ height: LANE_HEIGHT.em }}>
       <LaneHead
         title={emitter.name}
         tone={'emitter' + (on ? ' on' : '') + (emitter.enabled === false ? ' off' : '')}

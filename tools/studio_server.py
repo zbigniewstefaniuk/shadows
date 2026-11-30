@@ -1,31 +1,3 @@
-"""Studio server (localhost only; Python 3.11+ standard library, no packages):
-  GET    /...                          static files from the film folder (HTTP Range for seeking, ETag revalidation)
-  PUT    /frames/NNNNN.jpg             store a rendered frame
-  POST   /clear                        delete all stored frames
-  POST   /encode  {t0,t1,fps,name,fade?,song?} frames + matching audio -> renders/<name>.mp4 (fade: [start s, length s] song time)
-  POST   /master/start {w,h,fps,t0,t1,name,fade?,song?}  starts a ProRes 422 HQ master (renders/<name>.mov, 10-bit, BT.709)
-  PUT    /master/frame                 one raw rgb48le frame (w*h*6 bytes), streamed straight into ffmpeg
-  POST   /master/finish {delivery}     closes the master, then makes an H.264 delivery file from it (renders/<name>.mp4)
-  POST   /master/abort                 stops a master render
-  GET    /api/media                    the media library (assets/media.json)
-  POST   /api/media/upload?name=<file> import a photo/video into assets/media (AI depth is made in the background)
-  PATCH  /api/media/<id>  {label,fx,fy} rename / reframe
-  DELETE /api/media/<id>                remove from the library (files move to assets/media/_removed)
-  POST   /api/media/<id>/depth         (re)make the AI depth: photos get a depth map, videos an RGB-D clip (<id>_rgbd.mp4)
-  GET    /api/jobs                     AI depth job states {id: queued|running|ready|error}
-  GET    /api/songs                    the song library (assets/songs/<id>/song.json)
-  POST   /api/songs/upload?name=<file> import a song: wav + m4a + detected tempo, bars and sections
-  PUT    /api/songs/<id> {name,bpm,t0,sections}  Song panel corrections
-  POST   /api/songs/<id>/detect        run the analysis again
-  DELETE /api/songs/<id>               remove a song (moves to assets/songs/_removed)
-
-Only this PC can reach it: it listens on 127.0.0.1, refuses other Host names (DNS rebinding) and refuses requests that
-web pages from other sites send (Origin check), so a random website cannot clear frames or import files.
-Errors always come back as JSON {"error": ...}; nothing ends in a dropped connection.
-
-Usage: python -I studio_server.py <film_dir> <frames_dir> <audio.wav> <port>
-"""
-
 import contextlib
 import http.server
 import json
@@ -45,15 +17,14 @@ import traceback
 import urllib.parse
 import zlib
 
-# ---------------- configuration (set by main) ----------------
 ROOT = FRAMES = AUDIO = ""
 MEDIA_JSON = MEDIA_DIR = SONGS_DIR = RENDERS = ""
 DEPTH_PY = os.environ.get("WYHI_DEPTH_PY", r"D:\depth-ai\venv\Scripts\python.exe")
 DEPTH_TOOL = ANALYSE_PY = ""
 
-LOCK = threading.Lock()  # guards media.json and the song folders
+LOCK = threading.Lock()
 JOBS: dict[str, str] = {}
-DEPTH_Q: "queue.Queue[tuple]" = queue.Queue()  # one depth job at a time (the model needs the whole GPU)
+DEPTH_Q: "queue.Queue[tuple]" = queue.Queue()
 IMG_EXT = {".jpg", ".jpeg", ".png", ".webp"}
 VID_EXT = {".mp4", ".mov", ".m4v", ".webm"}
 AUDIO_EXT = {".wav", ".mp3", ".m4a", ".aac", ".flac", ".aif", ".aiff", ".ogg", ".opus"}
@@ -63,6 +34,7 @@ FRAME_FILE = re.compile(r"^\d{5}\.jpg$")
 CHUNK = 1 << 20
 MAX_JSON = 4 << 20
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
+USAGE = "usage: python -I studio_server.py <film_dir> <frames_dir> <audio.wav> <port>"
 
 
 class HttpError(Exception):
@@ -74,7 +46,7 @@ class HttpError(Exception):
 def configure(argv: list[str]) -> int:
     global ROOT, FRAMES, AUDIO, MEDIA_JSON, MEDIA_DIR, SONGS_DIR, RENDERS, DEPTH_TOOL, ANALYSE_PY
     if len(argv) != 5:
-        sys.exit(__doc__)
+        sys.exit(USAGE)
     ROOT, FRAMES, AUDIO = os.path.abspath(argv[1]), os.path.abspath(argv[2]), argv[3]
     MEDIA_JSON = os.path.join(ROOT, "assets", "media.json")
     MEDIA_DIR = os.path.join(ROOT, "assets", "media")
@@ -88,12 +60,10 @@ def configure(argv: list[str]) -> int:
 
 
 def safe_name(s: object, default: str) -> str:
-    """a render name that is safe as a file name"""
     return re.sub(r"[^A-Za-z0-9 _.\-]", "", str(s))[:80].strip(" .") or default
 
 
 def write_json_atomic(path: str, obj: object) -> None:
-    """same format as the hand-maintained files (indent=1); readers never see a half-written file"""
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(obj, fh, indent=1)
@@ -106,7 +76,6 @@ def remove_quietly(path: str) -> None:
 
 
 def run(cmd: list[str], timeout: float | None = None) -> subprocess.CompletedProcess:
-    """runs a tool; its output is decoded as UTF-8 (the Windows default cp1252 crashes on some Polish file names)"""
     return subprocess.run(
         cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False
     )
@@ -116,7 +85,6 @@ def ffmpeg(*args: str) -> list[str]:
     return ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *args]
 
 
-# ---------------- media library ----------------
 def read_media() -> list[dict]:
     with open(MEDIA_JSON, encoding="utf-8") as fh:
         return json.load(fh)
@@ -127,7 +95,6 @@ def write_media(media: list[dict]) -> None:
 
 
 def flat_depth_png(path: str, v: int = 128) -> None:
-    """placeholder so a new photo can be used before its AI depth map exists"""
     w = h = 4
     raw = b"".join(b"\x00" + bytes([v]) * w for _ in range(h))
 
@@ -143,7 +110,6 @@ def flat_depth_png(path: str, v: int = 128) -> None:
         )
 
 
-# the media file and everything made from it: depth maps, RGB-D clips (+ motion push), baked photo layers
 MADE_FROM = (
     r"(_depth\.png|_depthL\.png|_geo\.json|_rgbd\.mp4|_rgbd\.json|_rgbdp\.mp4|_rgbdp\.json"
     r"|_fgL\.png|_bgL\.png|_fg\.jpg|_plate\.jpg|\.[A-Za-z0-9]+)$"
@@ -151,7 +117,6 @@ MADE_FROM = (
 
 
 def trash_files(mid: str) -> None:
-    """moves a media item's files to assets/media/_removed (nothing is deleted)"""
     trash = os.path.join(MEDIA_DIR, "_removed")
     os.makedirs(trash, exist_ok=True)
     made_from = re.compile(re.escape(mid) + MADE_FROM)
@@ -161,12 +126,10 @@ def trash_files(mid: str) -> None:
 
 
 def rgbd_base(e: dict) -> str:
-    """<dir>/<stem> of a video entry: the studio (src/targets/video.ts) loads <stem>_rgbd.mp4 / .json next to the clip"""
     return os.path.splitext(os.path.join(ROOT, e["src"]))[0]
 
 
 def public(media: list[dict]) -> list[dict]:
-    """the library as the studio sees it: videos also say whether their RGB-D (AI depth) clip exists"""
     return [dict(e, rgbd=os.path.isfile(rgbd_base(e) + "_rgbd.json")) if e.get("type") == "video" else e for e in media]
 
 
@@ -179,13 +142,11 @@ def probe_duration(path: str) -> float:
 
 
 def depth_job(mid: str, src: str, out_dir: str, pid: str, video: bool, timeout: float) -> None:
-    """Photos: <id>_depth.png + _depthL.png + _geo.json (real scale). Videos: <id>_rgbd.mp4 (colour on top, AI depth below) + <id>_rgbd.json,
-    which the studio prefers over the plain clip. The .json is written last, so a half-made clip is never used."""
     JOBS[mid] = "running"
     try:
         if not (os.path.isfile(DEPTH_PY) and os.path.isfile(DEPTH_TOOL)):
             raise RuntimeError("depth tool not installed")
-        args = ["--video", src, out_dir, pid] if video else [src, out_dir, pid, "--geo"]  # photos: + Large map + real scale
+        args = ["--video", src, out_dir, pid] if video else [src, out_dir, pid, "--geo"]
         r = subprocess.run(
             [DEPTH_PY, "-I", DEPTH_TOOL, *args],
             cwd=ROOT,
@@ -204,11 +165,11 @@ def depth_job(mid: str, src: str, out_dir: str, pid: str, video: bool, timeout: 
         if r.returncode != 0 or not res.get("ok"):
             raise RuntimeError(res.get("error") or r.stderr[-300:] or f"exit code {r.returncode}")
         JOBS[mid] = "ready"
-    except Exception as e:  # keep what works: the flat placeholder (photos) or the plain clip (videos)
+    except Exception as e:
         JOBS[mid] = "error"
         print("depth job failed", mid, e, flush=True)
     finally:
-        with LOCK:  # removed from the library while its depth was being made: the new files follow it to _removed
+        with LOCK:
             if not any(x.get("id") == mid for x in read_media()):
                 trash_files(mid)
                 JOBS.pop(mid, None)
@@ -219,12 +180,11 @@ def depth_worker() -> None:
         job = DEPTH_Q.get()
         try:
             depth_job(*job)
-        except Exception:  # never let one bad job stop all later ones
+        except Exception:
             traceback.print_exc()
 
 
 def queue_depth(e: dict) -> None:
-    """Queues the AI depth job for a library entry; videos take ~0.3 s per frame, so their timeout scales with length."""
     mid, src = e["id"], os.path.join(ROOT, e["src"])
     video = e.get("type") == "video"
     if video:
@@ -232,15 +192,12 @@ def queue_depth(e: dict) -> None:
         out_dir, pid = os.path.dirname(base), os.path.basename(base)
         timeout = max(600, int(120 + 30 * float(e.get("duration") or 8)))
     else:
-        out_dir, pid, timeout = MEDIA_DIR, mid, 1200  # depth + baked layers; slower while other GPU work runs
+        out_dir, pid, timeout = MEDIA_DIR, mid, 1200
     JOBS[mid] = "queued"
     DEPTH_Q.put((mid, src, out_dir, pid, video, timeout))
 
 
-# ---------------- song library: assets/songs/<id>/ {song.json, track.wav, track.m4a, source.*} ----------------
-# 'wyhi' is the film's own song: its audio stays at assets/track.wav / .m4a (tools/song_edit.py edits it there).
 def song_audio(sid: object, preview: bool = False) -> str:
-    """the render (wav) or preview (m4a) file of a song; unknown ids and 'wyhi' use the film's own song"""
     ext = ".m4a" if preview else ".wav"
     if sid and sid != "wyhi" and SONG_ID.match(str(sid)):
         p = os.path.join(SONGS_DIR, str(sid), "track" + ext)
@@ -265,7 +222,7 @@ def list_songs() -> list[dict]:
                 try:
                     out.append(read_song(sid))
                 except (OSError, ValueError):
-                    pass  # a broken song.json hides that song instead of breaking the whole list
+                    pass
     return sorted(out, key=lambda m: (m["id"] != "wyhi", str(m.get("name", "")).lower()))
 
 
@@ -275,7 +232,6 @@ def write_song(sid: str, m: dict) -> None:
 
 
 def clean_song_patch(body: dict, current: dict) -> dict:
-    """validates a Song panel correction; raises HttpError 400 with a readable message"""
 
     def bad(msg: str) -> HttpError:
         return HttpError(400, msg)
@@ -315,7 +271,6 @@ def clean_song_patch(body: dict, current: dict) -> dict:
 
 
 def analyse_song(sid: str, name: str) -> dict:
-    """runs tools/song_analyse.py on the song's wav and stores the map; returns the map"""
     folder = os.path.join(SONGS_DIR, sid)
     out = os.path.join(folder, "song.detected.json")
     r = run([sys.executable, "-I", ANALYSE_PY, os.path.join(folder, "track.wav"), out, "--name", name], 300)
@@ -332,15 +287,11 @@ def analyse_song(sid: str, name: str) -> dict:
         return read_song(sid)
 
 
-# ---------------- renders ----------------
-# RGB → BT.709 video, with all three colour tags set on the frames (encoder options alone leave primaries/transfer unset)
 TAG709 = "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv"
 TO709 = "scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int," + TAG709
 
 
 def fade_args(body: dict, t0: float) -> list[str]:
-    """optional song fade-out, "fade": [start s, length s] in song time -> a linear volume ramp on the render's audio.
-    A volume expression rather than afade, so a render that starts inside the fade is still exact."""
     f = body.get("fade")
     if not (isinstance(f, (list, tuple)) and len(f) == 2):
         return []
@@ -350,12 +301,11 @@ def fade_args(body: dict, t0: float) -> list[str]:
         return []
     if not (length > 0 and math.isfinite(start) and math.isfinite(length)):
         return []
-    s = start - t0  # the render's audio starts at song time t0
+    s = start - t0
     return ["-af", f"volume='if(lt(t,{s:.4f}),1,max(0,1-(t-{s:.4f})/{length:.4f}))':eval=frame"]
 
 
 def render_range(body: dict) -> tuple[float, float, int]:
-    """t0, t1, fps of a render request, checked"""
     try:
         t0, t1, fps = float(body["t0"]), float(body["t1"]), int(body["fps"])
     except (KeyError, TypeError, ValueError) as e:
@@ -366,7 +316,6 @@ def render_range(body: dict) -> tuple[float, float, int]:
 
 
 def encode(body: dict) -> dict:
-    """JPEG frames in FRAMES + the song's audio -> renders/<name>.mp4"""
     t0, t1, fps = render_range(body)
     if not os.path.isfile(os.path.join(FRAMES, "00000.jpg")):
         raise HttpError(409, "there are no rendered frames to encode")
@@ -415,10 +364,6 @@ def encode(body: dict) -> dict:
 
 
 class Master:
-    """ProRes master: 16-bit frames streamed into one ffmpeg process per render.
-    ffmpeg reads ahead on its own, so a frame upload returns as soon as the bytes are in the pipe (measured ~15 ms
-    for a 12 MB 1080x1920 frame) and encoding overlaps the studio drawing the next frame."""
-
     def __init__(self):
         self.lock = threading.Lock()
         self.proc: subprocess.Popen | None = None
@@ -433,7 +378,6 @@ class Master:
         return self.log.read().decode(errors="replace")[-800:] or "ffmpeg stopped"
 
     def _kill(self, keep: bool = False) -> None:
-        """stops ffmpeg; a stopped or failed render's half-written .mov is deleted unless keep"""
         p = self.proc
         if p and p.poll() is None:
             if p.stdin:
@@ -462,7 +406,6 @@ class Master:
             raise HttpError(400, "w and h must be even and 16-8192")
         name = safe_name(body.get("name", "master"), "master")
         total = max(1, round((t1 - t0) * fps))
-        # ProRes 422 HQ is about 0.95 MB per 1080x1920 frame; keep 2 GB spare for the delivery file
         need = total * 0.95e6 * (w * h) / (1080 * 1920) + 2e9
         free = shutil.disk_usage(RENDERS).free
         if free < need:
@@ -535,7 +478,7 @@ class Master:
             return {"frames": self.frames}
 
     def finish(self, body: dict) -> dict:
-        with self.lock:  # close the master under the lock; the slow delivery encode runs without it
+        with self.lock:
             p = self.proc
             if not p or p.stdin is None:
                 raise HttpError(409, "no master render is running")
@@ -547,7 +490,7 @@ class Master:
             out, name = self.out, self.name
             self._kill(keep=True)
         res: dict = {"path": out, "bytes": os.path.getsize(out)}
-        if body.get("delivery", True):  # an H.264 file for posting, made from the master
+        if body.get("delivery", True):
             mp4 = os.path.join(RENDERS, name + ".mp4")
             r = run(
                 ffmpeg(
@@ -582,9 +525,7 @@ class Master:
 MASTER = Master()
 
 
-# ---------------- HTTP ----------------
 def host_of(value: str) -> str:
-    """'127.0.0.1:8771' / '[::1]:8771' / 'http://localhost:5173' -> host name"""
     if "://" in value:
         return (urllib.parse.urlsplit(value).hostname or "").lower()
     return (urllib.parse.urlsplit("//" + value).hostname or "").lower()
@@ -595,8 +536,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     _range: tuple[int, int] | None = None
     _cache = "no-store"
 
-    # ---------- plumbing ----------
-    def log_message(self, format, *args):  # quiet: the studio polls a lot
+    def log_message(self, format, *args):
         pass
 
     def end_headers(self):
@@ -614,7 +554,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(b)
         except ConnectionError:
-            pass  # the studio went away (page reload) before the answer
+            pass
 
     def length(self) -> int:
         try:
@@ -641,7 +581,6 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         return body
 
     def stream_body(self, out, n: int) -> None:
-        """copies exactly n request bytes into a file or pipe; raises if the client stops early"""
         buf = bytearray(min(CHUNK, max(n, 1)))
         view = memoryview(buf)
         left = n
@@ -653,7 +592,6 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             left -= got
 
     def receive_file(self, path: str, n: int) -> None:
-        """writes an upload to path, deleting the partial file if anything goes wrong"""
         try:
             with open(path, "wb") as fh:
                 self.stream_body(fh, n)
@@ -666,7 +604,6 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         return os.path.basename((q.get(key) or [default])[0])
 
     def allowed(self) -> bool:
-        """only this PC's own pages: Host must be local (DNS rebinding), and a page from another site may not write"""
         if host_of(self.headers.get("Host", "")) not in LOCAL_HOSTS:
             return False
         origin = self.headers.get("Origin")
@@ -689,7 +626,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                     traceback.print_exc()
                     code, obj = 500, {"error": str(e) or type(e).__name__}
                 if code >= 400:
-                    self.close_connection = True  # the body may be unread
+                    self.close_connection = True
                 return self._json(code, obj)
         if self.command in ("GET", "HEAD"):
             return super().do_GET() if self.command == "GET" else super().do_HEAD()
@@ -698,20 +635,19 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     do_GET = do_HEAD = do_PUT = do_POST = do_PATCH = do_DELETE = dispatch
 
-    # ---------- static files: Range for seeking, ETag so a reload revalidates (304) instead of re-downloading ----------
     def send_head(self):
         self._range = None
         url = urllib.parse.urlsplit(self.path).path
         self._cache = (
             "public, max-age=31536000, immutable"
-            if url.startswith("/studio3/dist/assets/")  # hashed names
+            if url.startswith("/studio3/dist/assets/")
             else "no-store"
             if url.startswith(("/frames/", "/renders/"))
             else "no-cache"
-        )  # revalidate every time: cheap 304 when unchanged, fresh when a tool rewrote it
+        )
         path = self.translate_path(self.path)
         if not os.path.isfile(path):
-            return super().send_head()  # directories (index.html / redirect) and 404
+            return super().send_head()
         try:
             f = open(path, "rb")
         except OSError:
@@ -755,11 +691,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def _parse_range(self, size: int, etag: str):
         rng = self.headers.get("Range")
-        if not rng or self.headers.get("If-Range", etag) != etag:  # If-Range: the file changed -> send all of it
+        if not rng or self.headers.get("If-Range", etag) != etag:
             return None
         m = re.fullmatch(r"\s*bytes=(\d*)-(\d*)\s*", rng)
         if not m or m.group(1) == m.group(2) == "":
-            return None  # multi-range or junk: send the whole file
+            return None
         if m.group(1) == "":
             start, end = max(0, size - int(m.group(2))), size - 1
         else:
@@ -780,10 +716,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 if left is not None:
                     left -= got
         except ConnectionError:
-            pass  # the browser cancelled a media request (normal while seeking)
+            pass
 
 
-# ---------------- routes ----------------
 def get_media(h: Handler):
     with LOCK:
         return 200, public(read_media())
@@ -805,7 +740,7 @@ def put_frame(h: Handler, num: str):
     final = os.path.join(FRAMES, num + ".jpg")
     tmp = final + ".part"
     h.receive_file(tmp, n)
-    os.replace(tmp, final)  # never a half-written frame on disk
+    os.replace(tmp, final)
     return 201, {"ok": True}
 
 
@@ -850,15 +785,14 @@ def post_media_upload(h: Handler):
     base = re.sub(r"[^A-Za-z0-9_\-]", "", stem.replace(" ", "_"))[:20] or "media"
     if base[0].isdigit():
         base = "m" + base
-    with LOCK:  # only the id is chosen under the lock; the file arrives without it, so the library stays responsive
+    with LOCK:
         ids = {x.get("id") for x in read_media()}
         files = os.listdir(MEDIA_DIR)
         mid, k = base, 2
-        # skip ids that still have files around (a clip's _rgbd.* must never be picked up by a new upload)
         while mid in ids or any(f.startswith((mid + ".", mid + "_")) for f in files):
             mid, k = f"{base}_{k}", k + 1
         dst = os.path.join(MEDIA_DIR, mid + ext)
-        with open(dst, "xb"):  # reserves the id for concurrent uploads
+        with open(dst, "xb"):
             pass
     h.receive_file(dst, n)
     label = re.sub(r"[_\-]+", " ", stem).strip()[:60] or mid
@@ -885,7 +819,7 @@ def post_media_upload(h: Handler):
         media = read_media()
         media.append(entry)
         write_media(media)
-    queue_depth(entry)  # photos: depth map; videos: RGB-D clip
+    queue_depth(entry)
     return 201, {"entry": entry, "media": public(media)}
 
 
@@ -915,11 +849,11 @@ def delete_media(h: Handler, mid: str):
         media = [x for x in media if x.get("id") != mid]
         write_media(media)
         if JOBS.get(mid) in ("ready", "error"):
-            JOBS.pop(mid, None)  # a queued/running job cleans up after itself when it ends
+            JOBS.pop(mid, None)
         return 200, {"media": public(media)}
 
 
-def post_media_depth(h: Handler, mid: str):  # (re)make the AI depth for a library entry, e.g. after a failed job
+def post_media_depth(h: Handler, mid: str):
     with LOCK:
         e = next((x for x in read_media() if x.get("id") == mid), None)
     if not e:
@@ -941,7 +875,6 @@ def post_song_upload(h: Handler):
         raise HttpError(400, "only audio files (wav, mp3, m4a, flac, aiff, ogg)")
     if not 0 < n <= 400_000_000:
         raise HttpError(400, "empty or too large")
-    # "John Summit - WITH ME (Flip)" -> "john-summit-with-me-flip", cut at a word break
     base = re.sub(r"[^a-z0-9]+", "-", stem.lower()).strip("-") or "song"
     if len(base) > 32:
         base = base[:32].rsplit("-", 1)[0] or base[:32]
@@ -1005,7 +938,7 @@ def delete_song(h: Handler, sid: str):
     if sid == "wyhi":
         raise HttpError(400, "the film's own song can't be removed")
     folder = os.path.join(SONGS_DIR, sid)
-    with LOCK:  # into assets/songs/_removed, like removed media: nothing is lost by accident
+    with LOCK:
         if not os.path.isdir(folder):
             raise HttpError(404, "no such song")
         dst = os.path.join(SONGS_DIR, "_removed", sid)
@@ -1045,8 +978,6 @@ ROUTES = [
 class Server(http.server.ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 64
-    # Windows: SO_REUSEADDR (the base class's default) lets a SECOND studio server bind the same port and silently
-    # share the requests. Exclusive use makes a second start fail loudly instead.
     allow_reuse_address = os.name != "nt"
 
     def server_bind(self):
@@ -1055,13 +986,13 @@ class Server(http.server.ThreadingHTTPServer):
         super().server_bind()
 
     def handle_error(self, request, client_address):
-        if not isinstance(sys.exc_info()[1], ConnectionError):  # a closed browser tab is not an error
+        if not isinstance(sys.exc_info()[1], ConnectionError):
             super().handle_error(request, client_address)
 
 
 def main() -> None:
     port = configure(sys.argv)
-    for attempt in range(20):  # a server that was just stopped can hold the port for a moment
+    for attempt in range(20):
         try:
             httpd = Server(("127.0.0.1", port), lambda *a: Handler(*a, directory=ROOT))
             break

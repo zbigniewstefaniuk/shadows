@@ -1,17 +1,14 @@
-import { NMAX, type TargetData, type TargetVideo } from '../engine/engine.ts';
+import { BASE_SIZE, MAX_PARTICLES, VIDEO_OVERSCAN, VIDEO_PLAIN_GAIN, VIDEO_PUSH_STACK } from '../constants.ts';
+import { type TargetData, type TargetVideo } from '../engine/engine.ts';
 import type { MediaItem } from '../model/types.ts';
-import { BASE_SIZE, newTarget, r2u, r2v, setParticle } from './sampling.ts';
+import { newTarget, r2u, r2v, setParticle } from './sampling.ts';
 
-const OVERSCAN = 0.07;
-const PUSH_STACK = 2.5;
-const PLAIN_GAIN = 1.5;
-
-export interface RgbdInfo {
+interface RgbdInfo {
   stack?: number;
   gain?: number;
 }
 
-export interface LoadedVideo extends TargetVideo {
+interface LoadedVideo extends TargetVideo {
   rgbd: RgbdInfo | null;
 }
 
@@ -82,13 +79,13 @@ export function forgetVideo(id: string): void {
 
 export function videoPlane(aspect: number, rgbd: RgbdInfo | null): TargetData {
   const target = newTarget();
-  const kind = (rgbd ? (rgbd.stack === PUSH_STACK ? 20 : 10) : 2) + aspect;
-  const span = 1 + 2 * OVERSCAN;
+  const kind = (rgbd ? (rgbd.stack === VIDEO_PUSH_STACK ? 20 : 10) : 2) + aspect;
+  const span = 1 + 2 * VIDEO_OVERSCAN;
   const size = Math.round(BASE_SIZE * span);
-  for (let i = 0; i < NMAX; i++)
+  for (let i = 0; i < MAX_PARTICLES; i++)
     setParticle(target, i, {
-      x: r2u(i) * span - OVERSCAN,
-      y: r2v(i) * span - OVERSCAN,
+      x: r2u(i) * span - VIDEO_OVERSCAN,
+      y: r2v(i) * span - VIDEO_OVERSCAN,
       z: 0,
       w: kind,
       r: 128,
@@ -96,6 +93,6 @@ export function videoPlane(aspect: number, rgbd: RgbdInfo | null): TargetData {
       b: 128,
       size,
     });
-  target.gain = rgbd && rgbd.gain ? rgbd.gain : PLAIN_GAIN;
+  target.gain = rgbd && rgbd.gain ? rgbd.gain : VIDEO_PLAIN_GAIN;
   return target;
 }

@@ -1,4 +1,3 @@
-/* Physics tab row for the wind direction: a compass dial plus a degree field. */
 import { useStudio, useProject } from '../../store.ts';
 import { NumField } from '../controls/NumField.tsx';
 import { Compass } from '../controls/Compass.tsx';
@@ -12,9 +11,9 @@ function describeDirection(degrees: number, mode: Project['scene']['windMode']) 
 }
 
 export function WindDirRow() {
-  const degrees = useProject(p => p.scene.windDir),
-    mode = useProject(p => p.scene.windMode),
-    setParam = useStudio(s => s.setParam);
+  const degrees = useProject(p => p.scene.windDir);
+  const mode = useProject(p => p.scene.windMode);
+  const setParam = useStudio(s => s.setParam);
   return (
     <div className="row" title="Drag the dial; hold Shift to snap to 45°">
       <div className="lab static">Direction</div>

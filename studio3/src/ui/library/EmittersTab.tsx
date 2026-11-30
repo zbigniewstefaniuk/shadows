@@ -1,6 +1,5 @@
-/* Library tab of emitter presets; a click adds one at the playhead. */
 import { useStudio, playState } from '../../store.ts';
-import { Icon, I } from '../controls/icons.tsx';
+import { Icon, icons } from '../controls/icons.tsx';
 import { EMITTER_PRESET_LABELS, type EmitterPreset } from '../../model/project.ts';
 
 const EMITTER_DESCRIPTIONS: Record<EmitterPreset, string> = {
@@ -23,7 +22,7 @@ export function EmittersTab() {
       {(Object.entries(EMITTER_PRESET_LABELS) as [EmitterPreset, string][]).map(([preset, label]) => (
         <div key={preset} className="li" onClick={() => addEmitter(preset, playState().t)}>
           <div className="sw">
-            <Icon d={I.sparkle} size={14} />
+            <Icon d={icons.sparkle} size={14} />
           </div>
           <div>
             <div className="nm">{label}</div>

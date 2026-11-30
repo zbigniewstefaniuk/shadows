@@ -1,5 +1,3 @@
-/* Selection tab for an emitter: name, on/off, what it is doing over its range, timing, and its parameter groups.
-   Groups that don't matter for this emitter start collapsed and show a one-line summary instead. */
 import { useState, type ReactNode } from 'react';
 import { useStudio, useProject } from '../../store.ts';
 import { Section } from '../controls/Section.tsx';
@@ -18,11 +16,10 @@ import { NumRow } from './NumRow.tsx';
 import { Activity, ColorRamp, SizeRamp, SpeedTrigger } from './EmitterExtras.tsx';
 import { SettingSearch, matches } from './ParamGroups.tsx';
 
-const RAMP_COLOUR = ['colStops', 'color2', 'colEase'],
-  SIZE_RAMP = ['sizeA', 'sizeM', 'sizeB', 'sizeMid', 'sizeEase'];
-const isShape = (e: Emitter) => ['box', 'sphere', 'disc'].includes(e.type),
-  isLayer = (e: Emitter) => e.type === 'layer' || e.type === 'logo';
-/** params that don't apply to this emitter's mode, shape, direction, trigger or ramps */
+const RAMP_COLOUR = ['colStops', 'color2', 'colEase'];
+const SIZE_RAMP = ['sizeA', 'sizeM', 'sizeB', 'sizeMid', 'sizeEase'];
+const isShape = (e: Emitter) => ['box', 'sphere', 'disc'].includes(e.type);
+const isLayer = (e: Emitter) => e.type === 'layer' || e.type === 'logo';
 const isHidden = (e: Emitter, key: string) => {
   const ramped = e.colorMode === 'gradient' || e.colorMode === 'layerRamp';
   return (
@@ -38,16 +35,13 @@ const isHidden = (e: Emitter, key: string) => {
     ((!ramped || e.colStops !== '3') && (key === 'color3' || key === 'colMid'))
   );
 };
-/** the label a select param shows for its current value */
 const optionLabel = (e: Emitter, key: keyof Emitter) => {
   const spec = paramSpec(`em:x.${key}`) as SelectSpec | undefined;
   return spec?.options[String(e[key])] ?? String(e[key]);
 };
 const n2 = (v: number) => (Math.round(v * 100) / 100).toString();
 interface GroupUi {
-  /** one-line summary in the header (shown while collapsed, too) */
   summary?: (e: Emitter) => string;
-  /** live readouts and quick picks under the rows */
   extra?: (e: Emitter) => ReactNode;
 }
 const GROUP_UI: Record<string, GroupUi> = {
@@ -71,19 +65,17 @@ const GROUP_UI: Record<string, GroupUi> = {
   },
   Physics: { summary: e => `gravity ${n2(e.gravity)} · turbulence ${n2(e.turb)}` },
 };
-/** what "Restyle as…" keeps: the emitter's identity, timing and placement */
 const KEEP: (keyof Emitter)[] = ['id', 'name', 'enabled', 'start', 'end', 'burstAt', 'posX', 'posY', 'posZ'];
 
 export function EmitterPanel({ id }: { id: string }) {
-  const emitter = useProject(p => p.emitters.find(x => x.id === id)),
-    variant = useProject(p => p.variant),
-    setEmitter = useStudio(s => s.setEmitter),
-    deleteEmitter = useStudio(s => s.deleteEmitter),
-    duplicateEmitter = useStudio(s => s.duplicateEmitter);
-  /* one group open at a time (Emission first); a search opens every group with a match */
-  const [query, setQuery] = useState(''),
-    [open, setOpen] = useState<string | null>(EMITTER_GROUPS[0]?.[0] ?? null),
-    [all, setAll] = useState(false);
+  const emitter = useProject(p => p.emitters.find(x => x.id === id));
+  const variant = useProject(p => p.variant);
+  const setEmitter = useStudio(s => s.setEmitter);
+  const deleteEmitter = useStudio(s => s.deleteEmitter);
+  const duplicateEmitter = useStudio(s => s.duplicateEmitter);
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState<string | null>(EMITTER_GROUPS[0]?.title ?? null);
+  const [all, setAll] = useState(false);
   const q = query.trim().toLowerCase();
   if (!emitter) return <div className="empty">Select an emitter in the timeline, or add one from the Library.</div>;
   const { start, end } = emitter;
@@ -150,9 +142,9 @@ export function EmitterPanel({ id }: { id: string }) {
         </div>
       </Section>
       <SettingSearch query={query} setQuery={setQuery} all={all} setAll={setAll} />
-      {EMITTER_GROUPS.map(([title, params]) => {
-        const ui = GROUP_UI[title],
-          rows = params.filter(p => !isHidden(emitter, p.key) && matches(q, title, p));
+      {EMITTER_GROUPS.map(({ title, params }) => {
+        const ui = GROUP_UI[title];
+        const rows = params.filter(p => !isHidden(emitter, p.key) && matches(q, title, p));
         if (q && !rows.length) return null;
         return (
           <Section

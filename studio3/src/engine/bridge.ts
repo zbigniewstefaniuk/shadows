@@ -15,7 +15,7 @@ export const forgetVideos = (ids: string[]): void => {
 };
 
 export interface Targets {
-  TG: Record<string, GpuTarget>;
+  gpuTargets: Record<string, GpuTarget>;
   ensure(id: string): Promise<GpuTarget>;
   ensureAll(ids: string[]): Promise<void>;
   drop(ids: string[]): void;
@@ -27,7 +27,7 @@ export function createTargets(engine: Engine, onStatus?: (status: string) => voi
   const pending: Record<string, Promise<GpuTarget>> = {};
   const label = (id: string) => ELEMENTS[id] || id;
   return {
-    TG: built,
+    gpuTargets: built,
     ensure(id) {
       const ready = built[id];
       if (ready) return Promise.resolve(ready);

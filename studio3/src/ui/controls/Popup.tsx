@@ -1,14 +1,11 @@
-/* A macOS pop-up button on a Base UI Select, over a flat option map or labelled option groups. */
 import { Select } from '@base-ui/react/select';
 import { Check } from './icons.tsx';
 
-/** a pop-up option: its label, or anything with a label (camera presets, looks…) */
-export type PopupOption = string | { label: string };
-export type PopupGroup = readonly [label: string, options: Record<string, PopupOption>];
+type PopupOption = string | { label: string };
+type PopupGroup = readonly [label: string, options: Record<string, PopupOption>];
 
 const labelOf = (option: PopupOption) => (typeof option === 'string' ? option : option.label);
 
-/* pop-up button (macOS: the menu opens over the button, aligned to the chosen item) */
 export function Popup<T extends string>({
   value,
   options,

@@ -1,5 +1,5 @@
 import { compile, type Compiled } from './model/derive.ts';
-import { createEngine, NMAX, type Engine } from './engine/engine.ts';
+import { createEngine, type Engine } from './engine/engine.ts';
 import { drawFrame, type FrameOptions } from './engine/frame.ts';
 import {
   createTargets,
@@ -10,11 +10,22 @@ import {
   videoRate,
   type Targets,
 } from './engine/bridge.ts';
-import { useStudio, usePlay, type PlayState, type Quality } from './store.ts';
+import { useStudio, usePlay, type PlayState } from './store.ts';
 import { DUR, SONG, barT, clamp, fadeOutGain, fadeOutSpan } from './model/song.ts';
 import type { Format, Project, Variant } from './model/types.ts';
-import { PHONE, formatPreset } from './model/project.ts';
+import { formatPreset } from './model/project.ts';
 import { errMsg } from './util.ts';
+import {
+  COMPILE_EVERY_MS,
+  DRAFT_PARTICLES,
+  FORMAT_DESTINATIONS,
+  MAX_PARTICLES,
+  PARTICLES_PER_QUALITY,
+  PHONE_FORMAT,
+  PRORES_BYTES_PER_PHONE_FRAME,
+  REFINE_MS,
+  SERVER,
+} from './constants.ts';
 
 export interface RenderState {
   done: number;
@@ -31,7 +42,7 @@ export interface RenderProgress {
   left?: number;
   encoding?: boolean;
 }
-export interface RenderOptions {
+interface RenderOptions {
   fps: number;
   sub: number;
   w: number;
@@ -41,13 +52,13 @@ export interface RenderOptions {
   output?: 'h264' | 'prores';
   name?: string;
 }
-export interface RenderPreset extends RenderOptions {
+interface RenderPreset extends RenderOptions {
   label: string;
 }
 interface Runtime {
-  E: Engine | null;
-  T: Targets | null;
-  C: Compiled | null;
+  engine: Engine | null;
+  targets: Targets | null;
+  compiled: Compiled | null;
   canvas: HTMLCanvasElement | null;
   audio: HTMLAudioElement | null;
   rendering: boolean;
@@ -65,10 +76,10 @@ interface Runtime {
   renderApi?: { renderRange: typeof renderRange; measureRender: typeof measureRender; presets: typeof renderPresets };
 }
 
-export const RT: Runtime = {
-  E: null,
-  T: null,
-  C: null,
+export const runtime: Runtime = {
+  engine: null,
+  targets: null,
+  compiled: null,
   canvas: null,
   audio: null,
   rendering: false,
@@ -80,17 +91,23 @@ export const RT: Runtime = {
   interactUntil: 0,
   draftShown: false,
   drawAt(t, opts = {}) {
-    if (RT.E && RT.C && RT.T) drawFrame(RT.E, RT.C, RT.T.TG, t, { sub: 1, count: NMAX / 2, fps: 30, ...opts });
+    if (runtime.engine && runtime.compiled && runtime.targets)
+      drawFrame(runtime.engine, runtime.compiled, runtime.targets.gpuTargets, t, {
+        sub: 1,
+        count: MAX_PARTICLES / 2,
+        fps: 30,
+        ...opts,
+      });
   },
   async still(t, n, { w, h, ...opts } = {}) {
-    const E = RT.E,
-      canvas = RT.canvas;
-    if (!E || !canvas) return 0;
-    const half = halfSize(currentFormat()),
-      giveBack = borrowEngine(E, w ?? half[0], h ?? half[1]);
+    const engine = runtime.engine;
+    const canvas = runtime.canvas;
+    if (!engine || !canvas) return 0;
+    const half = halfSize(currentFormat());
+    const giveBack = borrowEngine(engine, w ?? half[0], h ?? half[1]);
     await seekVideos(t);
-    RT.drawAt(t, opts);
-    E.sync();
+    runtime.drawAt(t, opts);
+    engine.sync();
     const blob = await jpegOf(canvas, 0.92);
     const r = await fetch(framePath(n), { method: 'PUT', body: blob });
     giveBack();
@@ -99,40 +116,39 @@ export const RT: Runtime = {
   store: useStudio,
   play: usePlay,
 };
-export const QUALITY: Record<Quality, number> = { 1: NMAX / 4, 2: NMAX / 2, 4: NMAX };
 
-const currentFormat = (): Format => useStudio.getState().project?.format ?? PHONE;
+const currentFormat = (): Format => useStudio.getState().project?.format ?? PHONE_FORMAT;
 const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
-export function previewSize(f: Format): [number, number] {
+function previewSize(f: Format): [number, number] {
   const k = Math.sqrt((540 * 960) / (f.w * f.h));
   return [even(f.w * k), even(f.h * k)];
 }
 const halfSize = (f: Format): [number, number] => [even(f.w / 2), even(f.h / 2)];
-function sizePreview(E: Engine, f: Format) {
+function sizePreview(engine: Engine, f: Format) {
   const [w, h] = previewSize(f);
-  if (E.size[0] !== w || E.size[1] !== h) {
-    E.setSize(w, h);
-    RT.needDraw = true;
+  if (engine.size[0] !== w || engine.size[1] !== h) {
+    engine.setSize(w, h);
+    runtime.needDraw = true;
   }
 }
 
-function borrowEngine(E: Engine, w: number, h: number): () => void {
-  RT.rendering = true;
-  E.setSize(w, h);
+function borrowEngine(engine: Engine, w: number, h: number): () => void {
+  runtime.rendering = true;
+  engine.setSize(w, h);
   return () => {
-    sizePreview(E, currentFormat());
-    RT.rendering = false;
-    RT.needDraw = true;
+    sizePreview(engine, currentFormat());
+    runtime.rendering = false;
+    runtime.needDraw = true;
   };
 }
 
 export async function startRuntime(canvas: HTMLCanvasElement, audio: HTMLAudioElement) {
-  RT.canvas = canvas;
-  RT.audio = audio;
-  const E = createEngine(canvas);
-  sizePreview(E, currentFormat());
-  RT.E = E;
-  RT.T = createTargets(E, s => useStudio.getState().setStatus(s));
+  runtime.canvas = canvas;
+  runtime.audio = audio;
+  const engine = createEngine(canvas);
+  sizePreview(engine, currentFormat());
+  runtime.engine = engine;
+  runtime.targets = createTargets(engine, s => useStudio.getState().setStatus(s));
   syncProject(true);
   recompileOnEdits();
   useStudio.subscribe((s, prev) => {
@@ -143,13 +159,12 @@ export async function startRuntime(canvas: HTMLCanvasElement, audio: HTMLAudioEl
   requestAnimationFrame(loop);
 }
 
-const COMPILE_EVERY_MS = 90;
 function recompileOnEdits() {
-  let compileQueued = false,
-    lastCompileAt = 0;
+  let compileQueued = false;
+  let lastCompileAt = 0;
   useStudio.subscribe(s => {
-    if (s.project === RT.lastProject) return;
-    const inBurst = performance.now() < RT.interactUntil;
+    if (s.project === runtime.lastProject) return;
+    const inBurst = performance.now() < runtime.interactUntil;
     markInteraction();
     if (compileQueued) return;
     compileQueued = true;
@@ -164,59 +179,57 @@ function recompileOnEdits() {
   });
 }
 
-export function syncProject(force = false) {
-  const s = useStudio.getState(),
-    p = s.project,
-    T = RT.T;
-  if (!p || !T || (!force && p === RT.lastProject)) return;
+function syncProject(force = false) {
+  const s = useStudio.getState();
+  const p = s.project;
+  const targets = runtime.targets;
+  if (!p || !targets || (!force && p === runtime.lastProject)) return;
   setMedia(s.media);
-  if (RT.variant !== p.variant) {
+  if (runtime.variant !== p.variant) {
     setTargetVariant(p.variant);
-    if (RT.variant) T.drop(['logo', 'title', 'js', 'eo', 'combo']);
-    RT.variant = p.variant;
+    if (runtime.variant) targets.drop(['logo', 'title', 'js', 'eo', 'combo']);
+    runtime.variant = p.variant;
   }
-  RT.lastProject = p;
-  if (RT.E && !RT.rendering) sizePreview(RT.E, p.format);
-  RT.C = compile(p, force ? null : RT.C);
-  RT.needDraw = true;
+  runtime.lastProject = p;
+  if (runtime.engine && !runtime.rendering) sizePreview(runtime.engine, p.format);
+  runtime.compiled = compile(p, force ? null : runtime.compiled);
+  runtime.needDraw = true;
   const ids = new Set(clipSubjects(p));
   if (p.emitters.some(e => e.type === 'logo' && e.enabled !== false)) ids.add('logo');
-  if ([...ids].some(id => !T.TG[id]))
-    void T.ensureAll([...ids]).then(() => {
-      RT.needDraw = true;
+  if ([...ids].some(id => !targets.gpuTargets[id]))
+    void targets.ensureAll([...ids]).then(() => {
+      runtime.needDraw = true;
     });
 }
 const clipSubjects = (p: Project) => ['nebula', ...p.clips.map(c => c.subject)];
 
 export const invalidateMedia = (ids: string[]) => {
   forgetVideos(ids);
-  RT.T?.drop(ids);
+  runtime.targets?.drop(ids);
   syncProject(true);
 };
 
-const DRAFT_COUNT = NMAX / 8,
-  REFINE_MS = 150;
-export const markInteraction = () => {
-  RT.interactUntil = performance.now() + REFINE_MS;
-  RT.needDraw = true;
+const markInteraction = () => {
+  runtime.interactUntil = performance.now() + REFINE_MS;
+  runtime.needDraw = true;
 };
 function loop() {
   const play = usePlay.getState();
-  if (play.playing && RT.audio) followAudio(play, RT.audio);
-  const interacting = !play.playing && performance.now() < RT.interactUntil;
-  if (!interacting && RT.draftShown) RT.needDraw = true;
-  if (play.playing || RT.needDraw) drawPreview(interacting);
+  if (play.playing && runtime.audio) followAudio(play, runtime.audio);
+  const interacting = !play.playing && performance.now() < runtime.interactUntil;
+  if (!interacting && runtime.draftShown) runtime.needDraw = true;
+  if (play.playing || runtime.needDraw) drawPreview(interacting);
   requestAnimationFrame(loop);
 }
 function followAudio(play: PlayState, audio: HTMLAudioElement) {
-  const t = audio.currentTime,
-    scene = useStudio.getState().project?.scene;
+  const t = audio.currentTime;
+  const scene = useStudio.getState().project?.scene;
   play.setT(t);
   audio.volume = scene ? fadeOutGain(scene.fadeStart, scene.fadeLen, t) : 1;
   const span = useStudio.getState().view.loop;
   if (span) {
-    const a = Math.max(0, barT(span.a)),
-      b = Math.min(DUR - 0.02, barT(span.b));
+    const a = Math.max(0, barT(span.a));
+    const b = Math.min(DUR - 0.02, barT(span.b));
     if (t >= b || t < a - 0.25) {
       audio.currentTime = a;
       play.setT(a);
@@ -226,36 +239,36 @@ function followAudio(play: PlayState, audio: HTMLAudioElement) {
   if (audio.ended || t >= DUR - 0.02) setPlaying(false);
 }
 function drawPreview(interacting: boolean) {
-  const { E, T, C } = RT;
-  if (!E || !T || !C || RT.rendering) return;
-  RT.needDraw = false;
-  const t = usePlay.getState().t,
-    full = QUALITY[useStudio.getState().view.quality] || NMAX / 4;
-  previewVideos(t, E, T, C);
+  const { engine, targets, compiled } = runtime;
+  if (!engine || !targets || !compiled || runtime.rendering) return;
+  runtime.needDraw = false;
+  const t = usePlay.getState().t;
+  const full = PARTICLES_PER_QUALITY[useStudio.getState().view.quality] || MAX_PARTICLES / 4;
+  previewVideos(t, engine, targets, compiled);
   try {
     drawFrame(
-      E,
-      C,
-      T.TG,
+      engine,
+      compiled,
+      targets.gpuTargets,
       t,
       interacting
-        ? { count: Math.min(full, DRAFT_COUNT), sub: 1, fps: 60, still: true }
+        ? { count: Math.min(full, DRAFT_PARTICLES), sub: 1, fps: 60, still: true }
         : { count: full, sub: 1, fps: 60 },
     );
-    RT.draftShown = interacting;
+    runtime.draftShown = interacting;
   } catch (e) {
     useStudio.getState().setError(errMsg(e));
   }
   countPreviewFrame();
 }
 
-let meterFrames = 0,
-  meterSince = performance.now();
+let meterFrames = 0;
+let meterSince = performance.now();
 function countPreviewFrame() {
   meterFrames++;
   const now = performance.now();
   if (now - meterSince > 1000) {
-    RT.fps = Math.round((meterFrames * 1000) / (now - meterSince));
+    runtime.fps = Math.round((meterFrames * 1000) / (now - meterSince));
     meterFrames = 0;
     meterSince = now;
   }
@@ -263,12 +276,12 @@ function countPreviewFrame() {
 
 usePlay.subscribe((s, prev) => {
   if (s.t === prev.t) return;
-  if (s.playing) RT.needDraw = true;
+  if (s.playing) runtime.needDraw = true;
   else markInteraction();
 });
 export function setPlaying(on: boolean) {
-  const play = usePlay.getState(),
-    audio = RT.audio;
+  const play = usePlay.getState();
+  const audio = runtime.audio;
   if (on === play.playing || !audio) return;
   if (on) {
     audio.currentTime = play.t;
@@ -280,42 +293,42 @@ export function setPlaying(on: boolean) {
   } else {
     audio.pause();
     play.setPlaying(false);
-    if (RT.T) pauseAllVideos(RT.T);
-    RT.needDraw = true;
+    if (runtime.targets) pauseAllVideos(runtime.targets);
+    runtime.needDraw = true;
   }
 }
 export function seek(t: number) {
   const play = usePlay.getState();
   play.setT(t);
-  if (play.playing && RT.audio) RT.audio.currentTime = clamp(t, 0, DUR - 0.01);
-  RT.needDraw = true;
+  if (play.playing && runtime.audio) runtime.audio.currentTime = clamp(t, 0, DUR - 0.01);
+  runtime.needDraw = true;
 }
 
-function shownSubjects(C: Compiled, t: number) {
-  const S = C.stateAt(t);
-  return new Set([S.a, S.b]);
+function shownSubjects(compiled: Compiled, t: number) {
+  const frameState = compiled.stateAt(t);
+  return new Set([frameState.a, frameState.b]);
 }
-function pauseAllVideos(T: Targets) {
-  for (const g of Object.values(T.TG)) {
+function pauseAllVideos(targets: Targets) {
+  for (const g of Object.values(targets.gpuTargets)) {
     if (g.video) g.video.el.pause();
   }
 }
-function previewVideos(t: number, E: Engine, T: Targets, C: Compiled) {
-  const on = shownSubjects(C, t),
-    media = useStudio.getState().media,
-    playing = usePlay.getState().playing;
-  for (const id in T.TG) {
-    const g = T.TG[id];
+function previewVideos(t: number, engine: Engine, targets: Targets, compiled: Compiled) {
+  const on = shownSubjects(compiled, t);
+  const media = useStudio.getState().media;
+  const playing = usePlay.getState().playing;
+  for (const id in targets.gpuTargets) {
+    const g = targets.gpuTargets[id];
     if (!g.video) continue;
     const el = g.video.el;
     if (!on.has(id)) {
       if (!el.paused) el.pause();
       continue;
     }
-    const vt = videoTime(C, media, id, t);
-    if (playing) playVideoAlong(el, vt, videoRate(C, media, id, t));
+    const vt = videoTime(compiled, media, id, t);
+    if (playing) playVideoAlong(el, vt, videoRate(compiled, media, id, t));
     else holdVideoAt(el, vt);
-    E.updateVideo(g);
+    engine.updateVideo(g);
   }
 }
 function playVideoAlong(el: HTMLVideoElement, vt: number, rate: number) {
@@ -333,16 +346,16 @@ function holdVideoAt(el: HTMLVideoElement, vt: number) {
   if (Math.abs(el.currentTime - vt) > 0.02 && !el.seeking) el.currentTime = vt;
 }
 async function seekVideos(t: number) {
-  const { E, T, C } = RT;
-  if (!E || !T || !C) return;
+  const { engine, targets, compiled } = runtime;
+  if (!engine || !targets || !compiled) return;
   const media = useStudio.getState().media;
-  for (const id of shownSubjects(C, t)) {
-    const g = T.TG[id];
+  for (const id of shownSubjects(compiled, t)) {
+    const g = targets.gpuTargets[id];
     if (!g || !g.video) continue;
-    const el = g.video.el,
-      vt = videoTime(C, media, id, t);
+    const el = g.video.el;
+    const vt = videoTime(compiled, media, id, t);
     if (Math.abs(el.currentTime - vt) > 1 / 240 || el.readyState < 2) await seekVideoTo(el, vt);
-    E.updateVideo(g);
+    engine.updateVideo(g);
   }
 }
 const seekVideoTo = (el: HTMLVideoElement, vt: number) =>
@@ -353,28 +366,27 @@ const seekVideoTo = (el: HTMLVideoElement, vt: number) =>
     setTimeout(done, 4000);
   });
 
-const DESTINATION: Record<string, string> = {
-  phone: 'Reels, TikTok, Shorts',
-  phone4k: 'Reels, TikTok, Shorts',
-  desktop: 'YouTube',
-  desktop4k: 'YouTube 4K',
-  square: 'Instagram feed',
-  portrait: 'Instagram feed',
-  cinema: 'Cinema screen',
-};
 export function renderPresets(f: Format) {
-  const [dw, dh] = halfSize(f),
-    full = `${f.w}×${f.h}`,
-    dest = DESTINATION[formatPreset(f) ?? ''] ?? 'sharing';
+  const [dw, dh] = halfSize(f);
+  const full = `${f.w}×${f.h}`;
+  const dest = FORMAT_DESTINATIONS[formatPreset(f) ?? ''] ?? 'sharing';
   return {
-    draft: { label: `Quick check · ${dw}×${dh} · 30 fps`, fps: 30, sub: 1, w: dw, h: dh, count: NMAX / 2, passes: 1 },
+    draft: {
+      label: `Quick check · ${dw}×${dh} · 30 fps`,
+      fps: 30,
+      sub: 1,
+      w: dw,
+      h: dh,
+      count: MAX_PARTICLES / 2,
+      passes: 1,
+    },
     final: {
       label: `For ${dest} · ${full} · 60 fps MP4`,
       fps: 60,
       sub: 3,
       w: f.w,
       h: f.h,
-      count: NMAX,
+      count: MAX_PARTICLES,
       passes: 4,
     },
     master: {
@@ -383,21 +395,22 @@ export function renderPresets(f: Format) {
       sub: 3,
       w: f.w,
       h: f.h,
-      count: NMAX,
+      count: MAX_PARTICLES,
       passes: 8,
       output: 'prores',
     },
   } satisfies Record<string, RenderPreset>;
 }
 export type RenderPresetName = keyof ReturnType<typeof renderPresets>;
-export const masterBytes = (frames: number, w: number, h: number) => frames * 0.95e6 * ((w * h) / (1080 * 1920));
+export const masterBytes = (frames: number, w: number, h: number) =>
+  frames * PRORES_BYTES_PER_PHONE_FRAME * ((w * h) / (PHONE_FORMAT.w * PHONE_FORMAT.h));
 
 const serverJson = async <T>(res: Response): Promise<T> => {
   const j = (await res.json().catch(() => ({}))) as T & { error?: string };
   if (!res.ok || j.error) throw new Error(j.error || `the studio server answered ${res.status}`);
   return j;
 };
-const framePath = (n: number) => `/frames/${String(n).padStart(5, '0')}.jpg`;
+const framePath = (n: number) => `${SERVER.frames}/${String(n).padStart(5, '0')}.jpg`;
 const jpegOf = async (canvas: HTMLCanvasElement, quality: number) =>
   (await fetch(canvas.toDataURL('image/jpeg', quality))).blob();
 async function uploadJpegFrame(f: number, blob: Blob) {
@@ -413,15 +426,20 @@ async function uploadJpegFrame(f: number, blob: Blob) {
 }
 
 export async function measureRender(opts: RenderOptions, t: number): Promise<number | null> {
-  const { E, T, C, canvas } = RT;
-  if (RT.rendering || !E || !T || !C || !canvas) return null;
+  const { engine, targets, compiled, canvas } = runtime;
+  if (runtime.rendering || !engine || !targets || !compiled || !canvas) return null;
   setPlaying(false);
-  const giveBack = borrowEngine(E, opts.w, opts.h);
+  const giveBack = borrowEngine(engine, opts.w, opts.h);
   try {
     await seekVideos(t);
     const frame = () => {
-      drawFrame(E, C, T.TG, t, { sub: opts.sub, count: opts.count, fps: opts.fps, passes: opts.passes });
-      E.sync();
+      drawFrame(engine, compiled, targets.gpuTargets, t, {
+        sub: opts.sub,
+        count: opts.count,
+        fps: opts.fps,
+        passes: opts.passes,
+      });
+      engine.sync();
     };
     frame();
     const a = performance.now();
@@ -438,38 +456,38 @@ export async function renderRange(
   opts: RenderOptions,
   onProgress?: (p: RenderProgress) => void,
 ): Promise<RenderState | null> {
-  const { E, T, canvas, C: C0 } = RT;
-  if (RT.rendering || !E || !T || !canvas || !C0) return null;
+  const { engine, targets, canvas, compiled: C0 } = runtime;
+  if (runtime.rendering || !engine || !targets || !canvas || !C0) return null;
   setPlaying(false);
-  const { fps, sub, w, h, count, name, passes = 1, output = 'h264' } = opts,
-    master = output === 'prores',
-    total = Math.round((t1 - t0) * fps),
-    started = performance.now(),
-    render: RenderState = { done: 0, total, status: 'running', stop: false };
-  RT.render = render;
-  const giveBack = borrowEngine(E, w, h);
-  if (master) E.setOutput16(true);
+  const { fps, sub, w, h, count, name, passes = 1, output = 'h264' } = opts;
+  const master = output === 'prores';
+  const total = Math.round((t1 - t0) * fps);
+  const started = performance.now();
+  const render: RenderState = { done: 0, total, status: 'running', stop: false };
+  runtime.render = render;
+  const giveBack = borrowEngine(engine, w, h);
+  if (master) engine.setOutput16(true);
   let streaming = false;
-  const fade = fadeOutSpan(C0.P.scene.fadeStart, C0.P.scene.fadeLen) ?? undefined;
+  const fade = fadeOutSpan(C0.project.scene.fadeStart, C0.project.scene.fadeLen) ?? undefined;
   try {
-    await T.ensureAll([...new Set(clipSubjects(C0.P))]);
+    await targets.ensureAll([...new Set(clipSubjects(C0.project))]);
     if (master) {
       await serverJson(
-        await fetch('/master/start', {
+        await fetch(SERVER.masterStart, {
           method: 'POST',
           body: JSON.stringify({ w, h, fps, t0, t1, name, fade, song: SONG.id }),
         }),
       );
       streaming = true;
-    } else await serverJson(await fetch('/clear', { method: 'POST' }));
+    } else await serverJson(await fetch(SERVER.clearFrames, { method: 'POST' }));
     for (let f = 0; f < total; f++) {
       if (render.stop) throw new Error('stopped');
-      const t = t0 + f / fps,
-        C = RT.C ?? C0;
+      const t = t0 + f / fps;
+      const compiled = runtime.compiled ?? C0;
       await seekVideos(t);
-      drawFrame(E, C, T.TG, t, { sub, count, fps, passes });
+      drawFrame(engine, compiled, targets.gpuTargets, t, { sub, count, fps, passes });
       if (master) {
-        await serverJson(await fetch('/master/frame', { method: 'PUT', body: new Blob([E.readFrame16()]) }));
+        await serverJson(await fetch(SERVER.masterFrame, { method: 'PUT', body: new Blob([engine.readFrame16()]) }));
       } else await uploadJpegFrame(f, await jpegOf(canvas, 0.94));
       render.done = f + 1;
       onProgress?.(progressAfter(f + 1, total, started));
@@ -478,23 +496,26 @@ export async function renderRange(
     if (master) {
       streaming = false;
       const r = await serverJson<{ path?: string; delivery?: string; delivery_error?: string }>(
-        await fetch('/master/finish', { method: 'POST', body: JSON.stringify({ delivery: true }) }),
+        await fetch(SERVER.masterFinish, { method: 'POST', body: JSON.stringify({ delivery: true }) }),
       );
       render.file = r.path;
       render.delivery = r.delivery;
       if (r.delivery_error) throw new Error('the master is done, but the MP4 copy failed: ' + r.delivery_error);
     } else {
       const r = await serverJson<{ path?: string }>(
-        await fetch('/encode', { method: 'POST', body: JSON.stringify({ t0, t1, fps, name, fade, song: SONG.id }) }),
+        await fetch(SERVER.encode, {
+          method: 'POST',
+          body: JSON.stringify({ t0, t1, fps, name, fade, song: SONG.id }),
+        }),
       );
       render.file = r.path;
     }
     render.status = 'done';
   } catch (e) {
     render.status = 'error: ' + errMsg(e);
-    if (streaming) await fetch('/master/abort', { method: 'POST' }).catch(() => {});
+    if (streaming) await fetch(SERVER.masterAbort, { method: 'POST' }).catch(() => {});
   }
-  if (master) E.setOutput16(false);
+  if (master) engine.setOutput16(false);
   giveBack();
   return render;
 }
@@ -508,6 +529,6 @@ declare global {
     __studio3?: Runtime;
   }
 }
-RT.renderApi = { renderRange, measureRender, presets: renderPresets };
-// oxlint-disable-next-line no-underscore-dangle -- debug handle used by automated checks
-window.__studio3 = RT;
+runtime.renderApi = { renderRange, measureRender, presets: renderPresets };
+// oxlint-disable-next-line no-underscore-dangle
+window.__studio3 = runtime;

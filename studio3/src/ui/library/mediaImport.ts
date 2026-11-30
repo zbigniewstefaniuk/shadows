@@ -1,18 +1,15 @@
-/* Plain (non-React) media helpers: uploading files to the studio server and the AI depth estimate. */
+import { SERVER } from '../../constants.ts';
 import type { MediaItem } from '../../model/types.ts';
 import { errMsg } from '../../util.ts';
 
-/* /api/media replies */
 export interface MediaReply {
   media?: MediaItem[];
   entry?: MediaItem;
   error?: string;
 }
 
-/** rough RGB-D time: ~0.3 s per frame at up to 30 fps */
 const depthMinutes = (m: MediaItem) => Math.max(1, Math.round(((m.duration ?? 8) * 30 * 0.3) / 60));
 
-/* uploads live outside the component (plain async code; React Compiler only optimizes render logic) */
 export async function importFiles(
   files: File[],
   {
@@ -25,9 +22,9 @@ export async function importFiles(
     if (!/^(image|video)\//.test(file.type)) continue;
     setBusy(`Importing ${file.name}…`);
     try {
-      const url = '/api/media/upload?name=' + encodeURIComponent(file.name);
-      const res = await fetch(url, { method: 'POST', body: file }),
-        reply = (await res.json()) as MediaReply;
+      const url = SERVER.mediaUpload + '?name=' + encodeURIComponent(file.name);
+      const res = await fetch(url, { method: 'POST', body: file });
+      const reply = (await res.json()) as MediaReply;
       if (!res.ok || reply.error || !reply.media || !reply.entry) throw new Error(reply.error || res.statusText);
       setMedia(reply.media);
       setStatus(

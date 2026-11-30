@@ -1,17 +1,15 @@
-/* The output format: a quick Phone / Desktop / Square switch, more presets in a menu, and a custom size.
-   The format is part of the edit (undoable); the preview, the camera's cover framing and every render follow it. */
 import { useState } from 'react';
 import { Menu } from '@base-ui/react/menu';
 import { Dialog } from '@base-ui/react/dialog';
 import { useStudio, useProject } from '../store.ts';
-import { FORMAT_PRESETS, FORMAT_MAX, FORMAT_MIN, evenSize, formatPreset, ratioLabel } from '../model/project.ts';
+import { evenSize, formatPreset, ratioLabel } from '../model/project.ts';
 import type { Format } from '../model/types.ts';
+import { FORMAT_MAX, FORMAT_MIN, FORMAT_PRESETS } from '../constants.ts';
 
-/** a frame outline at the format's ratio, fitted in a 14 px box */
-export function FrameIcon({ w, h, size = 14 }: { w: number; h: number; size?: number }) {
-  const k = (size - 2) / Math.max(w, h),
-    fw = Math.max(3, w * k),
-    fh = Math.max(3, h * k);
+function FrameIcon({ w, h, size = 14 }: { w: number; h: number; size?: number }) {
+  const k = (size - 2) / Math.max(w, h);
+  const fw = Math.max(3, w * k);
+  const fh = Math.max(3, h * k);
   return (
     <svg className="frameicon" width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden>
       <rect x={(size - fw) / 2} y={(size - fh) / 2} width={fw} height={fh} rx="1.5" />
@@ -20,14 +18,14 @@ export function FrameIcon({ w, h, size = 14 }: { w: number; h: number; size?: nu
 }
 
 export function FormatPicker() {
-  const format = useProject(p => p.format),
-    edit = useStudio(s => s.edit),
-    setStatus = useStudio(s => s.setStatus);
+  const format = useProject(p => p.format);
+  const edit = useStudio(s => s.edit);
+  const setStatus = useStudio(s => s.setStatus);
   const [custom, setCustom] = useState(false);
-  const current = formatPreset(format),
-    quick = Object.entries(FORMAT_PRESETS).filter(([, p]) => p.quick),
-    more = Object.entries(FORMAT_PRESETS).filter(([, p]) => !p.quick),
-    onQuick = !!current && !!FORMAT_PRESETS[current].quick;
+  const current = formatPreset(format);
+  const quick = Object.entries(FORMAT_PRESETS).filter(([, p]) => p.quick);
+  const more = Object.entries(FORMAT_PRESETS).filter(([, p]) => !p.quick);
+  const onQuick = !!current && !!FORMAT_PRESETS[current].quick;
   const apply = (f: Format, name: string) => {
     if (f.w === format.w && f.h === format.h) return;
     edit(p => {
@@ -100,7 +98,6 @@ export function FormatPicker() {
   );
 }
 
-/* width × height in pixels, kept even and within the encoders' limits */
 function CustomFormat({
   format,
   onClose,
@@ -110,8 +107,8 @@ function CustomFormat({
   onClose: () => void;
   onApply: (f: Format) => void;
 }) {
-  const [w, setW] = useState(String(format.w)),
-    [h, setH] = useState(String(format.h));
+  const [w, setW] = useState(String(format.w));
+  const [h, setH] = useState(String(format.h));
   const f: Format = { w: evenSize(Number(w) || format.w), h: evenSize(Number(h) || format.h) };
   const submit = () => {
     onApply(f);
