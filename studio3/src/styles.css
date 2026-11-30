@@ -1383,6 +1383,57 @@ canvas.curve {
 .sh-title {
   flex: 1;
 }
+/* viewer: the selected emitter's draggable position handle */
+.emh {
+  position: absolute;
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+  cursor: move;
+  touch-action: none;
+  z-index: 2;
+}
+.emh i {
+  position: absolute;
+  inset: 4px;
+  border: 1.5px solid var(--yellow);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6);
+}
+.emh i::before,
+.emh i::after {
+  content: '';
+  position: absolute;
+  background: var(--yellow);
+  left: 50%;
+  top: 50%;
+}
+.emh i::before {
+  width: 26px;
+  height: 1px;
+  transform: translate(-50%, -50%);
+}
+.emh i::after {
+  width: 1px;
+  height: 26px;
+  transform: translate(-50%, -50%);
+}
+.emh span {
+  position: absolute;
+  left: 24px;
+  top: 4px;
+  white-space: nowrap;
+  font: 600 10px var(--font);
+  color: var(--yellow);
+  text-shadow: 0 1px 2px #000;
+  pointer-events: none;
+}
+.emh.idle {
+  opacity: 0.45;
+}
+.emh.drag i {
+  background: rgba(255, 214, 10, 0.18);
+}
 /* a collapsed group's one-line summary (emitter inspector) */
 .sh-sum {
   font-weight: 400;

@@ -6,6 +6,7 @@ import { Popup } from './controls/Popup.tsx';
 import { fmt, fmtBar, tBar, barT, BEAT, DUR, SONG, sectionAt, clamp } from '../model/song.ts';
 import { tearShare } from '../model/derive.ts';
 import { errMsg } from '../util.ts';
+import { EmitterHandle } from './EmitterHandle.tsx';
 
 /* The engine is a one-time, app-wide singleton with no teardown, so it is started once per page load
    (React's "initializing the application" pattern), not once per mount. */
@@ -61,6 +62,7 @@ export default function Viewer() {
           onPointerUp={onPointerUp}
         />
         <Hud />
+        <EmitterHandle canvasRef={canvasRef} />
         {engineError && (
           <div className="toast err" style={{ bottom: 'auto', top: 40 }}>
             Engine error: {engineError}

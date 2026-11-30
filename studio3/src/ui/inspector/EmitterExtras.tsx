@@ -59,7 +59,8 @@ const POOL_CAP = 262144;
 function useCompiled(e: Emitter) {
   const [, bump] = useState(0);
   useEffect(() => {
-    const id = window.setTimeout(() => bump(n => n + 1), 160);
+    // this emitter was just edited (or selected): look again once the runtime has recompiled it
+    const id = window.setTimeout(() => bump(n => n + (RT.C?.emitters.some(x => x.id === e.id) ? 1 : 2)), 160);
     return () => window.clearTimeout(id);
   }, [e]);
   return RT.C?.emitters.find(x => x.id === e.id) ?? null;
