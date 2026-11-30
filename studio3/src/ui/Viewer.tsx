@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
-import { useStudio, usePlay, playState, useProject } from '../store.ts';
+import { useStudio, usePlay, playState, useProject, studio } from '../store.ts';
+import { toggleLoop } from '../app/shortcuts.ts';
 import { RT, startRuntime, setPlaying, seek } from '../runtime.ts';
 import { Icon, I } from './controls/icons.tsx';
 import { Popup } from './controls/Popup.tsx';
@@ -55,6 +56,7 @@ export default function Viewer() {
     <div className="viewer">
       <div className="stage" style={{ '--ar': format.w / format.h }}>
         <canvas ref={canvasRef} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} />
+        <SafeGuides w={format.w} h={format.h} />
         <Hud />
         <EmitterHandle canvasRef={canvasRef} />
         {engineError && (
@@ -122,6 +124,9 @@ function Transport() {
     playing = usePlay(s => s.playing),
     quality = useStudio(s => s.view.quality),
     hud = useStudio(s => !!s.view.hud),
+    loop = useStudio(s => s.view.loop),
+    safe = useStudio(s => !!s.view.safe),
+    cinema = useStudio(s => !!s.view.cinema),
     setView = useStudio(s => s.setView),
     clips = useProject(p => p.clips);
   const cuts = [0, ...clips.slice(1).map(c => barT(c.start)), DUR];
@@ -156,6 +161,38 @@ function Transport() {
       </div>
       <div className="tr-quality">
         <button
+          className={'tb icon' + (loop ? ' on' : '')}
+          title={loop ? 'Looping · click to play through (L)' : 'Loop the selected clip (L)'}
+          onClick={() => toggleLoop(studio(), playState().t)}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden>
+            <path d="M3 9V7.5A2.5 2.5 0 0 1 5.5 5H13M11 3l2 2-2 2M13 7v1.5A2.5 2.5 0 0 1 10.5 11H3M5 13l-2-2 2-2" />
+          </svg>
+        </button>
+        <button
+          className={'tb icon' + (safe ? ' on' : '')}
+          title="Safe-zone guides (G)"
+          onClick={() => setView({ safe: !safe })}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden>
+            <rect x="2" y="2" width="12" height="12" rx="1.5" />
+            <rect x="4.5" y="4.5" width="7" height="7" rx="0.5" strokeDasharray="1.5 1.5" />
+          </svg>
+        </button>
+        <button
+          className={'tb icon' + (cinema ? ' on' : '')}
+          title={cinema ? 'Leave cinema mode (F or Esc)' : 'Cinema mode: the picture fills the window (F)'}
+          onClick={() => setView({ cinema: !cinema })}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden>
+            {cinema ? (
+              <path d="M6 2v4H2M10 2v4h4M6 14v-4H2M10 14v-4h4" />
+            ) : (
+              <path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4" />
+            )}
+          </svg>
+        </button>
+        <button
           className={'tb icon' + (hud ? ' on' : '')}
           title="Physics overlay: air speed, fall-off and tearing (H)"
           onClick={() => setView({ hud: !hud })}
@@ -171,6 +208,40 @@ function Transport() {
           onChange={v => setView({ quality: v === '4' ? 4 : v === '2' ? 2 : 1 })}
         />
       </div>
+    </div>
+  );
+}
+
+/* Safe-zone guides over the picture (G). Tall frames get the areas social apps cover with their own UI
+   (status bar and header on top, caption and buttons at the bottom, the action column on the right);
+   other frames get the classic title-safe (80%) and action-safe (90%) rectangles. */
+function SafeGuides({ w, h }: { w: number; h: number }) {
+  const on = useStudio(s => !!s.view.safe);
+  if (!on) return null;
+  return (
+    <div className="safe" aria-hidden>
+      {h > w ? (
+        <>
+          <div className="safe-zone top">
+            <span>App header</span>
+          </div>
+          <div className="safe-zone bottom">
+            <span>Caption and buttons</span>
+          </div>
+          <div className="safe-zone right">
+            <span>Actions</span>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="safe-rect action">
+            <span>Action safe</span>
+          </div>
+          <div className="safe-rect title">
+            <span>Title safe</span>
+          </div>
+        </>
+      )}
     </div>
   );
 }

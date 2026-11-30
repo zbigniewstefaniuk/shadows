@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { useStudio, useProject } from '../store.ts';
 import { Dialog } from '@base-ui/react/dialog';
 import { Popup } from './controls/Popup.tsx';
@@ -14,6 +14,7 @@ import {
 } from '../runtime.ts';
 import { barT, tBar, DUR, fmt, SECTIONS } from '../model/song.ts';
 import type { Clip } from '../model/types.ts';
+import { ratioLabel } from '../model/project.ts';
 
 /** 3 h 05 min · 12 min · 40 s */
 const fmtDur = (s: number) => {
@@ -21,6 +22,24 @@ const fmtDur = (s: number) => {
   if (s >= 90) return `${Math.round(s / 60)} min`;
   return `${Math.max(1, Math.round(s))} s`;
 };
+
+/* the last range and quality you rendered with, remembered across sessions */
+const LAST_KEY = 'wyhi-studio3-render';
+function lastChoice(): { range: string; quality: RenderPresetName } {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(LAST_KEY) || 'null');
+    if (v && typeof v === 'object' && 'range' in v && 'quality' in v) {
+      const { range, quality } = v as { range: unknown; quality: unknown };
+      if (typeof range === 'string' && (quality === 'draft' || quality === 'final' || quality === 'master'))
+        return { range, quality };
+    }
+  } catch {
+    /* fall through */
+  }
+  return { range: 'song', quality: 'draft' };
+}
+const rememberChoice = (range: string, quality: RenderPresetName) =>
+  localStorage.setItem(LAST_KEY, JSON.stringify({ range, quality }));
 
 /** the chosen range in seconds, clipped to the song */
 function rangeSeconds(range: string, selectedClip: Clip | undefined): [t0: number, t1: number] {
@@ -42,8 +61,9 @@ export function RenderSheet({ onClose }: { onClose: () => void }) {
     ...(selectedClip ? { clip: 'Selected clip' } : {}),
     ...Object.fromEntries(SECTIONS.map(([a, , n], k) => ['s' + k, `${n} (${fmt(barT(Math.max(a, tBar(0))))})`])),
   };
-  const [range, setRange] = useState('song'),
-    [quality, setQuality] = useState<RenderPresetName>('draft'),
+  const last = lastChoice();
+  const [range, setRange] = useState(last.range in ranges ? last.range : 'song'),
+    [quality, setQuality] = useState<RenderPresetName>(last.quality),
     [name, setName] = useState(project.variant === 'experts' ? 'Experts Only' : 'Where Your Heart Is');
   const [progress, setProgress] = useState<RenderProgress | null>(null),
     [result, setResult] = useState<RenderState | null>(null),
@@ -56,12 +76,28 @@ export function RenderSheet({ onClose }: { onClose: () => void }) {
     frames = Math.round((t1 - t0) * preset.fps),
     isMaster = 'output' in preset && preset.output === 'prores',
     secondsPerFrame = perFrame[quality];
-  const measure = async () => {
+  /* the time estimate measures two real frames on this computer; it runs by itself for each quality you pick */
+  const measure = async (q: RenderPresetName) => {
     setMeasuring(true);
-    const seconds = await measureRender(preset, (t0 + t1) / 2);
-    if (seconds != null) setPerFrame(m => ({ ...m, [quality]: seconds }));
+    const seconds = await measureRender(presets[q], (t0 + t1) / 2);
+    if (seconds != null) setPerFrame(m => ({ ...m, [q]: seconds }));
     setMeasuring(false);
   };
+  const pickQuality = (q: RenderPresetName) => {
+    setQuality(q);
+    rememberChoice(range, q);
+    if (perFrame[q] == null && !measuring) void measure(q);
+  };
+  const pickRange = (r: string) => {
+    setRange(r);
+    rememberChoice(r, quality);
+  };
+  /* measure the starting quality once, when the sheet opens (an Effect Event reads the current quality) */
+  const measureOnOpen = useEffectEvent(() => void measure(quality));
+  useEffect(() => {
+    const timer = setTimeout(() => measureOnOpen(), 150);
+    return () => clearTimeout(timer);
+  }, []);
   const start = async () => {
     setResult(null);
     setProgress({ done: 0, total: frames });
@@ -83,12 +119,13 @@ export function RenderSheet({ onClose }: { onClose: () => void }) {
         <Dialog.Popup className="sheet">
           <Dialog.Title className="sheet-title">Render movie</Dialog.Title>
           <Dialog.Description className="sheet-desc">
-            Frames are rendered here and encoded with the song by the studio server into the “renders” folder.
+            {ratioLabel(project.format)} · {preset.w}×{preset.h}. Rendered here and saved with the song into the
+            “renders” folder.
           </Dialog.Description>
           <div className="row">
             <div className="lab static">Range</div>
             <div className="ctl">
-              <Popup value={range} options={ranges} onChange={setRange} />
+              <Popup value={range} options={ranges} onChange={pickRange} />
             </div>
           </div>
           <div className="row">
@@ -102,7 +139,7 @@ export function RenderSheet({ onClose }: { onClose: () => void }) {
                     string
                   >
                 }
-                onChange={setQuality}
+                onChange={pickQuality}
               />
             </div>
           </div>
@@ -137,7 +174,7 @@ export function RenderSheet({ onClose }: { onClose: () => void }) {
               {secondsPerFrame != null ? (
                 `≈ ${fmtDur(secondsPerFrame * frames)} (${secondsPerFrame.toFixed(2)} s a frame on this computer)`
               ) : (
-                <button className="tb" disabled={busy || measuring} onClick={() => void measure()}>
+                <button className="tb" disabled={busy || measuring} onClick={() => void measure(quality)}>
                   {measuring ? 'Measuring…' : 'Measure'}
                 </button>
               )}

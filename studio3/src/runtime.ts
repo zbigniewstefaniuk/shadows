@@ -13,7 +13,7 @@ import {
   type Targets,
 } from './engine/bridge.ts';
 import { useStudio, usePlay, type PlayState, type Quality } from './store.ts';
-import { DUR, SONG, clamp, fadeOutGain, fadeOutSpan } from './model/song.ts';
+import { DUR, SONG, barT, clamp, fadeOutGain, fadeOutSpan } from './model/song.ts';
 import type { Format, Project, Variant } from './model/types.ts';
 import { PHONE, formatPreset } from './model/project.ts';
 import { errMsg } from './util.ts';
@@ -249,6 +249,17 @@ function followAudio(play: PlayState, audio: HTMLAudioElement) {
     scene = useStudio.getState().project?.scene;
   play.setT(t);
   audio.volume = scene ? fadeOutGain(scene.fadeStart, scene.fadeLen, t) : 1;
+  /* looping a clip or section: jump back to its start at its end */
+  const span = useStudio.getState().view.loop;
+  if (span) {
+    const a = Math.max(0, barT(span.a)),
+      b = Math.min(DUR - 0.02, barT(span.b));
+    if (t >= b || t < a - 0.25) {
+      audio.currentTime = a;
+      play.setT(a);
+      return;
+    }
+  }
   if (audio.ended || t >= DUR - 0.02) setPlaying(false);
 }
 function drawPreview(interacting: boolean) {

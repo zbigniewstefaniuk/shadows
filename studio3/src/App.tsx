@@ -30,7 +30,12 @@ export default function App() {
     );
   return (
     <div
-      className={'app' + (view.showLibrary ? '' : ' nolib') + (view.showInspector ? '' : ' noins')}
+      className={
+        'app' +
+        (view.showLibrary ? '' : ' nolib') +
+        (view.showInspector ? '' : ' noins') +
+        (view.cinema ? ' cinema' : '')
+      }
       style={{ '--tlh': (view.tlh || 340) + 'px' }}
     >
       <Toolbar />

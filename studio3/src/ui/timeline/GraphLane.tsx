@@ -14,6 +14,7 @@ import { LANE, NO_KEYS, type Box, type ClientPoint, type NumFn, type OpenKeyMenu
 import { followPointer, lanePoint } from './pointer.ts';
 import { SelectionBox } from './SelectionBox.tsx';
 import { LaneHead } from './LaneHead.tsx';
+import { TrackNav } from './OverviewLane.tsx';
 
 /* the curve is plotted between GRAPH_TOP and GRAPH_BOT px from the lane's edges */
 const GRAPH_TOP = 22,
@@ -195,7 +196,11 @@ export function GraphLane({
         hint="Graph · double-click to add a key, drag to move, Shift locks the axis, Alt skips snapping · click the name to fold the lane"
         open
         onToggle={onCollapse}
-      />
+      >
+        <div className="lh-tools" onClick={e => e.stopPropagation()}>
+          <TrackNav path={path} keys={keys ?? null} />
+        </div>
+      </LaneHead>
       <canvas className="curve" ref={canvasRef} />
       {keys.map((k, i) => {
         const on = selectedKeyIds.includes(k.id);

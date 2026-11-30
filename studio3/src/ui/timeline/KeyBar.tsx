@@ -2,14 +2,14 @@
 import { studio } from '../../store.ts';
 import type { EasePreset } from '../../model/ease.ts';
 
-/** [ease, button label, shortcut] */
+/** [ease, button label, shortcut, the key shape it gives (as drawn on the tracks)] */
 const EASE_BUTTONS = [
-  ['easy', 'Easy ease', 'F9'],
-  ['in', 'In', '⇧F9'],
-  ['out', 'Out', '⌃⇧F9'],
-  ['linear', 'Linear', ''],
-  ['hold', 'Hold', ''],
-] satisfies [EasePreset | 'hold', string, string][];
+  ['easy', 'Easy ease', 'F9', 'ease'],
+  ['in', 'In', '⇧F9', 'ease'],
+  ['out', 'Out', '⌃⇧F9', 'ease'],
+  ['linear', 'Linear', '', 'lin'],
+  ['hold', 'Hold', '', 'hold'],
+] satisfies [EasePreset | 'hold', string, string, string][];
 
 export function KeyBar({ selectedKeyIds }: { selectedKeyIds: string[] }) {
   return (
@@ -18,12 +18,13 @@ export function KeyBar({ selectedKeyIds }: { selectedKeyIds: string[] }) {
         {selectedKeyIds.length} {selectedKeyIds.length > 1 ? 'keys' : 'key'}
       </span>
       <div className="seg small">
-        {EASE_BUTTONS.map(([ease, label, shortcut]) => (
+        {EASE_BUTTONS.map(([ease, label, shortcut, shape]) => (
           <button
             key={ease}
             title={`${label}${shortcut ? ' (' + shortcut + ')' : ''}`}
             onClick={() => studio().setKeysEase(selectedKeyIds, ease)}
           >
+            <i className={'kshape ' + shape} aria-hidden />
             {label}
           </button>
         ))}

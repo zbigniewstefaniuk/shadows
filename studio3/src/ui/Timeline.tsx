@@ -81,6 +81,7 @@ export default function Timeline() {
             emitters={project.emitters}
             paths={animated}
             toX={toX}
+            toBar={toBar}
             width={width}
             selectedKeyIds={selectedKeyIds}
             graphPath={graphPath}
@@ -148,6 +149,13 @@ export default function Timeline() {
               <LaneHead title="Emitters" meta="none yet" hint="Add one from the Library or with “Add emitter”" />
               <div className="lane-empty">Add an emitter from the Library or with “Add emitter”</div>
             </div>
+          )}
+          {view.loop && (
+            <div
+              className="loop-band"
+              style={{ left: toX(view.loop.a), width: toX(view.loop.b) - toX(view.loop.a) }}
+              title="Looping this span (L stops)"
+            />
           )}
           <div className="playhead" ref={playheadRef} />
         </div>

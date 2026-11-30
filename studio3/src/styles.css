@@ -1,4 +1,6 @@
 :root {
+  /* the timeline's pinned track-header column (layout.ts HEAD) */
+  --head: 188px;
   /* surfaces, darkest to lightest: window → panel → raised → field */
   --win: #08080a;
   --bar: #0e0e11;
@@ -875,6 +877,15 @@ optgroup {
   border-bottom: 1px solid var(--sep);
   flex: none;
   background: var(--panel);
+  /* narrow windows: scroll sideways instead of squeezing the buttons into each other */
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tl-bar > * {
+  flex: none;
+}
+.tl-bar > .spacer {
+  flex: 1;
 }
 .tl-bar .tb {
   height: 26px;
@@ -920,7 +931,7 @@ optgroup {
 }
 .lane-empty {
   position: absolute;
-  left: 172px;
+  left: calc(var(--head) + 16px);
   top: 50%;
   transform: translateY(-50%);
   color: var(--t3);
@@ -941,7 +952,7 @@ optgroup {
   position: absolute;
   left: 0;
   top: 0;
-  width: 156px;
+  width: var(--head);
   height: 2000px;
   padding: 6px 10px 0 14px;
   background: var(--panel);
@@ -1426,16 +1437,19 @@ canvas.curve {
 .lane.ov {
   background: rgba(255, 255, 255, 0.012);
 }
+/* keyframe tracks (dope sheet) */
 .ovrow {
   position: absolute;
   left: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.035);
 }
 .ovrow:hover {
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(255, 255, 255, 0.025);
 }
 .ovrow.on {
-  background: rgba(255, 214, 10, 0.06);
+  background: rgba(255, 210, 74, 0.05);
 }
+/* the track header, pinned in the header column */
 .ovname {
   position: sticky;
   left: 0;
@@ -1444,40 +1458,226 @@ canvas.curve {
   height: 0;
   overflow: visible;
 }
-.ovname span {
+.ovname > .trk {
   position: absolute;
-  left: 14px;
+  left: 0;
   top: 0;
-  width: 136px;
-  font-size: 10.5px;
-  line-height: 17px;
-  color: var(--t2);
+  width: var(--head);
+  height: 28px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto 18px;
+  grid-template-rows: 14px 12px;
+  column-gap: 2px;
+  align-items: center;
+  padding: 1px 4px 1px 14px;
+  background: var(--panel);
+  border-right: 1px solid var(--sep2);
+  box-shadow: 6px 0 14px -8px rgba(0, 0, 0, 0.7);
+}
+.ovname > .trk::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--tone-anim);
+  opacity: 0.35;
+}
+.ovrow.on .ovname > .trk::before {
+  opacity: 1;
+}
+.trk-name {
+  grid-column: 1;
+  grid-row: 1;
+  border: 0;
+  background: none;
+  padding: 0;
+  text-align: left;
+  font: 500 11px var(--font);
+  color: var(--t1);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   cursor: pointer;
 }
-.ovname span:hover {
-  color: var(--t1);
+.trk-name:hover {
+  color: #fff;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
-.ovrow.on .ovname span {
+.ovrow.on .trk-name {
   color: var(--yellow);
 }
+.trk-val {
+  grid-column: 1;
+  grid-row: 2;
+  font: 500 10px var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--t3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ovname > .trk .kfnav {
+  grid-column: 2 / 4;
+  grid-row: 1 / 3;
+}
+.trk-more {
+  grid-column: 4;
+  grid-row: 1 / 3;
+  width: 18px;
+  height: 22px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--t3);
+  font: 700 12px/1 var(--font);
+  padding: 0;
+  cursor: default;
+}
+.trk-more:hover,
+.trk-more[data-popup-open] {
+  background: var(--hover);
+  color: var(--t1);
+}
+/* where the value changes between two keys */
+.ovspan {
+  position: absolute;
+  top: 50%;
+  height: 4px;
+  margin-top: -2px;
+  border-radius: 2px;
+  background: rgba(255, 210, 74, 0.22);
+  pointer-events: none;
+}
+.ovspan.hold {
+  background: repeating-linear-gradient(90deg, rgba(255, 210, 74, 0.25) 0 4px, transparent 4px 7px);
+}
+/* keys, shaped by interpolation (After Effects style): ◆ linear, ⧗ ease, ■ hold */
 .ovkey {
   position: absolute;
   top: 50%;
-  width: 8px;
-  height: 8px;
-  margin: -4px 0 0 -4px;
-  transform: rotate(45deg);
-  background: rgba(255, 214, 10, 0.75);
-  border: 1px solid rgba(0, 0, 0, 0.5);
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  background: var(--yellow);
+  border: 1px solid rgba(0, 0, 0, 0.55);
   cursor: ew-resize;
   z-index: 2;
 }
+.ovkey.lin {
+  transform: rotate(45deg) scale(0.85);
+}
+.ovkey.ease {
+  border: 0;
+  background: none;
+}
+.ovkey.ease::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--yellow);
+  clip-path: polygon(0 0, 100% 0, 60% 50%, 100% 100%, 0 100%, 40% 50%);
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.8));
+}
+.ovkey.hold {
+  width: 9px;
+  height: 9px;
+  margin: -4.5px 0 0 -4.5px;
+  background: var(--orange);
+}
+.ovkey:hover {
+  filter: brightness(1.2);
+}
 .ovkey.on {
   background: #fff;
-  box-shadow: 0 0 0 2px var(--blue);
+  box-shadow:
+    0 0 0 2px var(--blue),
+    0 0 8px rgba(77, 141, 255, 0.6);
+}
+.ovkey.ease.on {
+  background: none;
+  box-shadow: none;
+}
+.ovkey.ease.on::before {
+  background: #fff;
+  filter: drop-shadow(0 0 2px var(--blue)) drop-shadow(0 0 1px var(--blue));
+}
+/* the stretch bar over a multi-key selection */
+.stretch {
+  position: absolute;
+  top: 7px;
+  height: 14px;
+  border-radius: 4px;
+  background: rgba(77, 141, 255, 0.22);
+  border: 1px solid rgba(77, 141, 255, 0.8);
+  z-index: 3;
+  cursor: grab;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+}
+.stretch:active {
+  cursor: grabbing;
+}
+.stretch-label {
+  font: 600 9.5px var(--font);
+  color: #cfe0ff;
+  white-space: nowrap;
+  overflow: hidden;
+  padding: 0 10px;
+  pointer-events: none;
+}
+.stretch-h {
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  width: 8px;
+  background: var(--blue);
+  cursor: ew-resize;
+}
+.stretch-h.l {
+  left: -1px;
+  border-radius: 4px 0 0 4px;
+}
+.stretch-h.r {
+  right: -1px;
+  border-radius: 0 4px 4px 0;
+}
+.lane.ov {
+  cursor: crosshair;
+}
+.lane.ov .ovkey,
+.lane.ov .ovname {
+  cursor: default;
+}
+.lane.ov .ovkey {
+  cursor: ew-resize;
+}
+/* the graph lane's header tools (◀ ◆ ▶) */
+.lh-tools {
+  margin-top: 4px;
+  display: flex;
+}
+/* key-shape icons in the selected-keys toolbar */
+.kshape {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 5px;
+  vertical-align: -0.5px;
+  background: var(--yellow);
+}
+.kshape.lin {
+  transform: rotate(45deg) scale(0.85);
+}
+.kshape.ease {
+  clip-path: polygon(0 0, 100% 0, 60% 50%, 100% 100%, 0 100%, 40% 50%);
+}
+.kshape.hold {
+  background: var(--orange);
 }
 .lane.graph {
   background: linear-gradient(rgba(255, 214, 10, 0.018), transparent);
@@ -2650,4 +2850,122 @@ canvas.curve {
 .keys-text {
   color: var(--t1);
   font-weight: 500;
+}
+
+/* ---------- batch 2: cinema mode, safe zones, loop, magnet, drag highlight ---------- */
+/* cinema mode (F): only the picture and its transport */
+.app.cinema {
+  grid-template-areas: 'view';
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  padding: 0;
+}
+.app.cinema > .toolbar,
+.app.cinema > .library,
+.app.cinema > .inspector,
+.app.cinema > .timeline {
+  display: none;
+}
+.app.cinema > .viewer {
+  border-radius: 0;
+  border: 0;
+  background: #000;
+}
+.app.cinema .toast {
+  bottom: 80px;
+}
+/* safe-zone guides, laid over the canvas at exactly its size */
+.safe {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: min(100cqw, 100cqh * var(--ar, 0.5625));
+  height: min(100cqh, 100cqw / var(--ar, 0.5625));
+  pointer-events: none;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.safe-zone {
+  position: absolute;
+  background: rgba(77, 141, 255, 0.14);
+  border: 1px dashed rgba(140, 180, 255, 0.7);
+}
+.safe-zone.top {
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 11%;
+  border-top: 0;
+  border-left: 0;
+  border-right: 0;
+}
+.safe-zone.bottom {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 22%;
+  border-bottom: 0;
+  border-left: 0;
+  border-right: 0;
+}
+.safe-zone.right {
+  right: 0;
+  top: 40%;
+  bottom: 22%;
+  width: 15%;
+  border-right: 0;
+}
+.safe-rect {
+  position: absolute;
+  border: 1px dashed rgba(140, 180, 255, 0.75);
+}
+.safe-rect.action {
+  inset: 5%;
+}
+.safe-rect.title {
+  inset: 10%;
+}
+.safe span {
+  position: absolute;
+  left: 6px;
+  top: 4px;
+  font: 600 9.5px var(--font);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(190, 215, 255, 0.95);
+  text-shadow: 0 1px 2px #000;
+}
+/* the looped span on the timeline */
+.loop-band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(61, 220, 132, 0.07);
+  border-left: 1px solid rgba(61, 220, 132, 0.7);
+  border-right: 1px solid rgba(61, 220, 132, 0.7);
+  pointer-events: none;
+  z-index: 6;
+}
+.tr-quality .tb.icon.on {
+  color: var(--yellow);
+}
+/* snapping: the magnet, and its grid dimmed while it is off */
+.tb.magnet.on {
+  color: var(--blue);
+  background: rgba(77, 141, 255, 0.14);
+}
+.tb.magnet:not(.on) + .seg {
+  opacity: 0.45;
+}
+/* dragging a photo, video or element: the image track shows where it may go */
+body.dragging-subject .lane.clips .clip {
+  outline: 1px dashed rgba(140, 180, 255, 0.6);
+  outline-offset: -2px;
+}
+.drop-hint {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 10.5px;
+  color: var(--t3);
+  line-height: 1.4;
 }
