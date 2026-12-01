@@ -7,7 +7,7 @@ A fan motion-graphics film for John Summit's "Where Your Heart Is". **studio3** 
 - No comments in code: no docstrings, no CSS or GLSL comments either. Self-documenting names. The only exception is an `oxlint-disable-next-line <rule>` directive.
 - One constants file, `src/constants.ts`, is the single source of truth. It holds:
   - formats (`PHONE_FORMAT`, `FORMAT_PRESETS`);
-  - the film song (`FILM_SONG_BPM`, `FILM_SONG_FIRST_DOWNBEAT`);
+  - the variant's song id (`VARIANT_SONG_ID`) and `MAX_BEATS_PER_BAR` (tempo, downbeat and sections live in each song's `song.json`);
   - particle counts (`MAX_PARTICLES`, `PARTICLES_PER_QUALITY`);
   - timeline layout, timings and limits;
   - server endpoints (`SERVER.*`, `ASSETS.*`) and storage keys;
@@ -32,7 +32,8 @@ A fan motion-graphics film for John Summit's "Where Your Heart Is". **studio3** 
 | Frame drawing, passes, motion blur, 16-bit output | `src/engine/frame.ts` |
 | Transitions, camera moves, looks | `src/model/transitions.ts`, `project.ts` (`TRANS`, `CAMP`, `LOOKS`) |
 | Camera float (continuous drift on every clip) | `addCameraFloat` in `src/model/derive.ts`, tuning `CAMERA_FLOAT` in `src/constants.ts`, sliders `float` / `floatSpeed` in `project.ts` |
-| Song tempo / bars / sections (133.92 BPM, bar 0 at 0.36 s) | `src/model/song.ts`, beat pulse `src/model/pulse.ts` |
+| Song tempo / bars / sections (read from `assets/songs/<id>/song.json` by `setSong`; the film song `wyhi`: 133.92 BPM, bar 0 at 0.36 s, 4 beats per bar, 192.737 s) | `src/model/song.ts`, beat pulse `src/model/pulse.ts`. Every song, the film's included, is a library folder `assets/songs/<id>/` (`song.json`, `track.wav`, `track.m4a`, `track.original.wav`, `song-edit.json`) |
+| Emitter rate source (Manual, or follows layer / camera / its own path speed from `rateStartMph` to `rateFullMph`; old `trigger`/`trigMph`/`trigRamp` saves migrate in `sanitize()`) | `EMITTER_GROUPS` in `src/model/project.ts`, rate column of the emitter table in `src/model/derive.ts`, UI `src/ui/inspector/EmitterPanel.tsx` |
 | Keyframes, interpolation, easing | `src/store/slices/keyframes.ts`, `src/model/ease.ts` |
 | Editor state (clips, emitters, params, undo) | `src/store/slices/*.ts`, `src/store/types.ts`, persistence `src/store/persistence.ts` |
 | Render presets (draft/final/master), render loop, `window.__studio3` | `src/runtime.ts` (`renderPresets`, `renderRange`) |
@@ -46,7 +47,7 @@ A fan motion-graphics film for John Summit's "Where Your Heart Is". **studio3** 
 | Text / Logo / Logo over photo elements (a clip's `subject` is the element's JSON, which is also the target-cache key; old ids `title`/`js`/`eo`/`logo`/`combo` migrate at load) | `src/model/elements.ts`, fields `src/ui/inspector/ElementFields.tsx`, sampling `maskTarget` in `src/targets/shapes.ts` (bright pixels = particles, red = accent, black = photo window). The Experts logo is the library image `experts_only_logo` (source `assets/logos/experts_only_logo.png`) |
 | HTTP API, encode, ProRes master, media library, depth jobs | `tools/studio_server.py` (every route is in the `ROUTES` table at the bottom) |
 | AI depth (Depth Anything V2) / real scale (Depth Pro → `<id>_geo.json`) / optical-flow push / fg-bg bake (unused by the studio) | `tools/make_depth.py`, `tools/make_geo.py`, `tools/make_flow.py`, `tools/bake_layers.py`; they run in the `D:\depth-ai\venv` Python |
-| Song analysis / bar-exact edits (repeat bars, restore) | `tools/song_analyse.py`, `tools/song_edit.py` |
+| Song analysis / bar-exact edits (repeat bars, restore) | `tools/song_analyse.py`, `tools/song_edit.py --song <id>` |
 
 The biggest files are `project.ts`, `engine.ts`, `derive.ts`, `runtime.ts` and `glsl.ts`. **Do not read them whole.**
 
@@ -69,7 +70,7 @@ REACT_COMPILER_LOG=1 npx vite build         # show components React Compiler ski
 - Benchmark and probe the server against a throw-away copy: a temp root with `assets/media.json` = `[]`, started on another port such as 8792. Never test against the real 8771.
 
 ## Restart the studio server safely
-Use `~/.claude/skills/wyhi-studio/scripts/restart-server.ps1`. It refuses to run while a render is writing frames or a depth job is running, kills only `studio_server.py`, restarts it hidden and prints the media count. Run `python -I -m py_compile tools/studio_server.py` first.
+Use `~/.claude/skills/wyhi-studio/scripts/restart-server.ps1`. It refuses to run while a render is writing frames or a depth job is running, kills only the 8771 `studio_server.py` (worktree servers on other ports keep running), restarts it hidden as `studio_server.py <film_dir> <frames_dir> 8771` and prints the media count. Run `python -I -m py_compile tools/studio_server.py` first.
 
 ## Verify in the browser (no screenshots needed for logic)
 `window.__studio3` (`runtime` in runtime.ts) exposes:
