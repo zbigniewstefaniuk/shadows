@@ -94,7 +94,7 @@ const FILM_ELEMENTS: Record<FilmElement, ClipElement> = {
   combo: { kind: 'logoPhoto', logo: EXPERTS_LOGO_MEDIA_ID, photo: COMBO_PHOTO },
 };
 
-export const FILM_SUBJECTS: Record<FilmElement, string> = {
+const FILM_SUBJECTS: Record<FilmElement, string> = {
   title: elementSubject(FILM_ELEMENTS.title),
   js: elementSubject(FILM_ELEMENTS.js),
   eo: elementSubject(FILM_ELEMENTS.eo),

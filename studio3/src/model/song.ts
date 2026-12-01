@@ -66,14 +66,21 @@ export const fmtBar = (b: number) => {
   const beat = Math.floor((b - bb) * BEATS_PER_BAR + 1e-6);
   return `${bb + 1}.${beat + 1}`;
 };
-type Section = [start: number, end: number, label: string, kind: SectionKind];
+export type Section = [start: number, end: number, label: string, kind: SectionKind];
+export const songSeconds = (map: SongMap, seconds?: number) => (seconds && seconds > 1 ? seconds : map.duration);
+export function songSections(map: SongMap, seconds: number): Section[] {
+  const bar = map.beatsPerBar * (60 / map.bpm);
+  const list = [...map.sections].sort((a, b) => a.bar - b.bar);
+  return list.map((s, k): Section => [
+    k === 0 ? (0 - map.t0) / bar : s.bar,
+    k === list.length - 1 ? (seconds - map.t0) / bar : list[k + 1].bar,
+    s.label,
+    s.kind,
+  ]);
+}
 export const SECTIONS: Section[] = [];
 function buildSections() {
-  const list = [...SONG.sections].sort((a, b) => a.bar - b.bar);
-  SECTIONS.length = 0;
-  list.forEach((s, k) =>
-    SECTIONS.push([k === 0 ? BAR_START : s.bar, k === list.length - 1 ? BAR_END : list[k + 1].bar, s.label, s.kind]),
-  );
+  SECTIONS.splice(0, SECTIONS.length, ...songSections(SONG, DUR));
 }
 buildSections();
 export function setSong(map: SongMap, seconds?: number) {
@@ -84,12 +91,12 @@ export function setSong(map: SongMap, seconds?: number) {
   BAR = BEATS_PER_BAR * BEAT;
   T0 = map.t0;
   BAR_START = tBar(0);
-  DUR = seconds && seconds > 1 ? seconds : map.duration;
+  DUR = songSeconds(map, seconds);
   BAR_END = tBar(DUR);
   buildSections();
 }
-export const dropStarts = (): number[] =>
-  SECTIONS.filter((s, k) => s[3] === 'drop' && SECTIONS[k - 1]?.[3] !== 'drop').map(s => s[0]);
+export const dropStarts = (sections: readonly Section[]): number[] =>
+  sections.filter((s, k) => s[3] === 'drop' && sections[k - 1]?.[3] !== 'drop').map(s => s[0]);
 export function fadeOutSpan(rulerBar: number, lenBars: number): [number, number] | null {
   return lenBars > 0 && Number.isFinite(rulerBar) ? [barT(rulerBar - 1), lenBars * BAR] : null;
 }

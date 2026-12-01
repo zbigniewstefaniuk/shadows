@@ -3,7 +3,7 @@ import { Checkbox } from '@base-ui/react/checkbox';
 import { useStudio, usePlay, playState, useProject } from '../../store.ts';
 import { paramSpec, sceneDefaults } from '../../model/project.ts';
 import { tBar } from '../../model/song.ts';
-import type { BoolSpec, ColorSpec, Key, ParamSpec, ParamValue, Scene, SelectSpec, Variant } from '../../model/types.ts';
+import type { BoolSpec, ColorSpec, Key, ParamSpec, ParamValue, Scene, SelectSpec } from '../../model/types.ts';
 import { Check } from './icons.tsx';
 import { KeyframeNav } from './KeyframeNav.tsx';
 import { numberFormat } from './numberFormat.ts';
@@ -36,11 +36,11 @@ function AnimatedRow({ path, label, override }: ParamRowProps) {
   return <RowBody path={path} label={label} override={override} value={value} t={t} keys={keys} />;
 }
 
-const DEFAULTS = new Map<Variant, Scene>();
-function defaultFor(path: string, spec: ParamSpec, variant: Variant): ParamValue {
+const DEFAULTS = new Map<string, Scene>();
+function defaultFor(path: string, spec: ParamSpec, accent: string): ParamValue {
   if (path.includes('.') || path.includes(':')) return spec.def;
-  let d = DEFAULTS.get(variant);
-  if (!d) DEFAULTS.set(variant, (d = sceneDefaults(variant)));
+  let d = DEFAULTS.get(accent);
+  if (!d) DEFAULTS.set(accent, (d = sceneDefaults(accent)));
   return path in d ? d[path] : spec.def;
 }
 const differs = (v: ParamValue, def: ParamValue, spec: ParamSpec) =>
@@ -68,13 +68,13 @@ function RowBody({
   const setParam = useStudio(s => s.setParam);
   const setFocus = useStudio(s => s.setFocusParam);
   const focus = useStudio(s => s.focusParam);
-  const variant = useProject(p => p.variant);
+  const accent = useProject(p => p.meta.accent.hex);
   if (!spec) return null;
   const now = () => animatedT ?? playState().t;
   const set = (v: ParamValue) => setParam(path, v, now());
   const keyList = keys && keys.length ? keys : null;
   const animated = !!keyList;
-  const def = defaultFor(path, spec, variant);
+  const def = defaultFor(path, spec, accent);
   const changed = !path.includes(':') && !animated && differs(value, def, spec);
   const rowClass =
     'row' + (animated ? ' animated' : '') + (focus === path && animated ? ' focus' : '') + (changed ? ' changed' : '');

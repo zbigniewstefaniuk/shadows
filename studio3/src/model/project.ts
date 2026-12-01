@@ -7,6 +7,8 @@ import {
   FORMAT_MAX,
   FORMAT_MIN,
   FORMAT_PRESETS,
+  NEW_PROJECT_NAME,
+  NEBULA_SUBJECT,
   PARTICLE_LIFE_GROUP,
   PHONE_FORMAT,
   SPRAY_DEFAULT_AMOUNT,
@@ -14,19 +16,20 @@ import {
   SPRAY_DEFAULT_LIFE,
   SPRAY_DEFAULT_SENSITIVITY,
   SPRAY_SHORTEST_LIFE,
-  VARIANT_SONG_ID,
 } from '../constants.ts';
 import {
   CONSTANT_SIZE_CURVE,
   DEFAULT_SIZE_CURVE,
   defaultColorStops,
   defaultFallOff,
+  hexToRgb,
+  isHex,
   readColorStops,
   readFallOff,
   readSizeCurve,
 } from './lifeCurves.ts';
-import { FILM_SUBJECTS, readSubject } from './elements.ts';
-import { SECTIONS, SONG, clamp, dropStarts } from './song.ts';
+import { elementSubject, readSubject } from './elements.ts';
+import { clamp, dropStarts, type Section } from './song.ts';
 import type {
   Anim,
   BoolSpec,
@@ -43,23 +46,16 @@ import type {
   ParamSpec,
   ParamValue,
   Project,
+  ProjectAccent,
+  ProjectMeta,
   RateSource,
   Scene,
   SelectSpec,
   TransKind,
-  Variant,
   VideoTrim,
 } from './types.ts';
 
-export interface VariantInfo {
-  title: string;
-  accent: [number, number, number];
-  hex: string;
-}
-export const VARIANTS: Record<Variant, VariantInfo> = {
-  wyhi: { title: 'Where Your Heart Is', accent: [1, 0.07, 0.14], hex: '#ff2a3d' },
-  experts: { title: 'Experts Only', accent: [0.62, 1, 0.2], hex: '#9dff3a' },
-};
+export const accentOf = (hex: string): ProjectAccent => ({ hex, rgb: hexToRgb(hex) });
 export const TRANS: Record<TransKind, string> = {
   none: 'Soft morph',
   gather: 'Gather',
@@ -1059,13 +1055,10 @@ const defaultsOf = (specs: ParamSpec[]) => {
   for (const p of specs) o[p.key] = p.def;
   return o;
 };
-export const sceneDefaults = (v: Variant): Scene => {
+export const sceneDefaults = (accent: string): Scene => {
   const o = defaultsOf(ALL_SCENE_PARAMS) as Scene;
-  o.cvcol = VARIANTS[v].hex;
-  o.spdcol = VARIANTS[v].hex;
-  if (v === 'experts') {
-    o.windMode = 'vortex';
-  }
+  o.cvcol = accent;
+  o.spdcol = accent;
   return o;
 };
 
@@ -1084,8 +1077,8 @@ const em = (name: string, o: Partial<Emitter>): EmitterDraft =>
     },
     o,
   );
-export const EMITTER_PRESETS: Record<EmitterPreset, (v: Variant) => EmitterDraft> = {
-  sparks: v =>
+export const EMITTER_PRESETS: Record<EmitterPreset, (accent: string) => EmitterDraft> = {
+  sparks: accent =>
     em('Sparks burst', {
       type: 'point',
       mode: 'explode',
@@ -1098,13 +1091,13 @@ export const EMITTER_PRESETS: Record<EmitterPreset, (v: Variant) => EmitterDraft
       psize: 1.1,
       opLife: 'fade',
       colorMode: 'gradient',
-      colorStops: defaultColorStops(VARIANTS[v].hex),
+      colorStops: defaultColorStops(accent),
       airRes: 2.4,
       gravity: -1.2,
       turb: 0.5,
       glow: 1,
     }),
-  dust: _v =>
+  dust: _accent =>
     em('Dust drift', {
       type: 'box',
       rate: 1200,
@@ -1127,7 +1120,7 @@ export const EMITTER_PRESETS: Record<EmitterPreset, (v: Variant) => EmitterDraft
       turb: 0.9,
       nscale: 0.5,
     }),
-  embers: v =>
+  embers: accent =>
     em('Embers rising', {
       type: 'box',
       rate: 2400,
@@ -1146,14 +1139,14 @@ export const EMITTER_PRESETS: Record<EmitterPreset, (v: Variant) => EmitterDraft
       colorMode: 'gradient',
       colorStops: [
         { at: 0, color: '#ffd9a0' },
-        { at: 1, color: VARIANTS[v].hex },
+        { at: 1, color: accent },
       ],
       gravity: 0.6,
       airRes: 0.8,
       turb: 0.9,
       glow: 1.3,
     }),
-  ring: v =>
+  ring: accent =>
     em('Shockwave ring', {
       type: 'disc',
       mode: 'explode',
@@ -1170,12 +1163,12 @@ export const EMITTER_PRESETS: Record<EmitterPreset, (v: Variant) => EmitterDraft
       psize: 1.2,
       opLife: 'fade',
       colorMode: 'gradient',
-      colorStops: defaultColorStops(VARIANTS[v].hex),
+      colorStops: defaultColorStops(accent),
       airRes: 1.6,
       turb: 0.3,
       glow: 1.4,
     }),
-  logo: v =>
+  logo: accent =>
     em('Logo trace', {
       type: 'logo',
       rate: 9000,
@@ -1186,11 +1179,11 @@ export const EMITTER_PRESETS: Record<EmitterPreset, (v: Variant) => EmitterDraft
       psize: 0.9,
       opLife: 'inout',
       colorMode: 'gradient',
-      colorStops: defaultColorStops(VARIANTS[v].hex),
+      colorStops: defaultColorStops(accent),
       turb: 0.7,
       glow: 1.2,
     }),
-  shed: _v =>
+  shed: _accent =>
     em('Image shed', {
       type: 'layer',
       rate: 7000,
@@ -1206,7 +1199,7 @@ export const EMITTER_PRESETS: Record<EmitterPreset, (v: Variant) => EmitterDraft
       turb: 0.8,
       glow: 1,
     }),
-  flyoff: v =>
+  flyoff: accent =>
     em('Speed fly-off', {
       type: 'layer',
       rate: 12000,
@@ -1225,7 +1218,7 @@ export const EMITTER_PRESETS: Record<EmitterPreset, (v: Variant) => EmitterDraft
       colorStops: [
         { at: 0, color: '#ffffff' },
         { at: 0.25, color: '#ffffff' },
-        { at: 1, color: VARIANTS[v].hex },
+        { at: 1, color: accent },
       ],
       airRes: 1.4,
       turb: 0.7,
@@ -1243,41 +1236,13 @@ export const EMITTER_PRESET_LABELS: Record<EmitterPreset, string> = {
 };
 
 type V2Speed = 'still' | 'cruise' | 'fast' | 'overdrive' | 'accel' | 'brake';
-type Row = [subject: string, trans: TransKind, camera: CameraMove, look: LookKind, wind: V2Speed];
-const ROWS: Record<Variant, Row[]> = {
-  wyhi: [
-    ['nebula', 'none', 'drift', 'mono', 'still'],
-    [FILM_SUBJECTS.title, 'gather', 'push', 'mono', 'cruise'],
-    ['p1', 'gather', 'orbit-right', 'mono', 'cruise'],
-    ['p1', 'none', 'bullet-time', 'mono', 'still'],
-    ['p6', 'supernova', 'swing-out', 'vibrance', 'fast'],
-    ['p5', 'vortex', 'crane-down', 'colour', 'overdrive'],
-    ['v1', 'stream', 'orbit-left', 'colour', 'fast'],
-    [FILM_SUBJECTS.logo, 'gather', 'pull-out', 'vibrance', 'brake'],
-    ['p7', 'dissolve', 'float', 'warm', 'still'],
-    ['p3', 'gather', 'orbit-right', 'mono', 'cruise'],
-    ['p9', 'gather', 'float', 'cool', 'cruise'],
-    ['p8', 'vortex', 'orbit-left', 'colour', 'still'],
-    ['p1', 'gather', 'fly-in', 'mono', 'accel'],
-    [FILM_SUBJECTS.combo, 'supernova', 'swing-out', 'vibrance', 'overdrive'],
-  ],
-  experts: [
-    ['nebula', 'none', 'drift', 'cool', 'still'],
-    [FILM_SUBJECTS.eo, 'gather', 'push', 'vibrance', 'cruise'],
-    [FILM_SUBJECTS.logo, 'gather', 'orbit-right', 'vibrance', 'cruise'],
-    [FILM_SUBJECTS.logo, 'none', 'bullet-time', 'vibrance', 'still'],
-    ['p9', 'supernova', 'swing-out', 'colour', 'fast'],
-    ['p8', 'vortex', 'crane-down', 'colour', 'overdrive'],
-    ['v1', 'stream', 'orbit-left', 'cool', 'fast'],
-    [FILM_SUBJECTS.logo, 'gather', 'pull-out', 'vibrance', 'brake'],
-    ['p7', 'dissolve', 'float', 'warm', 'still'],
-    ['v3', 'gather', 'orbit-right', 'colour', 'cruise'],
-    ['p5', 'gather', 'float', 'colour', 'cruise'],
-    [FILM_SUBJECTS.eo, 'vortex', 'orbit-left', 'vibrance', 'still'],
-    [FILM_SUBJECTS.logo, 'gather', 'fly-in', 'vibrance', 'accel'],
-    [FILM_SUBJECTS.combo, 'supernova', 'swing-out', 'vibrance', 'overdrive'],
-  ],
-};
+interface Row {
+  subject: string;
+  trans: TransKind;
+  camera: CameraMove;
+  look: LookKind;
+  wind: V2Speed;
+}
 const V2_WIND: Record<V2Speed, [number, number]> = {
   still: [0, 0],
   cruise: [5, 5],
@@ -1292,36 +1257,35 @@ const mkClip = (start: number, end: number, r: Row): Clip => ({
   id: uid('c'),
   start,
   end,
-  subject: r[0],
-  camera: r[2],
-  look: r[3],
-  trans: { kind: r[1], beats: TRANS_LEN[r[1]], lead: TRANS_LEAD[r[1]], debris: null, accent: false },
+  subject: r.subject,
+  camera: r.camera,
+  look: r.look,
+  trans: { kind: r.trans, beats: TRANS_LEN[r.trans], lead: TRANS_LEAD[r.trans], debris: null, accent: false },
 });
 const mkKey = (t: number, v: number, o: number, i: number): Key => ({ id: uid('k'), t, v, interp: 'ease', o, i });
-function windKeysFromRows(rows: Row[]): Key[] {
+function windKeysFromRows(rows: Row[], sections: readonly Section[]): Key[] {
   const keys: Key[] = [];
   const inf = 0.66;
-  SECTIONS.forEach(([a, b], k) => {
-    const w = V2_WIND[rows[k][4]] || V2_WIND.still;
+  sections.forEach(([a, b], k) => {
+    const w = V2_WIND[rows[k].wind] || V2_WIND.still;
     const s = k === 0 ? a : a + 1;
-    keys.push(mkKey(s, w[0], rows[k][4] === 'accel' ? 0.82 : inf, inf));
-    keys.push(mkKey(b - 0.25, w[1], inf, rows[k][4] === 'accel' ? 0.04 : inf));
+    keys.push(mkKey(s, w[0], rows[k].wind === 'accel' ? 0.82 : inf, inf));
+    keys.push(mkKey(b - 0.25, w[1], inf, rows[k].wind === 'accel' ? 0.04 : inf));
   });
   return keys.filter((k, i) => i === 0 || i === keys.length - 1 || !(keys[i - 1].v === k.v && keys[i + 1].v === k.v));
 }
-function projectFromRows(variant: Variant, rows: Row[], sceneOverride: Partial<Scene> | null = null): Project {
-  const clips = SECTIONS.map(([a, b], k) => mkClip(a, b, rows[k]));
-  const anim: Anim = { wind: windKeysFromRows(rows) };
-  const scene: Scene = Object.assign(sceneDefaults(variant), sceneOverride || {});
-  const build = SECTIONS.find(
-    (s, k) => s[3] === 'build' && SECTIONS[k + 1]?.[3] === 'drop' && !SECTIONS.slice(k + 2).some(x => x[3] === 'build'),
+function projectFromRows(meta: ProjectMeta, rows: Row[], scene: Scene, sections: readonly Section[]): Project {
+  const clips = sections.map(([a, b], k) => mkClip(a, b, rows[k]));
+  const anim: Anim = { wind: windKeysFromRows(rows, sections) };
+  const build = sections.find(
+    (s, k) => s[3] === 'build' && sections[k + 1]?.[3] === 'drop' && !sections.slice(k + 2).some(x => x[3] === 'build'),
   );
   if (build) anim['motion.rotY'] = [mkKey(build[0], 0, 0.85, 0.05), mkKey(build[1], -720, 0.1, 0.7)];
   const emitters: Emitter[] = [];
-  const firstDrop = dropStarts()[0];
+  const firstDrop = dropStarts(sections)[0];
   if (firstDrop !== undefined)
     emitters.push({
-      ...EMITTER_PRESETS.sparks(variant),
+      ...EMITTER_PRESETS.sparks(meta.accent.hex),
       rateSource: 'manual',
       id: uid('e'),
       enabled: true,
@@ -1329,52 +1293,60 @@ function projectFromRows(variant: Variant, rows: Row[], sceneOverride: Partial<S
       end: firstDrop + 2,
       burstAt: firstDrop,
     });
-  const breakdown = SECTIONS.findIndex(s => s[3] === 'breakdown');
+  const breakdown = sections.findIndex(s => s[3] === 'breakdown');
   if (breakdown >= 0) {
     let last = breakdown;
-    while (SECTIONS[last + 1]?.[3] === 'breakdown') last++;
+    while (sections[last + 1]?.[3] === 'breakdown') last++;
     emitters.push({
-      ...EMITTER_PRESETS.dust(variant),
+      ...EMITTER_PRESETS.dust(meta.accent.hex),
       rateSource: 'manual',
       id: uid('e'),
       enabled: true,
-      start: SECTIONS[breakdown][0],
-      end: SECTIONS[last][1],
+      start: sections[breakdown][0],
+      end: sections[last][1],
     });
   }
   return {
     version: 3,
-    variant,
+    meta,
     clips,
     anim,
     scene,
     emitters,
-    fallOff: defaultFallOff(VARIANTS[variant].hex),
+    fallOff: defaultFallOff(meta.accent.hex),
     snap: 'beat',
     format: { ...PHONE_FORMAT },
   };
 }
-function rowsForSong(v: Variant): Row[] {
-  const subjects = [...new Set(ROWS[v].map(r => r[0]))].filter(s => s !== 'nebula');
+const row = (subject: string, trans: TransKind, camera: CameraMove, look: LookKind, wind: V2Speed): Row => ({
+  subject,
+  trans,
+  camera,
+  look,
+  wind,
+});
+function templateRows(sections: readonly Section[], subjects: string[], title: string): Row[] {
+  const pool = subjects.length ? subjects : [title];
   let next = 0;
-  const subject = () => subjects[next++ % subjects.length];
-  return SECTIONS.map(([, , , kind], k): Row => {
-    const after = SECTIONS[k - 1]?.[3];
-    if (k === 0) return ['nebula', 'none', 'drift', 'mono', 'still'];
-    if (kind === 'gap')
-      return [v === 'wyhi' ? FILM_SUBJECTS.title : FILM_SUBJECTS.eo, 'none', 'float', 'vibrance', 'still'];
-    if (kind === 'build') return [subject(), 'gather', 'fly-in', 'mono', 'accel'];
+  const subject = () => pool[next++ % pool.length];
+  return sections.map(([, , , kind], k): Row => {
+    const after = sections[k - 1]?.[3];
+    if (k === 0) return row(NEBULA_SUBJECT, 'none', 'drift', 'mono', 'still');
+    if (kind === 'gap') return row(title, 'none', 'float', 'vibrance', 'still');
+    if (kind === 'build') return row(subject(), 'gather', 'fly-in', 'mono', 'accel');
     if (kind === 'drop')
       return after === 'drop'
-        ? [subject(), k % 2 ? 'vortex' : 'stream', 'orbit-left', 'colour', 'fast']
-        : [subject(), 'supernova', 'swing-out', 'vibrance', 'overdrive'];
-    if (kind === 'breakdown') return [subject(), 'dissolve', 'float', 'warm', after === 'drop' ? 'brake' : 'still'];
-    if (kind === 'outro') return [FILM_SUBJECTS.logo, 'gather', 'pull-out', 'vibrance', 'brake'];
-    return [subject(), 'gather', k % 2 ? 'orbit-right' : 'push', 'cool', 'cruise'];
+        ? row(subject(), k % 2 ? 'vortex' : 'stream', 'orbit-left', 'colour', 'fast')
+        : row(subject(), 'supernova', 'swing-out', 'vibrance', 'overdrive');
+    if (kind === 'breakdown') return row(subject(), 'dissolve', 'float', 'warm', after === 'drop' ? 'brake' : 'still');
+    if (kind === 'outro') return row(title, 'gather', 'pull-out', 'vibrance', 'brake');
+    return row(subject(), 'gather', k % 2 ? 'orbit-right' : 'push', 'cool', 'cruise');
   });
 }
-export const defaultProject = (v: Variant) =>
-  projectFromRows(v, SONG.id === VARIANT_SONG_ID && SECTIONS.length === ROWS[v].length ? ROWS[v] : rowsForSong(v));
+export function templateProject(meta: ProjectMeta, sections: readonly Section[], subjects: string[]): Project {
+  const title = elementSubject({ kind: 'text', text: meta.name.toUpperCase(), hot: '' });
+  return projectFromRows(meta, templateRows(sections, subjects, title), sceneDefaults(meta.accent.hex), sections);
+}
 
 export const evenSize = (n: number) => clamp(Math.round(n / 2) * 2, FORMAT_MIN, FORMAT_MAX);
 export const formatPreset = (f: Format) =>
@@ -1424,9 +1396,8 @@ const V2_DIRS: Record<string, { dir: number; mode: Scene['windMode'] }> = {
   up: { dir: 0, mode: 'directional' },
   vortex: { dir: 0, mode: 'vortex' },
 };
-export function fromV2(e: unknown): Project | null {
-  if (!isObj(e) || !Array.isArray(e.rows) || e.rows.length !== 14) return null;
-  const v = oneOf(e.variant, VARIANTS, 'wyhi');
+export function fromV2(e: unknown, film: Project, sections: readonly Section[]): Project | null {
+  if (!isObj(e) || !Array.isArray(e.rows) || e.rows.length !== sections.length) return null;
   const fx = isObj(e.fx) ? e.fx : {};
   const sc: Partial<Scene> = {};
   for (const k of [
@@ -1461,21 +1432,36 @@ export function fromV2(e: unknown): Project | null {
   }
   const rows = (e.rows as unknown[]).map((r): Row => {
     const c: unknown[] = Array.isArray(r) ? r : [];
-    return [
-      str(c[0], 'nebula'),
+    return row(
+      str(c[0], NEBULA_SUBJECT),
       oneOf(c[1], TRANS, 'none'),
       oneOf(c[2], CAMP, 'float'),
       oneOf(c[3], LOOKS, 'colour'),
       oneOf(c[4], V2_WIND, 'still'),
-    ];
+    );
   });
-  return projectFromRows(v, rows, sc);
+  return projectFromRows(film.meta, rows, Object.assign({ ...film.scene }, sc), sections);
 }
+
+const readAccent = (x: unknown): ProjectAccent => {
+  if (!isObj(x) || !isHex(x.hex)) return accentOf(DEFAULT_ACCENT);
+  const rgb = Array.isArray(x.rgb) && x.rgb.length === 3 && x.rgb.every(fin) ? x.rgb.map(Number) : null;
+  return rgb ? { hex: x.hex, rgb: [rgb[0], rgb[1], rgb[2]] } : accentOf(x.hex);
+};
+const readMeta = (x: unknown): ProjectMeta => {
+  const meta = isObj(x) ? x : {};
+  return {
+    id: str(meta.id, ''),
+    name: str(meta.name, NEW_PROJECT_NAME),
+    songId: str(meta.songId, ''),
+    accent: readAccent(meta.accent),
+  };
+};
 
 export function sanitize(p: unknown, mediaIds: string[] = []): Project | null {
   if (!isObj(p) || p.version !== 3 || !Array.isArray(p.clips) || !p.clips.length) return null;
-  const v = oneOf(p.variant, VARIANTS, 'wyhi');
-  const def = sceneDefaults(v);
+  const meta = readMeta(p.meta);
+  const def = sceneDefaults(meta.accent.hex);
   const clips = (p.clips as unknown[])
     .filter(isObj)
     .filter(c => fin(c.start) && fin(c.end) && Number(c.end) > Number(c.start))
@@ -1539,7 +1525,7 @@ export function sanitize(p: unknown, mediaIds: string[] = []): Project | null {
       ...d,
       ...readRateSource(e),
       sizeCurve: readSizeCurve(e),
-      colorStops: readColorStops(e, VARIANTS[v].hex),
+      colorStops: readColorStops(e, meta.accent.hex),
       id: str(e.id, uid('e')),
       start: Number(e.start) || 0,
       end: Math.max((Number(e.start) || 0) + 0.25, Number(e.end) || 4),
@@ -1548,12 +1534,12 @@ export function sanitize(p: unknown, mediaIds: string[] = []): Project | null {
   });
   return {
     version: 3,
-    variant: v,
+    meta,
     clips,
     anim,
     scene,
     emitters,
-    fallOff: readFallOff(p.fallOff, VARIANTS[v].hex),
+    fallOff: readFallOff(p.fallOff, meta.accent.hex),
     snap: p.snap === 'bar' || p.snap === 'off' ? p.snap : 'beat',
     format: readFormat(p.format),
   };

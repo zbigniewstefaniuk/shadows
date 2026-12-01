@@ -1,25 +1,33 @@
-import { COMBO_FOCUS_X, COMBO_FOCUS_Y, COMBO_GRID, LOGO_SPAN, NEBULA_SUBJECT, TITLE_SPAN } from '../constants.ts';
+import {
+  COMBO_FOCUS_X,
+  COMBO_FOCUS_Y,
+  COMBO_GRID,
+  DEFAULT_ACCENT,
+  LOGO_SPAN,
+  NEBULA_SUBJECT,
+  TITLE_SPAN,
+} from '../constants.ts';
 import type { TargetData } from '../engine/engine.ts';
 import { elementOf } from '../model/elements.ts';
-import { VARIANTS } from '../model/project.ts';
-import type { ClipElement, MediaItem, Variant } from '../model/types.ts';
+import { hexToRgb } from '../model/lifeCurves.ts';
+import type { ClipElement, MediaItem, Rgb } from '../model/types.ts';
 import { coverDepth, depthLayers, loadDepth } from './depthLayers.ts';
 import { buildPhotoInWorker } from './photoPool.ts';
 import { coverPixels, loadImageElement } from './sampling.ts';
-import { drawContained, drawTitle, fitLogo, maskTarget, nebula, type Accent, type WindowPhoto } from './shapes.ts';
+import { drawContained, drawTitle, fitLogo, maskTarget, nebula, type WindowPhoto } from './shapes.ts';
 import { getVideo, videoPlane } from './video.ts';
 
 export { forgetVideo } from './video.ts';
 
 let mediaList: MediaItem[] = [];
-let accent: Accent = VARIANTS.wyhi.accent;
+let accent: Rgb = hexToRgb(DEFAULT_ACCENT);
 
 export const setTargetMedia = (list: MediaItem[]): void => {
   mediaList = list;
 };
 
-export const setTargetVariant = (variant: Variant): void => {
-  accent = VARIANTS[variant].accent;
+export const setTargetAccent = (rgb: Rgb): void => {
+  accent = rgb;
 };
 
 function libraryMedia(id: string): MediaItem {

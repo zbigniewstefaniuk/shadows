@@ -4,7 +4,7 @@ let cache: { song: SongMap; downbeats: [t: number, weight: number][]; driving: [
   null;
 function songMarks() {
   if (cache?.song !== SONG) {
-    const drops = new Set(dropStarts());
+    const drops = new Set(dropStarts(SECTIONS));
     cache = {
       song: SONG,
       downbeats: SECTIONS.filter(([start]) => start > 0.5).map(([start]) => [barT(start), drops.has(start) ? 1 : 0.35]),

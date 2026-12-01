@@ -15,7 +15,7 @@ import {
 import { barT, tBar, DUR, fmt, SECTIONS } from '../model/song.ts';
 import type { Clip } from '../model/types.ts';
 import { ratioLabel } from '../model/project.ts';
-import { RENDER_SETTINGS_KEY } from '../constants.ts';
+import { LEGACY_STORAGE, RENDER_SETTINGS_KEY } from '../constants.ts';
 
 const fmtDur = (s: number) => {
   if (s >= 3600) return `${Math.floor(s / 3600)} h ${String(Math.round((s % 3600) / 60)).padStart(2, '0')} min`;
@@ -25,7 +25,9 @@ const fmtDur = (s: number) => {
 
 function lastChoice(): { range: string; quality: RenderPresetName } {
   try {
-    const v: unknown = JSON.parse(localStorage.getItem(RENDER_SETTINGS_KEY) || 'null');
+    const v: unknown = JSON.parse(
+      localStorage.getItem(RENDER_SETTINGS_KEY) ?? localStorage.getItem(LEGACY_STORAGE.renderKey) ?? 'null',
+    );
     if (v && typeof v === 'object' && 'range' in v && 'quality' in v) {
       const { range, quality } = v as { range: unknown; quality: unknown };
       if (typeof range === 'string' && (quality === 'draft' || quality === 'final' || quality === 'master'))
@@ -57,7 +59,7 @@ export function RenderSheet({ onClose }: { onClose: () => void }) {
   const last = lastChoice();
   const [range, setRange] = useState(last.range in ranges ? last.range : 'song');
   const [quality, setQuality] = useState<RenderPresetName>(last.quality);
-  const [name, setName] = useState(project.variant === 'experts' ? 'Experts Only' : 'Where Your Heart Is');
+  const [name, setName] = useState(project.meta.name);
   const [progress, setProgress] = useState<RenderProgress | null>(null);
   const [result, setResult] = useState<RenderState | null>(null);
   const [perFrame, setPerFrame] = useState<Partial<Record<RenderPresetName, number>>>({});

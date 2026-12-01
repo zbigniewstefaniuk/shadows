@@ -9,7 +9,7 @@ import { useBootProject } from './app/useBootProject.ts';
 import { useDepthJobs } from './app/useDepthJobs.ts';
 import { shortcutFor } from './app/shortcuts.ts';
 import { useStatusAutoClear } from './app/useStatusAutoClear.ts';
-import { useAccentColor } from './app/useAccentColor.ts';
+import { useProjectLook } from './app/useProjectLook.ts';
 import Toast from './app/Toast.tsx';
 import { ShortcutSheet } from './app/ShortcutSheet.tsx';
 
@@ -18,7 +18,7 @@ export default function App() {
   useDepthJobs();
   useKeyboard(e => shortcutFor(e, studio(), playState()));
   useStatusAutoClear();
-  useAccentColor();
+  useProjectLook();
   const project = useStudio(s => s.project);
   const showLibrary = useStudio(s => s.view.showLibrary);
   const showInspector = useStudio(s => s.view.showInspector);

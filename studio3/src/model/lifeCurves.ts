@@ -1,5 +1,5 @@
 import { DEFAULT_LIFE_COLOR_SHARE, LIFE_CURVE_SAMPLES, MAX_COLOR_STOPS, MIN_COLOR_STOPS } from '../constants.ts';
-import type { ColorStop, FallOff, FallOffColorMode } from './types.ts';
+import type { ColorStop, FallOff, FallOffColorMode, Rgb } from './types.ts';
 
 export type LinearColor = readonly [number, number, number];
 
@@ -72,6 +72,11 @@ export const paintCurve = (
     if (index === toIndex) break;
   }
   return painted;
+};
+
+export const hexToRgb = (hex: string): Rgb => {
+  const bits = parseInt(hex.replace('#', ''), 16) || 0;
+  return [((bits >> 16) & 255) / 255, ((bits >> 8) & 255) / 255, (bits & 255) / 255];
 };
 
 export const hexToLinear = (hex: string): LinearColor => {
@@ -203,7 +208,7 @@ export const canAddStop = (stops: readonly ColorStop[]) => stops.length < MAX_CO
 export const canRemoveStop = (stops: readonly ColorStop[]) => stops.length > MIN_COLOR_STOPS;
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
-const isHex = (value: unknown): value is string => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+export const isHex = (value: unknown): value is string => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
 const numberOr = (value: unknown, fallback: number) =>
   typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 

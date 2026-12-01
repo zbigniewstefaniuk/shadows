@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { loadProject, rememberedSong, studio } from '../store.ts';
-import { VARIANTS } from '../model/project.ts';
-import { BAR_END, setSong, type SongMap } from '../model/song.ts';
-import type { MediaItem, Project, Variant } from '../model/types.ts';
+import { studio } from '../store.ts';
+import { sanitize } from '../model/project.ts';
+import { BAR_END, setSong, songSections, songSeconds, type SongMap } from '../model/song.ts';
+import type { MediaItem, Project } from '../model/types.ts';
+import { fetchProject, fetchProjects, rememberProject, rememberedProjectId } from '../store/persistence.ts';
 import { errMsg } from '../util.ts';
-import { ASSETS, SERVER, VARIANT_STORAGE_KEY } from '../constants.ts';
-
-const isVariant = (v: string | null): v is Variant => v != null && v in VARIANTS;
+import { ASSETS, SERVER } from '../constants.ts';
+import { importBrowserSaves } from './importSaves.ts';
 
 async function fetchMedia(): Promise<MediaItem[]> {
   const bundled = () => fetch(ASSETS.mediaLibrary).then(f => f.json());
@@ -24,7 +24,7 @@ export async function fetchSongs(): Promise<SongMap[]> {
   }
 }
 
-function songLength(src: string): Promise<number | null> {
+export function songLength(src: string): Promise<number | null> {
   return new Promise(resolve => {
     const audio = new Audio();
     audio.preload = 'metadata';
@@ -45,22 +45,29 @@ export function useBootProject(): string {
     let cancelled = false;
     (async () => {
       try {
-        const [media, songs] = await Promise.all([fetchMedia(), fetchSongs()]);
-        const wanted = rememberedSong();
-        const song = songs.find(s => s.id === wanted);
-        const seconds = song ? await songLength(song.audio) : null;
+        const [media, songs, stored] = await Promise.all([fetchMedia(), fetchSongs(), fetchProjects()]);
+        const mediaIds = media.map(m => m.id);
+        const songOf = async (songId: string) => {
+          const song = songs.find(s => s.id === songId);
+          return song ? { song, seconds: (await songLength(song.audio)) ?? undefined } : null;
+        };
+        const { names, openFirst } = await importBrowserSaves(stored, songs, mediaIds, async songId => {
+          const found = await songOf(songId);
+          return found && songSections(found.song, songSeconds(found.song, found.seconds));
+        });
+        const list = await fetchProjects();
+        const remembered = rememberedProjectId();
+        const id = list.projects.find(p => p.id === remembered)?.id ?? openFirst ?? list.projects[0]?.id;
+        if (!id) throw new Error('the studio server has no projects');
+        const p = sanitize(await fetchProject(id), mediaIds);
+        if (!p) throw new Error(`${id} is not a studio project`);
+        const opened = await songOf(p.meta.songId);
         if (cancelled) return;
-        if (song) setSong(song, seconds ?? undefined);
-        const v = localStorage.getItem(VARIANT_STORAGE_KEY);
-        const { p, from } = loadProject(
-          isVariant(v) ? v : 'wyhi',
-          media.map(m => m.id),
-        );
+        if (opened) setSong(opened.song, opened.seconds);
         reachSongEnd(p);
+        rememberProject(id);
         studio().init(p, media);
-        studio().setStatus(
-          from === 'v2' ? 'Brought your studio v2 edit over (its Speed column is now the Wind track).' : '',
-        );
+        studio().setStatus(names.length ? `Brought this browser's saves over as projects: ${names.join(', ')}.` : '');
         setMessage('');
       } catch (e) {
         if (!cancelled) setMessage('Could not start: ' + errMsg(e));

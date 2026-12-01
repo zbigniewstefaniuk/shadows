@@ -4,7 +4,7 @@ import { drawFrame, type FrameOptions } from './engine/frame.ts';
 import {
   createTargets,
   setMedia,
-  setTargetVariant,
+  setTargetAccent,
   forgetVideos,
   videoTime,
   videoRate,
@@ -12,10 +12,10 @@ import {
 } from './engine/bridge.ts';
 import { useStudio, usePlay, type PlayState } from './store.ts';
 import { DUR, SONG, barT, clamp, fadeOutGain, fadeOutSpan } from './model/song.ts';
-import type { Format, Project, Variant } from './model/types.ts';
+import type { Format, Project } from './model/types.ts';
 import { formatPreset } from './model/project.ts';
 import { isElementSubject, LOGO_EMITTER_SUBJECT } from './model/elements.ts';
-import { errMsg } from './util.ts';
+import { errMsg, serverJson } from './util.ts';
 import {
   COMPILE_EVERY_MS,
   DRAFT_PARTICLES,
@@ -66,7 +66,6 @@ interface Runtime {
   rendering: boolean;
   needDraw: boolean;
   lastProject: Project | null;
-  variant: Variant | null;
   fps: number;
   render: RenderState | null;
   interactUntil: number;
@@ -87,7 +86,6 @@ export const runtime: Runtime = {
   rendering: false,
   needDraw: true,
   lastProject: null,
-  variant: null,
   fps: 0,
   render: null,
   interactUntil: 0,
@@ -187,11 +185,7 @@ function syncProject(force = false) {
   const targets = runtime.targets;
   if (!p || !targets || (!force && p === runtime.lastProject)) return;
   setMedia(s.media);
-  if (runtime.variant !== p.variant) {
-    setTargetVariant(p.variant);
-    if (runtime.variant) targets.drop(Object.keys(targets.gpuTargets).filter(isElementSubject));
-    runtime.variant = p.variant;
-  }
+  setTargetAccent(p.meta.accent.rgb);
   runtime.lastProject = p;
   if (runtime.engine && !runtime.rendering) sizePreview(runtime.engine, p.format);
   runtime.compiled = compile(p, force ? null : runtime.compiled);
@@ -408,11 +402,6 @@ export type RenderPresetName = keyof ReturnType<typeof renderPresets>;
 export const masterBytes = (frames: number, w: number, h: number) =>
   frames * PRORES_BYTES_PER_PHONE_FRAME * ((w * h) / (PHONE_FORMAT.w * PHONE_FORMAT.h));
 
-const serverJson = async <T>(res: Response): Promise<T> => {
-  const j = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok || j.error) throw new Error(j.error || `the studio server answered ${res.status}`);
-  return j;
-};
 const framePath = (n: number) => `${SERVER.frames}/${String(n).padStart(5, '0')}.jpg`;
 const jpegOf = async (canvas: HTMLCanvasElement, quality: number) =>
   (await fetch(canvas.toDataURL('image/jpeg', quality))).blob();

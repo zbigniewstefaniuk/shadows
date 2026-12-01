@@ -9,7 +9,7 @@ export const emittersSlice: StudioSlice<EmittersSlice> = (set, get) => ({
     const p = loaded(get().project);
     const bar = snapBar(tBar(tSec), 'beat');
     const e: Emitter = {
-      ...EMITTER_PRESETS[preset](p.variant),
+      ...EMITTER_PRESETS[preset](p.meta.accent.hex),
       id: uid('e'),
       enabled: true,
       start: bar,

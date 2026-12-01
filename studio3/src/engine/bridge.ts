@@ -2,14 +2,14 @@ import { subjectLabel } from '../model/elements.ts';
 import { BAR, BEAT } from '../model/song.ts';
 import type { Engine, GpuTarget } from './engine.ts';
 import type { Compiled } from '../model/derive.ts';
-import type { MediaItem, Variant } from '../model/types.ts';
+import type { MediaItem, Rgb } from '../model/types.ts';
 import { playedSpan, videoDuration } from '../model/videoTrim.ts';
 import { errMsg } from '../util.ts';
-import { buildTarget, forgetVideo, setTargetMedia, setTargetVariant as setVariantAccent } from '../targets/index.ts';
+import { buildTarget, forgetVideo, setTargetAccent as setAccent, setTargetMedia } from '../targets/index.ts';
 
 export const setMedia = (list: MediaItem[]): void => setTargetMedia(list);
 
-export const setTargetVariant = (variant: Variant): void => setVariantAccent(variant);
+export const setTargetAccent = (rgb: Rgb): void => setAccent(rgb);
 
 export const forgetVideos = (ids: string[]): void => {
   for (const id of ids) forgetVideo(id);

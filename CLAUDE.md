@@ -1,13 +1,13 @@
-# Where Your Heart Is: particle film studio
+# Particle Studio (working name): particle film editor
 
-A fan motion-graphics film for John Summit's "Where Your Heart Is". **studio3** is the editor and renderer: Vite 8, React 19 with React Compiler (oxc, no Babel), Zustand + immer, and a WebGL2 particle engine. A local Python server (`tools/studio_server.py`, port 8771) serves it and does all file, ffmpeg and AI work. Git repo: `main` branch, pushed to GitHub `shadows`.
+It began as a fan motion-graphics film for John Summit's "Where Your Heart Is"; that film and "Experts Only" are now two of its projects. The app name lives in one constant, `APP_NAME` in `src/constants.ts` (Python: `APP_NAME` at the top of `studio_server.py`). **studio3** is the editor and renderer: Vite 8, React 19 with React Compiler (oxc, no Babel), Zustand + immer, and a WebGL2 particle engine. A local Python server (`tools/studio_server.py`, port 8771) serves it and does all file, ffmpeg and AI work. Git repo: `main` branch, pushed to GitHub `shadows`.
 
 ## STRICT code rules (the user's; they override the existing code's style)
 - No `useMemo` / `useCallback` / `React.memo`: React Compiler handles memoization.
 - No comments in code: no docstrings, no CSS or GLSL comments either. Self-documenting names. The only exception is an `oxlint-disable-next-line <rule>` directive.
 - One constants file, `src/constants.ts`, is the single source of truth. It holds:
   - formats (`PHONE_FORMAT`, `FORMAT_PRESETS`);
-  - the variant's song id (`VARIANT_SONG_ID`) and `MAX_BEATS_PER_BAR` (tempo, downbeat and sections live in each song's `song.json`);
+  - the app name and storage keys (`APP_NAME`, `STORAGE_PREFIX`, `PROJECT_STORAGE_KEY`, the old `wyhi-studio3-*` keys in `LEGACY_STORAGE`) and `MAX_BEATS_PER_BAR` (tempo, downbeat and sections live in each song's `song.json`);
   - particle counts (`MAX_PARTICLES`, `PARTICLES_PER_QUALITY`);
   - timeline layout, timings and limits;
   - server endpoints (`SERVER.*`, `ASSETS.*`) and storage keys;
@@ -35,7 +35,10 @@ A fan motion-graphics film for John Summit's "Where Your Heart Is". **studio3** 
 | Song tempo / bars / sections (read from `assets/songs/<id>/song.json` by `setSong`; the film song `wyhi`: 133.92 BPM, bar 0 at 0.36 s, 4 beats per bar, 192.737 s) | `src/model/song.ts`, beat pulse `src/model/pulse.ts`. Every song, the film's included, is a library folder `assets/songs/<id>/` (`song.json`, `track.wav`, `track.m4a`, `track.original.wav`, `song-edit.json`) |
 | Emitter rate source (Manual, or follows layer / camera / its own path speed from `rateStartMph` to `rateFullMph`; old `trigger`/`trigMph`/`trigRamp` saves migrate in `sanitize()`) | `EMITTER_GROUPS` in `src/model/project.ts`, rate column of the emitter table in `src/model/derive.ts`, UI `src/ui/inspector/EmitterPanel.tsx` |
 | Keyframes, interpolation, easing | `src/store/slices/keyframes.ts`, `src/model/ease.ts` |
-| Editor state (clips, emitters, params, undo) | `src/store/slices/*.ts`, `src/store/types.ts`, persistence `src/store/persistence.ts` |
+| Editor state (clips, emitters, params, undo) | `src/store/slices/*.ts`, `src/store/types.ts` |
+| Projects: meta `{ id, name, songId, accent: { hex, rgb } }` on every `Project`; server store + debounced autosave + open (reload) | client `src/store/persistence.ts`, picker `src/ui/ProjectsSheet.tsx` (toolbar title opens it), template for a new project `templateProject` in `src/model/project.ts` |
+| The two films as data (seeded once, when the server has never had them) | `src/model/films/*.json`, `src/model/films.ts` |
+| Import of old browser autosaves (`wyhi-studio3-<film>`, `wyhi-studio3-<film>@<song>`, `wyhi-studio2-<film>`) and of project files | `src/app/importSaves.ts`; never deletes or rewrites those keys |
 | Render presets (draft/final/master), render loop, `window.__studio3` | `src/runtime.ts` (`renderPresets`, `renderRange`) |
 | Timeline lanes (clips, air speed, emitters, audio, graph) | `src/ui/timeline/*Lane.tsx`, shell `src/ui/Timeline.tsx` |
 | Inspector panels | `src/ui/inspector/*.tsx` (ClipPanel, EmitterPanel, EmitterExtras, KeyPanel, ParamGroups) |
@@ -45,7 +48,7 @@ A fan motion-graphics film for John Summit's "Where Your Heart Is". **studio3** 
 | Boot, depth-job polling, shortcuts | `src/app/*.ts` |
 | Photo/video → particle targets (depth layers, real-scale depth, portrait sampling, logo/titles, video planes) | `src/targets/*.ts` (`index.ts` buildTarget), used by `src/engine/bridge.ts` |
 | Text / Logo / Logo over photo elements (a clip's `subject` is the element's JSON, which is also the target-cache key; old ids `title`/`js`/`eo`/`logo`/`combo` migrate at load) | `src/model/elements.ts`, fields `src/ui/inspector/ElementFields.tsx`, sampling `maskTarget` in `src/targets/shapes.ts` (bright pixels = particles, red = accent, black = photo window). The Experts logo is the library image `experts_only_logo` (source `assets/logos/experts_only_logo.png`) |
-| HTTP API, encode, ProRes master, media library, depth jobs | `tools/studio_server.py` (every route is in the `ROUTES` table at the bottom) |
+| HTTP API, encode, ProRes master, media library, depth jobs, project store (`/api/projects`) | `tools/studio_server.py` (every route is in the `ROUTES` table at the bottom) |
 | AI depth (Depth Anything V2) / real scale (Depth Pro → `<id>_geo.json`) / optical-flow push / fg-bg bake (unused by the studio) | `tools/make_depth.py`, `tools/make_geo.py`, `tools/make_flow.py`, `tools/bake_layers.py`; they run in the `D:\depth-ai\venv` Python |
 | Song analysis / bar-exact edits (repeat bars, restore) | `tools/song_analyse.py`, `tools/song_edit.py --song <id>` |
 
@@ -96,6 +99,7 @@ In the snippets below, `const studio = window.__studio3`.
 - Output goes to `renders/<name>.mp4|.mov`. Frames go to `frames/` (git-ignored). Media goes to `assets/media/` (git-ignored, large).
 
 ## Data rules
-- `assets/media.json` and `assets/songs/<id>/` hold the user's library and songs. Removing an item moves its files to `_removed/`. Never hard-delete.
+- `assets/media.json`, `assets/songs/<id>/` and `assets/projects/<id>.json` hold the user's library, songs and projects. Removing an item moves its files to `_removed/`. Never hard-delete.
+- `assets/projects/_imports.json` records which browser saves (`browser:<sha256 of key + value>`) and films (`film:wyhi`, `film:experts`) already became projects, so a removed project never comes back. The browser's own `localStorage` keeps only the open project id (`particle-studio-project`).
 - The user's own project saves (for example `Downloads\wyhi-project.json`) belong to the user. Read them, don't overwrite them.
 - Commit only when asked. The user usually says "commit" then "push main".

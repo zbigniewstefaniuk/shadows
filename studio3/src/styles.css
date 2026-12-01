@@ -144,6 +144,18 @@ select {
   margin: 0 8px 0 4px;
   min-width: 0;
 }
+button.brand {
+  border: 0;
+  border-radius: 6px;
+  padding: 3px 8px 3px 6px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: default;
+}
+button.brand:hover {
+  background: var(--hover);
+}
 .brand-mark {
   width: 13px;
   height: 13px;
@@ -755,9 +767,33 @@ optgroup {
   stroke-linejoin: round;
 }
 
-.song-tab .li.on {
+.song-tab .li.on,
+.projects-list .li.on {
   background: var(--hover);
   box-shadow: inset 2px 0 0 var(--accent);
+}
+.projects-sheet {
+  width: 560px;
+}
+.projects-list {
+  max-height: 50vh;
+  overflow: auto;
+  margin: 0 -8px;
+}
+.project-swatch {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: 3px;
+  transform: rotate(45deg);
+}
+.project-actions {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+.projects-sheet .err {
+  color: var(--red);
 }
 .song-tab .song-actions {
   display: flex;
