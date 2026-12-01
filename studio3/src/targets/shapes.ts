@@ -3,34 +3,82 @@ import { type TargetData } from '../engine/engine.ts';
 import {
   BASE_SIZE,
   DUST_MIN_SIZE,
-  LOGO_ASPECT,
   LOGO_FIT,
-  LOGO_HALF,
+  LOGO_PHOTO_BLEED,
+  MASK_DARK_MAX,
+  MASK_GLYPH_MIN_ALPHA,
   MAX_PARTICLES,
   SHAPE_CANVAS_SIZE,
 } from '../constants.ts';
+import type { DepthLayers } from './depthLayers.ts';
 import { buildInverseCdf, dust, hash01, newTarget, sampleInverseCdf, setParticle } from './sampling.ts';
 
 const GLYPH = 2;
 const INNER = 1;
 
-export const LOGO_GEOMETRY = {
-  half: LOGO_HALF,
-  centerX: clamp(LOGO_ASPECT - 1, 0.2, 0.5) * LOGO_HALF,
-  bar: 0.13 * LOGO_HALF,
-};
-
 type Draw = (context: CanvasRenderingContext2D, size: number) => void;
-type InnerTest = (x: number, y: number) => boolean;
-export type InnerFill = (target: TargetData, index: number, x: number, y: number, size: number) => boolean;
 export type Accent = readonly [number, number, number];
+
+export interface WindowPhoto {
+  layers: DepthLayers;
+  grid: number;
+}
 
 interface MaskOptions {
   span: number;
   depthJitter: number;
   accent: Accent;
-  inner?: InnerTest;
-  fill?: InnerFill;
+  photo?: WindowPhoto;
+}
+
+interface PixelBounds {
+  minColumn: number;
+  maxColumn: number;
+  minRow: number;
+  maxRow: number;
+}
+
+interface PhotoFrame {
+  left: number;
+  top: number;
+  side: number;
+}
+
+function photoFrame(bounds: PixelBounds, size: number, span: number): PhotoFrame {
+  const toUnits = (pixels: number) => (pixels / size) * span;
+  const left = toUnits(bounds.minColumn) - span / 2;
+  const right = toUnits(bounds.maxColumn + 1) - span / 2;
+  const top = span / 2 - toUnits(bounds.minRow);
+  const bottom = span / 2 - toUnits(bounds.maxRow + 1);
+  const side = Math.max(right - left, top - bottom) * LOGO_PHOTO_BLEED;
+  return { left: (left + right) / 2 - side / 2, top: (top + bottom) / 2 + side / 2, side };
+}
+
+function photoParticle(
+  target: TargetData,
+  index: number,
+  position: { x: number; y: number; size: number },
+  photo: WindowPhoto,
+  frame: PhotoFrame,
+): void {
+  const grid = photo.grid;
+  const layers = photo.layers;
+  const column = clamp(Math.floor(((position.x - frame.left) / frame.side) * grid), 0, grid - 1);
+  const row = clamp(Math.floor(((frame.top - position.y) / frame.side) * grid), 0, grid - 1);
+  const k = row * grid + column;
+  const fromPlate = layers.ring[k] === 1;
+  const source = fromPlate ? layers.plate : layers.color;
+  const sourceIndex = fromPlate ? 4 * k : 3 * k;
+  setParticle(target, index, {
+    x: position.x,
+    y: position.y,
+    z: layers.z[k] * 0.5,
+    w: 0.25 + 0.75 * layers.foreground[k],
+    r: source[sourceIndex],
+    g: source[sourceIndex + 1],
+    b: source[sourceIndex + 2],
+    size: position.size,
+  });
 }
 
 export function maskTarget(draw: Draw, options: MaskOptions): TargetData {
@@ -44,22 +92,26 @@ export function maskTarget(draw: Draw, options: MaskOptions): TargetData {
   const pixels = context.getImageData(0, 0, size, size).data;
   const target = newTarget();
   const span = options.span;
+  const photo = options.photo;
   const classes = new Uint8Array(count);
+  const bounds: PixelBounds = { minColumn: size, maxColumn: -1, minRow: size, maxRow: -1 };
   let glyphCount = 0;
   let innerCount = 0;
   for (let k = 0; k < count; k++) {
-    if (pixels[4 * k + 3] > 100) {
+    if (pixels[4 * k + 3] <= MASK_GLYPH_MIN_ALPHA) continue;
+    const dark = Math.max(pixels[4 * k], pixels[4 * k + 1], pixels[4 * k + 2]) <= MASK_DARK_MAX;
+    if (!dark) {
       classes[k] = GLYPH;
       glyphCount++;
-    } else if (
-      options.inner &&
-      options.inner(
-        (((k % size) + 0.5) / size) * span - span / 2,
-        span / 2 - ((Math.floor(k / size) + 0.5) / size) * span,
-      )
-    ) {
+    } else if (photo) {
       classes[k] = INNER;
       innerCount++;
+      const column = k % size;
+      const row = Math.floor(k / size);
+      bounds.minColumn = Math.min(bounds.minColumn, column);
+      bounds.maxColumn = Math.max(bounds.maxColumn, column);
+      bounds.minRow = Math.min(bounds.minRow, row);
+      bounds.maxRow = Math.max(bounds.maxRow, row);
     }
   }
   const glyphShare = glyphCount ? 0.58 : 0;
@@ -73,6 +125,7 @@ export function maskTarget(draw: Draw, options: MaskOptions): TargetData {
   const cdf = buildInverseCdf(density, size, size);
   const glyphSize = Math.round(clamp(90 * Math.sqrt(0.85 / Math.max(1e-9, glyphWeight * count)), 30, 96));
   const innerSize = Math.round(clamp(BASE_SIZE * Math.sqrt(1 / Math.max(1e-9, innerWeight * count)), 30, 96));
+  const frame = innerCount ? photoFrame(bounds, size, span) : null;
   const accent = options.accent;
   for (let i = 0; i < MAX_PARTICLES; i++) {
     const sample = sampleInverseCdf(cdf, i);
@@ -92,9 +145,9 @@ export function maskTarget(draw: Draw, options: MaskOptions): TargetData {
         b: hot ? accent[2] * 255 : brightness,
         size: glyphSize,
       });
-    } else if (classes[k] === INNER && options.fill) {
-      if (!options.fill(target, i, x, y, innerSize)) dust(target, i, 1.7, 5.5, 0.2);
-    } else dust(target, i, 1.7, 5.5, 0.2);
+    } else if (classes[k] === INNER && photo && frame)
+      photoParticle(target, i, { x, y, size: innerSize }, photo, frame);
+    else dust(target, i, 1.7, 5.5, 0.2);
   }
   return target;
 }
@@ -115,24 +168,13 @@ function fitTarget(target: TargetData, scale: number): TargetData {
 
 export const fitLogo = (target: TargetData): TargetData => fitTarget(target, LOGO_FIT);
 
-export function drawLogo(context: CanvasRenderingContext2D, size: number): void {
-  const scale = size / 2.8;
-  context.save();
-  context.translate(size / 2, size / 2);
-  context.scale(scale, -scale);
-  context.strokeStyle = '#fff';
-  context.lineWidth = LOGO_GEOMETRY.bar;
-  context.lineJoin = 'miter';
-  for (const centerX of [-LOGO_GEOMETRY.centerX, LOGO_GEOMETRY.centerX]) {
-    context.beginPath();
-    context.moveTo(centerX, LOGO_GEOMETRY.half);
-    context.lineTo(centerX + LOGO_GEOMETRY.half, 0);
-    context.lineTo(centerX, -LOGO_GEOMETRY.half);
-    context.lineTo(centerX - LOGO_GEOMETRY.half, 0);
-    context.closePath();
-    context.stroke();
-  }
-  context.restore();
+export function drawContained(image: HTMLImageElement): Draw {
+  return (context, size) => {
+    const scale = Math.min(size / image.naturalWidth, size / image.naturalHeight);
+    const width = image.naturalWidth * scale;
+    const height = image.naturalHeight * scale;
+    context.drawImage(image, (size - width) / 2, (size - height) / 2, width, height);
+  };
 }
 
 export function drawTitle(lines: string[], hotWord: string | null): Draw {

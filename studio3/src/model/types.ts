@@ -63,6 +63,22 @@ export interface VideoTrim {
   start: number;
   end: number;
 }
+export interface TextElement {
+  kind: 'text';
+  text: string;
+  hot: string;
+}
+export interface LogoElement {
+  kind: 'logo';
+  logo: string;
+}
+export interface LogoPhotoElement {
+  kind: 'logoPhoto';
+  logo: string;
+  photo: string;
+}
+export type ClipElement = TextElement | LogoElement | LogoPhotoElement;
+export type ElementKind = ClipElement['kind'];
 export interface Clip {
   id: string;
   start: number;

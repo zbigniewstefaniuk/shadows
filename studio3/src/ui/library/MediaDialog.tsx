@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Dialog } from '@base-ui/react/dialog';
 import { useProject } from '../../store.ts';
 import type { MediaItem } from '../../model/types.ts';
+import { usesMedia } from '../../model/elements.ts';
 
 export interface MediaAsk {
   kind: 'rename' | 'remove';
@@ -22,7 +23,7 @@ export function MediaDialog({
   const { kind, m } = ask;
   const [label, setLabel] = useState(m.label);
   const [busy, setBusy] = useState(false);
-  const usedBy = useProject(p => p.clips.filter(c => c.subject === m.id).length);
+  const usedBy = useProject(p => p.clips.filter(c => usesMedia(c.subject, m.id)).length);
   const submit = async () => {
     setBusy(true);
     if (kind === 'rename') {

@@ -1,6 +1,7 @@
 import { BEAT, clamp, smooth, easeIO, easeOut } from './song.ts';
 import type { FrameState, Shaft, TransitionSpan } from './derive.ts';
 import type { TransKind, Vec3 } from './types.ts';
+import { isShapeSubject } from './elements.ts';
 import {
   BEAM_TUNING,
   CLOUD_FLOW,
@@ -29,8 +30,6 @@ export const TRANSITION_FX = {
   filmburn: 8,
   rack: 9,
 } as const;
-
-const SHAPES: ReadonlySet<string> = new Set(['nebula', 'title', 'js', 'eo', 'logo']);
 
 const REFINED: ReadonlySet<TransKind> = new Set<TransKind>(['focus', 'light', 'ripple', 'slide']);
 
@@ -398,7 +397,7 @@ export function applyTransition(frameState: FrameState, r: TransitionSpan, c: Tr
   const { t, s, bell } = c;
   const v = r.v;
   const m = v.mirror;
-  const photo = !(SHAPES.has(r.a) && SHAPES.has(r.b)) || REFINED.has(r.kind);
+  const photo = !(isShapeSubject(r.a) && isShapeSubject(r.b)) || REFINED.has(r.kind);
   const pre = (t - r.t0) / Math.max(0.01, r.tb - r.t0);
   frameState.seed = v.seed;
   if (r.intro) {

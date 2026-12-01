@@ -4,7 +4,9 @@ import { Section } from '../controls/Section.tsx';
 import { ParamRow } from '../controls/ParamRow.tsx';
 import { Popup } from '../controls/Popup.tsx';
 import { Check } from '../controls/icons.tsx';
-import { ELEMENTS, transPicker, ACCENT_TRANS, CAMP, LOOKS, MOTION_PARAMS } from '../../model/project.ts';
+import { transPicker, ACCENT_TRANS, CAMP, LOOKS, MOTION_PARAMS } from '../../model/project.ts';
+import { elementOf } from '../../model/elements.ts';
+import { ElementFields, particleOptions } from './ElementFields.tsx';
 import { fmtBar, barT, BEAT } from '../../model/song.ts';
 import { setPlaying, seek } from '../../runtime.ts';
 import type { MediaItem } from '../../model/types.ts';
@@ -37,6 +39,7 @@ export function ClipPanel() {
   const { id, trans } = clip;
   const length = clip.end - clip.start;
   const video = media.find(m => m.id === clip.subject && m.type === 'video');
+  const element = elementOf(clip.subject);
   return (
     <>
       <Section
@@ -53,7 +56,7 @@ export function ClipPanel() {
             <Popup
               value={clip.subject}
               groups={[
-                ['Particles', ELEMENTS],
+                ['Particles', particleOptions(clip.subject, media)],
                 ['Photos', mediaOptions(media, 'photo')],
                 ['Videos', mediaOptions(media, 'video')],
               ]}
@@ -62,6 +65,7 @@ export function ClipPanel() {
           </div>
           <span />
         </div>
+        {element && <ElementFields key={id} clipId={id} element={element} />}
         <div className="row">
           <div className="lab static">Camera</div>
           <div className="ctl">

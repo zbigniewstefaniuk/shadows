@@ -7,7 +7,7 @@ const EMITTER_DESCRIPTIONS: Record<EmitterPreset, string> = {
   ring: 'A flat ring of light pushes outwards',
   embers: 'Glowing embers drift up and flicker',
   dust: 'A slow haze of dust hangs in the air',
-  logo: 'Particles trace the Experts Only logo',
+  logo: 'Particles trace the Experts Only logo image from the library',
   shed: 'The image sheds particles as it plays',
   flyoff: 'Particles fly off the image when it moves fast',
 };

@@ -22,6 +22,7 @@ import {
   readFallOff,
   readSizeCurve,
 } from './lifeCurves.ts';
+import { FILM_SUBJECTS, readSubject } from './elements.ts';
 import { SECTIONS, SONG, WYHI_SONG, clamp, dropStarts } from './song.ts';
 import type {
   Anim,
@@ -53,14 +54,6 @@ export interface VariantInfo {
 export const VARIANTS: Record<Variant, VariantInfo> = {
   wyhi: { title: 'Where Your Heart Is', accent: [1, 0.07, 0.14], hex: '#ff2a3d' },
   experts: { title: 'Experts Only', accent: [0.62, 1, 0.2], hex: '#9dff3a' },
-};
-export const ELEMENTS: Record<string, string> = {
-  nebula: 'Particle nebula',
-  title: 'Title · WHERE YOUR HEART IS',
-  js: 'Title · JOHN SUMMIT',
-  eo: 'Title · EXPERTS ONLY',
-  logo: 'Experts Only logo',
-  combo: 'Logo + Chicago shot inside',
 };
 export const TRANS: Record<TransKind, string> = {
   none: 'Soft morph',
@@ -1237,35 +1230,35 @@ type Row = [subject: string, trans: TransKind, camera: CameraMove, look: LookKin
 const ROWS: Record<Variant, Row[]> = {
   wyhi: [
     ['nebula', 'none', 'drift', 'mono', 'still'],
-    ['title', 'gather', 'push', 'mono', 'cruise'],
+    [FILM_SUBJECTS.title, 'gather', 'push', 'mono', 'cruise'],
     ['p1', 'gather', 'orbit-right', 'mono', 'cruise'],
     ['p1', 'none', 'bullet-time', 'mono', 'still'],
     ['p6', 'supernova', 'swing-out', 'vibrance', 'fast'],
     ['p5', 'vortex', 'crane-down', 'colour', 'overdrive'],
     ['v1', 'stream', 'orbit-left', 'colour', 'fast'],
-    ['logo', 'gather', 'pull-out', 'vibrance', 'brake'],
+    [FILM_SUBJECTS.logo, 'gather', 'pull-out', 'vibrance', 'brake'],
     ['p7', 'dissolve', 'float', 'warm', 'still'],
     ['p3', 'gather', 'orbit-right', 'mono', 'cruise'],
     ['p9', 'gather', 'float', 'cool', 'cruise'],
     ['p8', 'vortex', 'orbit-left', 'colour', 'still'],
     ['p1', 'gather', 'fly-in', 'mono', 'accel'],
-    ['combo', 'supernova', 'swing-out', 'vibrance', 'overdrive'],
+    [FILM_SUBJECTS.combo, 'supernova', 'swing-out', 'vibrance', 'overdrive'],
   ],
   experts: [
     ['nebula', 'none', 'drift', 'cool', 'still'],
-    ['eo', 'gather', 'push', 'vibrance', 'cruise'],
-    ['logo', 'gather', 'orbit-right', 'vibrance', 'cruise'],
-    ['logo', 'none', 'bullet-time', 'vibrance', 'still'],
+    [FILM_SUBJECTS.eo, 'gather', 'push', 'vibrance', 'cruise'],
+    [FILM_SUBJECTS.logo, 'gather', 'orbit-right', 'vibrance', 'cruise'],
+    [FILM_SUBJECTS.logo, 'none', 'bullet-time', 'vibrance', 'still'],
     ['p9', 'supernova', 'swing-out', 'colour', 'fast'],
     ['p8', 'vortex', 'crane-down', 'colour', 'overdrive'],
     ['v1', 'stream', 'orbit-left', 'cool', 'fast'],
-    ['logo', 'gather', 'pull-out', 'vibrance', 'brake'],
+    [FILM_SUBJECTS.logo, 'gather', 'pull-out', 'vibrance', 'brake'],
     ['p7', 'dissolve', 'float', 'warm', 'still'],
     ['v3', 'gather', 'orbit-right', 'colour', 'cruise'],
     ['p5', 'gather', 'float', 'colour', 'cruise'],
-    ['eo', 'vortex', 'orbit-left', 'vibrance', 'still'],
-    ['logo', 'gather', 'fly-in', 'vibrance', 'accel'],
-    ['combo', 'supernova', 'swing-out', 'vibrance', 'overdrive'],
+    [FILM_SUBJECTS.eo, 'vortex', 'orbit-left', 'vibrance', 'still'],
+    [FILM_SUBJECTS.logo, 'gather', 'fly-in', 'vibrance', 'accel'],
+    [FILM_SUBJECTS.combo, 'supernova', 'swing-out', 'vibrance', 'overdrive'],
   ],
 };
 const V2_WIND: Record<V2Speed, [number, number]> = {
@@ -1349,14 +1342,15 @@ function rowsForSong(v: Variant): Row[] {
   return SECTIONS.map(([, , , kind], k): Row => {
     const after = SECTIONS[k - 1]?.[3];
     if (k === 0) return ['nebula', 'none', 'drift', 'mono', 'still'];
-    if (kind === 'gap') return [v === 'wyhi' ? 'title' : 'eo', 'none', 'float', 'vibrance', 'still'];
+    if (kind === 'gap')
+      return [v === 'wyhi' ? FILM_SUBJECTS.title : FILM_SUBJECTS.eo, 'none', 'float', 'vibrance', 'still'];
     if (kind === 'build') return [subject(), 'gather', 'fly-in', 'mono', 'accel'];
     if (kind === 'drop')
       return after === 'drop'
         ? [subject(), k % 2 ? 'vortex' : 'stream', 'orbit-left', 'colour', 'fast']
         : [subject(), 'supernova', 'swing-out', 'vibrance', 'overdrive'];
     if (kind === 'breakdown') return [subject(), 'dissolve', 'float', 'warm', after === 'drop' ? 'brake' : 'still'];
-    if (kind === 'outro') return ['logo', 'gather', 'pull-out', 'vibrance', 'brake'];
+    if (kind === 'outro') return [FILM_SUBJECTS.logo, 'gather', 'pull-out', 'vibrance', 'brake'];
     return [subject(), 'gather', k % 2 ? 'orbit-right' : 'push', 'cool', 'cruise'];
   });
 }
@@ -1448,7 +1442,6 @@ export function sanitize(p: unknown, mediaIds: string[] = []): Project | null {
   if (!isObj(p) || p.version !== 3 || !Array.isArray(p.clips) || !p.clips.length) return null;
   const v = oneOf(p.variant, VARIANTS, 'wyhi');
   const def = sceneDefaults(v);
-  const okSubj = (id: unknown): id is string => typeof id === 'string' && (id in ELEMENTS || mediaIds.includes(id));
   const clips = (p.clips as unknown[])
     .filter(isObj)
     .filter(c => fin(c.start) && fin(c.end) && Number(c.end) > Number(c.start))
@@ -1460,7 +1453,7 @@ export function sanitize(p: unknown, mediaIds: string[] = []): Project | null {
         id: str(c.id, uid('c')),
         start: Number(c.start),
         end: Number(c.end),
-        subject: okSubj(c.subject) ? c.subject : 'nebula',
+        subject: readSubject(c.subject, mediaIds),
         camera: oneOf(c.camera, CAMP, 'float'),
         look: oneOf(c.look, LOOKS, 'colour'),
         trans: {

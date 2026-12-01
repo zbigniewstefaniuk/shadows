@@ -14,6 +14,7 @@ import { useStudio, usePlay, type PlayState } from './store.ts';
 import { DUR, SONG, barT, clamp, fadeOutGain, fadeOutSpan } from './model/song.ts';
 import type { Format, Project, Variant } from './model/types.ts';
 import { formatPreset } from './model/project.ts';
+import { isElementSubject, LOGO_EMITTER_SUBJECT } from './model/elements.ts';
 import { errMsg } from './util.ts';
 import {
   COMPILE_EVERY_MS,
@@ -188,7 +189,7 @@ function syncProject(force = false) {
   setMedia(s.media);
   if (runtime.variant !== p.variant) {
     setTargetVariant(p.variant);
-    if (runtime.variant) targets.drop(['logo', 'title', 'js', 'eo', 'combo']);
+    if (runtime.variant) targets.drop(Object.keys(targets.gpuTargets).filter(isElementSubject));
     runtime.variant = p.variant;
   }
   runtime.lastProject = p;
@@ -196,7 +197,8 @@ function syncProject(force = false) {
   runtime.compiled = compile(p, force ? null : runtime.compiled);
   runtime.needDraw = true;
   const ids = new Set(clipSubjects(p));
-  if (p.emitters.some(e => e.type === 'logo' && e.enabled !== false)) ids.add('logo');
+  if (p.emitters.some(e => e.type === 'logo' && e.enabled !== false)) ids.add(LOGO_EMITTER_SUBJECT);
+  targets.drop(Object.keys(targets.gpuTargets).filter(id => isElementSubject(id) && !ids.has(id)));
   if ([...ids].some(id => !targets.gpuTargets[id]))
     void targets.ensureAll([...ids]).then(() => {
       runtime.needDraw = true;

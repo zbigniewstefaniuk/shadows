@@ -1,4 +1,4 @@
-import { ELEMENTS } from '../model/project.ts';
+import { subjectLabel } from '../model/elements.ts';
 import { BAR, BEAT } from '../model/song.ts';
 import type { Engine, GpuTarget } from './engine.ts';
 import type { Compiled } from '../model/derive.ts';
@@ -26,14 +26,13 @@ export interface Targets {
 export function createTargets(engine: Engine, onStatus?: (status: string) => void): Targets {
   const built: Record<string, GpuTarget> = {};
   const pending: Record<string, Promise<GpuTarget>> = {};
-  const label = (id: string) => ELEMENTS[id] || id;
   return {
     gpuTargets: built,
     ensure(id) {
       const ready = built[id];
       if (ready) return Promise.resolve(ready);
       if (!pending[id]) {
-        onStatus?.(`Building ${label(id)}…`);
+        onStatus?.(`Building ${subjectLabel(id)}…`);
         pending[id] = buildTarget(id)
           .then(data => {
             const uploaded = engine.upload(data);
@@ -45,7 +44,7 @@ export function createTargets(engine: Engine, onStatus?: (status: string) => voi
           })
           .catch((error: unknown) => {
             delete pending[id];
-            onStatus?.(`Could not build ${label(id)}: ${errMsg(error)}`);
+            onStatus?.(`Could not build ${subjectLabel(id)}: ${errMsg(error)}`);
             throw error;
           });
       }
