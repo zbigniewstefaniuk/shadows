@@ -116,10 +116,31 @@ export const FORMAT_DESTINATIONS: Record<string, string> = {
 export const DEFAULT_ACCENT = '#ff2a3d';
 export const DEPTH_JOB_POLL_MS = 2000;
 export const STATUS_CLEAR_MS = 5000;
-export const STORAGE_PREFIX = 'wyhi-studio3-';
-export const VARIANT_STORAGE_KEY = `${STORAGE_PREFIX}variant`;
-export const SONG_STORAGE_KEY = `${STORAGE_PREFIX}song`;
+export const APP_NAME = 'Particle Studio';
+export const STORAGE_PREFIX = `${APP_NAME.toLowerCase().replaceAll(' ', '-')}-`;
+export const PROJECT_STORAGE_KEY = `${STORAGE_PREFIX}project`;
+export const LEGACY_STORAGE = {
+  projectPrefix: 'wyhi-studio3-',
+  v2Prefix: 'wyhi-studio2-',
+  songSeparator: '@',
+  variantKey: 'wyhi-studio3-variant',
+  songKey: 'wyhi-studio3-song',
+  renderKey: 'wyhi-studio3-render',
+} as const;
+export const IMPORT_SOURCE = { browser: 'browser:', film: 'film:' } as const;
+export const IMPORT_HASH_LENGTH = 16;
+export const BROWSER_LABELS = [
+  { mark: 'Claude/', label: 'Claude app' },
+  { mark: 'Edg/', label: 'Edge' },
+  { mark: 'Firefox/', label: 'Firefox' },
+  { mark: 'Chrome/', label: 'Chrome' },
+  { mark: 'Safari/', label: 'Safari' },
+] as const;
+export const UNKNOWN_BROWSER_LABEL = 'another browser';
+export const NEW_PROJECT_NAME = 'Untitled';
+export const AUTOSAVE_DELAY_MS = 250;
 export const SERVER = {
+  projects: '/api/projects',
   media: '/api/media',
   mediaUpload: '/api/media/upload',
   jobs: '/api/jobs',
@@ -136,7 +157,6 @@ export const SERVER = {
 export const ASSETS = {
   mediaLibrary: '/assets/media.json',
 } as const;
-export const VARIANT_SONG_ID = 'wyhi';
 export const MAX_BEATS_PER_BAR = 12;
 export const NEUTRAL_SONG = { bpm: 120, beatsPerBar: 4, firstDownbeat: 0, seconds: 64 } as const;
 export const PRORES_BYTES_PER_PHONE_FRAME = 0.95e6;

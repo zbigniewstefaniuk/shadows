@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { useStudio, studio, playState, rememberSong } from '../../store.ts';
+import { useStudio, studio, playState } from '../../store.ts';
+import { reloadStudio } from '../../store/persistence.ts';
 import { fetchSongs } from '../../app/useBootProject.ts';
 import { SONG, BAR, BEAT, T0, DUR, fmt, SECTION_KINDS, type SectionKind, type SongMap } from '../../model/song.ts';
 import { NumField } from '../controls/NumField.tsx';
 import { Popup } from '../controls/Popup.tsx';
 import { Section } from '../controls/Section.tsx';
-import { errMsg } from '../../util.ts';
+import { errMsg, serverJson } from '../../util.ts';
 import { MAX_BEATS_PER_BAR, SERVER } from '../../constants.ts';
 import { RemoveSongDialog } from './RemoveSongDialog.tsx';
 
@@ -23,16 +24,6 @@ const draftOf = (s: SongMap): Draft => ({
   sections: [...s.sections].sort((a, b) => a.bar - b.bar).map(x => ({ ...x })),
 });
 const sameDraft = (a: Draft, b: Draft) => JSON.stringify(a) === JSON.stringify(b);
-
-function reloadOn(id: string) {
-  rememberSong(id);
-  window.setTimeout(() => location.reload(), 400);
-}
-async function serverJson<T>(res: Response): Promise<T> {
-  const body = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) throw new Error(body.error || `the studio server answered ${res.status}`);
-  return body;
-}
 
 export function SongTab() {
   const setStatus = useStudio(s => s.setStatus);
@@ -69,8 +60,9 @@ export function SongTab() {
       const song = await serverJson<SongMap>(
         await fetch(SERVER.songUpload + '?name=' + encodeURIComponent(file.name), { method: 'POST', body: file }),
       );
-      setStatus(`Loaded ${song.name}: ${song.bpm} BPM. Opening it…`);
-      reloadOn(song.id);
+      setSongs(await fetchSongs());
+      setBusy('');
+      setStatus(`Loaded ${song.name}: ${song.bpm} BPM. Start a project on it from the projects menu.`);
     });
   const apply = () =>
     run('Saving the song map…', async () => {
@@ -85,15 +77,12 @@ export function SongTab() {
           }),
         }),
       );
-      reloadOn(SONG.id);
+      await reloadStudio();
     });
   const removeSong = (song: SongMap) =>
     run(`Removing ${song.name}…`, async () => {
       const remaining = await serverJson<SongMap[]>(await fetch(`${SERVER.songs}/${song.id}`, { method: 'DELETE' }));
-      if (song.id === SONG.id) {
-        reloadOn(remaining[0]?.id ?? '');
-        return;
-      }
+      if (song.id === SONG.id) return reloadStudio();
       setSongs(remaining);
       setRemoving(null);
       setBusy('');
@@ -102,7 +91,7 @@ export function SongTab() {
   const redetect = () =>
     run('Analysing the song again…', async () => {
       await serverJson(await fetch(`${SERVER.songs}/${SONG.id}/detect`, { method: 'POST' }));
-      reloadOn(SONG.id);
+      await reloadStudio();
     });
 
   const tap = () => {
@@ -154,13 +143,7 @@ export function SongTab() {
           <div
             key={s.id}
             className={'li' + (s.id === SONG.id ? ' on' : '')}
-            onClick={() => {
-              if (s.id !== SONG.id && !busy) {
-                setStatus(`Opening ${s.name}…`);
-                reloadOn(s.id);
-              }
-            }}
-            title={s.id === SONG.id ? 'The song the studio is using' : 'Switch to this song (its own edit opens)'}
+            title={s.id === SONG.id ? "The open project's song" : undefined}
           >
             <div className="li-main">
               <div className="nm">{s.name}</div>
@@ -189,7 +172,7 @@ export function SongTab() {
             Load song…
           </button>
         </div>
-        <p className="help">Each song keeps its own edit. Switching saves this one and reloads the studio.</p>
+        <p className="help">Each project has its own song: pick one when you make a new project.</p>
       </Section>
       {removing && (
         <RemoveSongDialog

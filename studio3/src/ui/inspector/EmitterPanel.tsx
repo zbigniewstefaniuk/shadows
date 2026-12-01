@@ -64,7 +64,7 @@ const KEEP: (keyof Emitter)[] = ['id', 'name', 'enabled', 'start', 'end', 'burst
 
 export function EmitterPanel({ id }: { id: string }) {
   const emitter = useProject(p => p.emitters.find(x => x.id === id));
-  const variant = useProject(p => p.variant);
+  const accent = useProject(p => p.meta.accent.hex);
   const setEmitter = useStudio(s => s.setEmitter);
   const deleteEmitter = useStudio(s => s.deleteEmitter);
   const duplicateEmitter = useStudio(s => s.duplicateEmitter);
@@ -75,7 +75,7 @@ export function EmitterPanel({ id }: { id: string }) {
   if (!emitter) return <div className="empty">Select an emitter in the timeline, or add one from the Library.</div>;
   const { start, end } = emitter;
   const restyle = (preset: EmitterPreset) => {
-    const look: Partial<Emitter> = { ...EMITTER_PRESETS[preset](variant) };
+    const look: Partial<Emitter> = { ...EMITTER_PRESETS[preset](accent) };
     for (const k of KEEP) delete look[k];
     setEmitter(id, look);
   };

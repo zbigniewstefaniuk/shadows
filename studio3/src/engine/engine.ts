@@ -578,11 +578,11 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       gl.uniform4f(pr.u('uSw'), sw[0], sw[1], sw[2], sw[3]);
       gl.uniform4f(pr.u('uFl'), fl[0], fl[1], fl[2], fl[3]);
       gl.uniform3f(pr.u('uTint'), frameState.tint[0], frameState.tint[1], frameState.tint[2]);
-      gl.uniform3f(pr.u('uAcc'), ...compiled.variant.accent);
+      gl.uniform3f(pr.u('uAcc'), ...compiled.accent);
       gl.uniform1i(pr.u('uFx'), frameState.fx);
       gl.uniform4fv(pr.u('uFxP'), frameState.fxP);
       gl.uniform4fv(pr.u('uFlow'), frameState.flow);
-      gl.uniform3f(pr.u('uFxCol'), ...transitionColour(compiled.variant.accent, frameState.fxAccent));
+      gl.uniform3f(pr.u('uFxCol'), ...transitionColour(compiled.accent, frameState.fxAccent));
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
     evalEmitter(e, slot, compiled, t, src) {
@@ -798,7 +798,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         ['uSplit', (sc.split ?? 50) / 100],
       ]);
       gl.uniform2f(pr.u('uCore'), core[0], core[1]);
-      gl.uniform3f(pr.u('uAcc'), ...compiled.variant.accent);
+      gl.uniform3f(pr.u('uAcc'), ...compiled.accent);
       gl.uniform3f(pr.u('uCV'), cv[0], cv[1], cv[2]);
       const shaftEnds = new Float32Array(MAX_SHAFTS * 4);
       const shaftShapes = new Float32Array(MAX_SHAFTS * 4);
@@ -810,7 +810,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       gl.uniform1i(pr.u('uShaftN'), shown.length);
       gl.uniform4fv(pr.u('uShaftAB'), shaftEnds);
       gl.uniform4fv(pr.u('uShaftW'), shaftShapes);
-      gl.uniform3f(pr.u('uShaftCol'), ...transitionColour(compiled.variant.accent, frameState.fxAccent));
+      gl.uniform3f(pr.u('uShaftCol'), ...transitionColour(compiled.accent, frameState.fxAccent));
       gl.uniform4f(pr.u('uLeak'), frameState.leak[0], frameState.leak[1], frameState.leak[2], frameState.leak[3]);
       f1(pr, [
         ['uRays', frameState.rays],

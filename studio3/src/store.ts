@@ -10,7 +10,6 @@ import { historySlice } from './store/slices/history.ts';
 import { keyframesSlice } from './store/slices/keyframes.ts';
 import { motionPresetsSlice } from './store/slices/motionPresets.ts';
 import { paramsSlice } from './store/slices/params.ts';
-import { variantSlice } from './store/slices/variant.ts';
 import type { StudioState } from './store/types.ts';
 
 export type {
@@ -30,7 +29,6 @@ export type {
 } from './store/types.ts';
 export type { PlayState } from './store/play.ts';
 export { ensureKeyIds, findKey } from './store/helpers.ts';
-export { loadProject, rememberedSong, rememberSong } from './store/persistence.ts';
 
 setAutoFreeze(false);
 
@@ -42,7 +40,6 @@ export const useStudio = create<StudioState>()((...a) => ({
   ...clipsSlice(...a),
   ...emittersSlice(...a),
   ...motionPresetsSlice(...a),
-  ...variantSlice(...a),
 }));
 
 export const usePlay = create<PlayState>()(playStore);

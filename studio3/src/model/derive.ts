@@ -1,8 +1,8 @@
 import { BEAT, DUR, barT, tBar, clamp, smooth, easeOut, worldTime, SECTIONS, type SectionKind } from './song.ts';
 import { pulseAt } from './pulse.ts';
 import { evalKeys, trackFrom, type Lerpable } from './ease.ts';
-import { LOOKS, VARIANTS, type VariantInfo } from './project.ts';
-import type { Clip, Emitter, Project, TransKind, Vec3 } from './types.ts';
+import { LOOKS } from './project.ts';
+import type { Clip, Emitter, Project, Rgb, TransKind, Vec3 } from './types.ts';
 import { applyTransition, variationFor, type Variation } from './transitions.ts';
 import { bakeColors, compileFallOff, type BakedColors, type CompiledFallOff } from './lifeCurves.ts';
 import { buildCameraPath, cameraInImage, type CameraPose } from './camera.ts';
@@ -139,7 +139,7 @@ export interface Compiled {
   tableLength: number;
   emitters: CompiledEmitter[];
   fallOff: CompiledFallOff;
-  variant: VariantInfo;
+  accent: Rgb;
   motionSig: string;
   motStamp: number;
   worldAt(t: number): number;
@@ -687,7 +687,7 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
     emitters,
     fallOff: compileFallOff(project.fallOff),
     speedCurve: speed,
-    variant: VARIANTS[project.variant],
+    accent: project.meta.accent.rgb,
     motionSig,
     motStamp,
     worldAt: worldTime,

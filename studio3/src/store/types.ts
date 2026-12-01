@@ -16,7 +16,6 @@ import type {
   SnapMode,
   TransKind,
   Transition,
-  Variant,
 } from '../model/types.ts';
 
 export type Quality = 1 | 2 | 4;
@@ -172,19 +171,7 @@ export interface MotionPresetsSlice {
   applyMotionPreset(clipId: string, kind: MotionPreset): void;
 }
 
-export interface VariantSlice {
-  setVariantProject(v: Variant, mediaIds: string[]): void;
-}
-
 export interface StudioState
-  extends
-    EditorSlice,
-    HistorySlice,
-    ParamsSlice,
-    KeyframesSlice,
-    ClipsSlice,
-    EmittersSlice,
-    MotionPresetsSlice,
-    VariantSlice {}
+  extends EditorSlice, HistorySlice, ParamsSlice, KeyframesSlice, ClipsSlice, EmittersSlice, MotionPresetsSlice {}
 
 export type StudioSlice<Slice> = StateCreator<StudioState, [], [], Slice>;

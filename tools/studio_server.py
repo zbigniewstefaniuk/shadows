@@ -17,8 +17,9 @@ import traceback
 import urllib.parse
 import zlib
 
+APP_NAME = "Particle Studio"
 ROOT = FRAMES = ""
-MEDIA_JSON = MEDIA_DIR = SONGS_DIR = RENDERS = ""
+MEDIA_JSON = MEDIA_DIR = SONGS_DIR = PROJECTS_DIR = IMPORTS_JSON = RENDERS = ""
 DEPTH_PY = os.environ.get("WYHI_DEPTH_PY", r"D:\depth-ai\venv\Scripts\python.exe")
 DEPTH_TOOL = ANALYSE_PY = ""
 
@@ -29,12 +30,14 @@ IMG_EXT = {".jpg", ".jpeg", ".png", ".webp"}
 VID_EXT = {".mp4", ".mov", ".m4v", ".webm"}
 AUDIO_EXT = {".wav", ".mp3", ".m4a", ".aac", ".flac", ".aif", ".aiff", ".ogg", ".opus"}
 KINDS = {"intro", "section", "build", "gap", "drop", "breakdown", "outro"}
-SONG_ID = re.compile(r"^[a-z0-9][a-z0-9_\-]{0,40}$")
+LIBRARY_ID = re.compile(r"^[a-z0-9][a-z0-9_\-]{0,40}$")
 DEFAULT_BEATS_PER_BAR = 4
 MAX_BEATS_PER_BAR = 12
 FRAME_FILE = re.compile(r"^\d{5}\.jpg$")
 CHUNK = 1 << 20
 MAX_JSON = 4 << 20
+SLUG_LENGTH = 32
+PROJECT_VERSION = 3
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 USAGE = "usage: python -I studio_server.py <film_dir> <frames_dir> <port>"
 
@@ -46,13 +49,15 @@ class HttpError(Exception):
 
 
 def configure(argv: list[str]) -> int:
-    global ROOT, FRAMES, MEDIA_JSON, MEDIA_DIR, SONGS_DIR, RENDERS, DEPTH_TOOL, ANALYSE_PY
+    global ROOT, FRAMES, MEDIA_JSON, MEDIA_DIR, SONGS_DIR, PROJECTS_DIR, IMPORTS_JSON, RENDERS, DEPTH_TOOL, ANALYSE_PY
     if len(argv) != 4:
         sys.exit(USAGE)
     ROOT, FRAMES = os.path.abspath(argv[1]), os.path.abspath(argv[2])
     MEDIA_JSON = os.path.join(ROOT, "assets", "media.json")
     MEDIA_DIR = os.path.join(ROOT, "assets", "media")
     SONGS_DIR = os.path.join(ROOT, "assets", "songs")
+    PROJECTS_DIR = os.path.join(ROOT, "assets", "projects")
+    IMPORTS_JSON = os.path.join(PROJECTS_DIR, "_imports.json")
     RENDERS = os.path.join(ROOT, "renders")
     DEPTH_TOOL = os.path.join(ROOT, "tools", "make_depth.py")
     ANALYSE_PY = os.path.join(ROOT, "tools", "song_analyse.py")
@@ -63,6 +68,13 @@ def configure(argv: list[str]) -> int:
 
 def safe_name(s: object, default: str) -> str:
     return re.sub(r"[^A-Za-z0-9 _.\-]", "", str(s))[:80].strip(" .") or default
+
+
+def slug(text: object, default: str) -> str:
+    base = re.sub(r"[^a-z0-9]+", "-", str(text).lower()).strip("-") or default
+    if len(base) > SLUG_LENGTH:
+        base = base[:SLUG_LENGTH].rsplit("-", 1)[0] or base[:SLUG_LENGTH]
+    return base
 
 
 def write_json_atomic(path: str, obj: object) -> None:
@@ -200,7 +212,7 @@ def queue_depth(e: dict) -> None:
 
 
 def song_audio(sid: object) -> str:
-    if sid and SONG_ID.match(str(sid)):
+    if sid and LIBRARY_ID.match(str(sid)):
         p = os.path.join(SONGS_DIR, str(sid), "track.wav")
         if os.path.isfile(p):
             return p
@@ -220,7 +232,7 @@ def list_songs() -> list[dict]:
     out = []
     if os.path.isdir(SONGS_DIR):
         for sid in sorted(os.listdir(SONGS_DIR)):
-            if SONG_ID.match(sid) and os.path.isfile(os.path.join(SONGS_DIR, sid, "song.json")):
+            if LIBRARY_ID.match(sid) and os.path.isfile(os.path.join(SONGS_DIR, sid, "song.json")):
                 try:
                     out.append(read_song(sid))
                 except (OSError, ValueError):
@@ -232,6 +244,83 @@ def write_song(sid: str, m: dict) -> None:
     fields = ("version", "name", "duration", "bpm", "beatsPerBar", "t0", "sections", "confidence", "source")
     keep = {k: m[k] for k in fields if k in m}
     write_json_atomic(os.path.join(SONGS_DIR, sid, "song.json"), keep)
+
+
+def project_path(pid: str) -> str:
+    return os.path.join(PROJECTS_DIR, pid + ".json")
+
+
+def removed_project_path(pid: str) -> str:
+    return os.path.join(PROJECTS_DIR, "_removed", pid + ".json")
+
+
+def read_project(pid: str) -> dict:
+    try:
+        with open(project_path(pid), encoding="utf-8") as fh:
+            return json.load(fh)
+    except FileNotFoundError:
+        raise HttpError(404, "no such project") from None
+
+
+def read_imports() -> dict[str, str]:
+    try:
+        with open(IMPORTS_JSON, encoding="utf-8") as fh:
+            imports = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    return imports if isinstance(imports, dict) else {}
+
+
+def list_projects() -> dict:
+    metas = []
+    if os.path.isdir(PROJECTS_DIR):
+        for file in os.listdir(PROJECTS_DIR):
+            pid, ext = os.path.splitext(file)
+            if ext != ".json" or not LIBRARY_ID.match(pid):
+                continue
+            try:
+                meta = read_project(pid).get("meta")
+            except (OSError, ValueError, HttpError, AttributeError):
+                continue
+            if isinstance(meta, dict):
+                metas.append({**meta, "id": pid})
+    metas.sort(key=lambda m: str(m.get("name", "")).lower())
+    return {"projects": metas, "imported": sorted(read_imports())}
+
+
+def clean_project(body: object, pid: str) -> dict:
+    if not (
+        isinstance(body, dict)
+        and body.get("version") == PROJECT_VERSION
+        and isinstance(body.get("meta"), dict)
+        and isinstance(body.get("clips"), list)
+        and body["clips"]
+    ):
+        raise HttpError(400, "not a studio project")
+    body["meta"]["id"] = pid
+    return body
+
+
+def new_project_id(name: object) -> str:
+    base = slug(name, "project")
+    pid, k = base, 2
+    while os.path.exists(project_path(pid)) or os.path.exists(removed_project_path(pid)):
+        pid, k = f"{base}-{k}", k + 1
+    return pid
+
+
+def create_project(body: object, sources: list[str]) -> str:
+    project = clean_project(body, "")
+    imports = read_imports()
+    if any(s in imports for s in sources):
+        raise HttpError(409, "this save is already a project")
+    os.makedirs(PROJECTS_DIR, exist_ok=True)
+    pid = new_project_id(project["meta"].get("name"))
+    project["meta"]["id"] = pid
+    write_json_atomic(project_path(pid), project)
+    if sources:
+        write_json_atomic(IMPORTS_JSON, {**imports, **{s: pid for s in sources}})
+    return pid
 
 
 def clean_song_patch(body: dict, current: dict) -> dict:
@@ -540,7 +629,7 @@ def host_of(value: str) -> str:
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
-    server_version = "WYHIStudio/3"
+    server_version = APP_NAME.replace(" ", "") + "/3"
     _range: tuple[int, int] | None = None
     _cache = "no-store"
 
@@ -883,9 +972,7 @@ def post_song_upload(h: Handler):
         raise HttpError(400, "only audio files (wav, mp3, m4a, flac, aiff, ogg)")
     if not 0 < n <= 400_000_000:
         raise HttpError(400, "empty or too large")
-    base = re.sub(r"[^a-z0-9]+", "-", stem.lower()).strip("-") or "song"
-    if len(base) > 32:
-        base = base[:32].rsplit("-", 1)[0] or base[:32]
+    base = slug(stem, "song")
     with LOCK:
         os.makedirs(SONGS_DIR, exist_ok=True)
         sid, k = base, 2
@@ -954,8 +1041,63 @@ def delete_song(h: Handler, sid: str):
         return 200, list_songs()
 
 
+def get_projects(h: Handler):
+    with LOCK:
+        return 200, list_projects()
+
+
+def get_project(h: Handler, pid: str):
+    with LOCK:
+        return 200, read_project(pid)
+
+
+def post_project(h: Handler):
+    body = h.read_json()
+    sources = body.get("sources", [])
+    if not isinstance(sources, list) or not all(isinstance(s, str) and s for s in sources):
+        raise HttpError(400, "sources must be a list of names")
+    with LOCK:
+        return 201, {"id": create_project(body.get("project"), sources)}
+
+
+def put_project(h: Handler, pid: str):
+    project = clean_project(h.read_json(), pid)
+    with LOCK:
+        if not os.path.isfile(project_path(pid)):
+            raise HttpError(404, "no such project")
+        write_json_atomic(project_path(pid), project)
+        return 200, {"ok": True}
+
+
+def patch_project(h: Handler, pid: str):
+    name = h.read_json().get("name")
+    if not isinstance(name, str) or not name.strip():
+        raise HttpError(400, "a project needs a name")
+    with LOCK:
+        project = read_project(pid)
+        project["meta"]["name"] = name.strip()
+        write_json_atomic(project_path(pid), project)
+        return 200, list_projects()
+
+
+def post_project_duplicate(h: Handler, pid: str):
+    with LOCK:
+        project = read_project(pid)
+        project["meta"]["name"] = f"{project['meta'].get('name', pid)} copy"
+        return 201, {"id": create_project(project, [])}
+
+
+def delete_project(h: Handler, pid: str):
+    with LOCK:
+        if not os.path.isfile(project_path(pid)):
+            raise HttpError(404, "no such project")
+        os.makedirs(os.path.dirname(removed_project_path(pid)), exist_ok=True)
+        os.replace(project_path(pid), removed_project_path(pid))
+        return 200, list_projects()
+
+
 MEDIA_ID = r"([A-Za-z0-9_\-]+)"
-SID = r"([a-z0-9][a-z0-9_\-]{0,40})"
+LIBRARY_SLUG = r"([a-z0-9][a-z0-9_\-]{0,40})"
 ROUTES = [
     (m, re.compile(p + "$"), fn)
     for m, p, fn in [
@@ -974,9 +1116,16 @@ ROUTES = [
         ("DELETE", rf"/api/media/{MEDIA_ID}", delete_media),
         ("POST", rf"/api/media/{MEDIA_ID}/depth", post_media_depth),
         ("POST", r"/api/songs/upload", post_song_upload),
-        ("PUT", rf"/api/songs/{SID}", put_song),
-        ("POST", rf"/api/songs/{SID}/detect", post_song_detect),
-        ("DELETE", rf"/api/songs/{SID}", delete_song),
+        ("PUT", rf"/api/songs/{LIBRARY_SLUG}", put_song),
+        ("POST", rf"/api/songs/{LIBRARY_SLUG}/detect", post_song_detect),
+        ("DELETE", rf"/api/songs/{LIBRARY_SLUG}", delete_song),
+        ("GET", r"/api/projects", get_projects),
+        ("POST", r"/api/projects", post_project),
+        ("GET", rf"/api/projects/{LIBRARY_SLUG}", get_project),
+        ("PUT", rf"/api/projects/{LIBRARY_SLUG}", put_project),
+        ("PATCH", rf"/api/projects/{LIBRARY_SLUG}", patch_project),
+        ("POST", rf"/api/projects/{LIBRARY_SLUG}/duplicate", post_project_duplicate),
+        ("DELETE", rf"/api/projects/{LIBRARY_SLUG}", delete_project),
     ]
 ]
 

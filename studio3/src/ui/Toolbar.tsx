@@ -1,54 +1,51 @@
 import { useRef, useState } from 'react';
 import { useStudio, useProject, currentProject } from '../store.ts';
-import { Segmented } from './controls/Segmented.tsx';
 import { Icon, icons } from './controls/icons.tsx';
-import { VARIANTS, sanitize } from '../model/project.ts';
 import { RenderSheet } from './RenderSheet.tsx';
+import { ProjectsSheet } from './ProjectsSheet.tsx';
 import { FormatPicker } from './FormatPicker.tsx';
 import { MenuButton } from './controls/MenuButton.tsx';
-import type { Project } from '../model/types.ts';
+import { projectFromFile } from '../app/importSaves.ts';
+import { createProject, fetchProjects, openProject } from '../store/persistence.ts';
+import { APP_NAME } from '../constants.ts';
 import { errMsg } from '../util.ts';
 
-async function openProjectFile(
-  file: File,
-  mediaIds: string[],
-  replace: (p: Project) => void,
-  setStatus: (s: string) => void,
-) {
+async function importProjectFile(file: File, mediaIds: string[], setStatus: (s: string) => void) {
   try {
-    const project = sanitize(JSON.parse(await file.text()), mediaIds);
+    const { projects } = await fetchProjects();
+    const taken = new Set(projects.map(p => p.name));
+    const project = projectFromFile(JSON.parse(await file.text()), mediaIds, taken);
     if (!project) throw new Error('not a studio v3 project');
-    replace(project);
-    setStatus(`Opened ${file.name}. Undo brings the previous project back.`);
+    setStatus(`Importing ${file.name} as a new project…`);
+    await openProject(await createProject(project, []));
   } catch (e) {
-    setStatus('Could not open: ' + errMsg(e));
+    setStatus('Could not import: ' + errMsg(e));
   }
 }
 export default function Toolbar() {
   const showLibrary = useStudio(s => s.view.showLibrary);
   const showInspector = useStudio(s => s.view.showInspector);
   const setView = useStudio(s => s.setView);
-  const variant = useProject(p => p.variant);
+  const meta = useProject(p => p.meta);
   const media = useStudio(s => s.media);
   const undo = useStudio(s => s.undo);
   const redo = useStudio(s => s.redo);
   const canUndo = useStudio(s => s.past.length > 0);
   const canRedo = useStudio(s => s.future.length > 0);
-  const setVariantProject = useStudio(s => s.setVariantProject);
-  const replace = useStudio(s => s.replace);
   const setStatus = useStudio(s => s.setStatus);
   const [renderSheetOpen, setRenderSheetOpen] = useState(false);
+  const [projectsOpen, setProjectsOpen] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const mediaIds = () => media.map(m => m.id);
   const save = () => {
     const project = currentProject();
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(project, null, 1)], { type: 'application/json' }));
-    a.download = `${project.variant}-project.json`;
+    a.download = `${project.meta.id}-project.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
-    setStatus(`Exported ${project.variant}-project.json to your downloads.`);
+    setStatus(`Exported ${project.meta.id}-project.json to your downloads.`);
   };
   return (
     <div className="toolbar">
@@ -60,19 +57,13 @@ export default function Toolbar() {
         >
           <Icon d={icons.side} />
         </button>
-        <div className="brand">
+        <button className="brand" title="Open, make or manage projects" onClick={() => setProjectsOpen(true)}>
           <i className="brand-mark" />
           <div>
-            <div className="title">{VARIANTS[variant].title}</div>
-            <div className="sub">Particle film studio</div>
+            <div className="title">{meta.name}</div>
+            <div className="sub">{APP_NAME} · projects</div>
           </div>
-        </div>
-        <Segmented
-          small
-          value={variant}
-          options={{ wyhi: 'Where Your Heart Is', experts: 'Experts Only' }}
-          onChange={v => setVariantProject(v, mediaIds())}
-        />
+        </button>
       </div>
       <div className="tb-zone center">
         <FormatPicker />
@@ -85,7 +76,7 @@ export default function Toolbar() {
           <Icon d={icons.redo} />
         </button>
         <span className="tb-div" />
-        <span className="saved" title="Every change is saved in this browser as you work">
+        <span className="saved" title="Every change is saved on the studio server as you work">
           Saved
         </span>
         <MenuButton
@@ -98,7 +89,11 @@ export default function Toolbar() {
             </svg>
           }
           items={[
-            { label: 'Open project file…', onClick: () => fileInput.current?.click() },
+            {
+              label: 'Import project file…',
+              description: 'as a new project',
+              onClick: () => fileInput.current?.click(),
+            },
             { label: 'Export project file…', description: 'a copy to share or keep', onClick: save },
             { label: 'Keyboard shortcuts', description: '?', onClick: () => setView({ help: true }) },
           ]}
@@ -111,7 +106,7 @@ export default function Toolbar() {
           onChange={e => {
             const file = e.target.files?.[0];
             e.target.value = '';
-            if (file) void openProjectFile(file, mediaIds(), replace, setStatus);
+            if (file) void importProjectFile(file, mediaIds(), setStatus);
           }}
         />
         <button className="tb prominent" onClick={() => setRenderSheetOpen(true)}>
@@ -126,6 +121,7 @@ export default function Toolbar() {
         </button>
       </div>
       {renderSheetOpen && <RenderSheet onClose={() => setRenderSheetOpen(false)} />}
+      {projectsOpen && <ProjectsSheet onClose={() => setProjectsOpen(false)} />}
     </div>
   );
 }

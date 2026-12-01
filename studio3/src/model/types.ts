@@ -1,4 +1,3 @@
-export type Variant = 'wyhi' | 'experts';
 export type Interp = 'ease' | 'linear' | 'hold';
 export type SnapMode = 'beat' | 'bar' | 'off';
 export type TransKind =
@@ -37,6 +36,7 @@ export type CameraMove =
 export type LookKind = 'mono' | 'colour' | 'warm' | 'cool' | 'vibrance';
 export type ParamValue = number | string | boolean;
 export type Vec3 = [number, number, number];
+export type Rgb = readonly [number, number, number];
 
 export interface Key {
   id: string;
@@ -237,9 +237,19 @@ export interface FallOff {
   colorShare: number;
 }
 
+export interface ProjectAccent {
+  hex: string;
+  rgb: Rgb;
+}
+export interface ProjectMeta {
+  id: string;
+  name: string;
+  songId: string;
+  accent: ProjectAccent;
+}
 export interface Project {
   version: 3;
-  variant: Variant;
+  meta: ProjectMeta;
   clips: Clip[];
   anim: Anim;
   scene: Scene;

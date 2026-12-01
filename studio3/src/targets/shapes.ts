@@ -10,6 +10,7 @@ import {
   MAX_PARTICLES,
   SHAPE_CANVAS_SIZE,
 } from '../constants.ts';
+import type { Rgb } from '../model/types.ts';
 import type { DepthLayers } from './depthLayers.ts';
 import { buildInverseCdf, dust, hash01, newTarget, sampleInverseCdf, setParticle } from './sampling.ts';
 
@@ -17,7 +18,6 @@ const GLYPH = 2;
 const INNER = 1;
 
 type Draw = (context: CanvasRenderingContext2D, size: number) => void;
-export type Accent = readonly [number, number, number];
 
 export interface WindowPhoto {
   layers: DepthLayers;
@@ -27,7 +27,7 @@ export interface WindowPhoto {
 interface MaskOptions {
   span: number;
   depthJitter: number;
-  accent: Accent;
+  accent: Rgb;
   photo?: WindowPhoto;
 }
 
