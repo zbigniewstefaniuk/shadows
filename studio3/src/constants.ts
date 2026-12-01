@@ -271,3 +271,15 @@ export const SMOKE_TUNING = {
   scale: 1.6,
   rise: 0.25,
 } as const;
+export const INK_TUNING = {
+  largeScale: 1.3,
+  largeSpeed: 0.75,
+  smallScale: 3.8,
+  smallSpeed: 0.2,
+  drift: [0, 0.03],
+  depthShare: 0.3,
+  evolve: 0.15,
+  stepSeconds: 0.12,
+  inertiaSeconds: 0.35,
+  stragglerShare: 0.2,
+} as const;

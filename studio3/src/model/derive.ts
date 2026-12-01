@@ -83,6 +83,7 @@ export interface FrameState {
   rays: number;
   veil: number;
   leak: number[];
+  flow: number[];
   aTurb: number;
   aSwirl: number;
   aLift: number;
@@ -323,6 +324,7 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
       rays: 0,
       veil: 0,
       leak: [0, 0, 0, 0],
+      flow: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       defocus: 0,
       fshift: 0,
       dustK: 1,

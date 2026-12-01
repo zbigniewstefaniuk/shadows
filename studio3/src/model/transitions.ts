@@ -5,6 +5,7 @@ import {
   BEAM_TUNING,
   CO2_TUNING,
   FILM_BURN_TUNING,
+  INK_TUNING,
   PUSH_TUNING,
   RACK_TUNING,
   SMOKE_TUNING,
@@ -19,6 +20,7 @@ export const TRANSITION_FX = {
   co2: 4,
   push: 5,
   smoke: 6,
+  ink: 7,
 } as const;
 
 const SHAPES: ReadonlySet<string> = new Set(['nebula', 'title', 'js', 'eo', 'logo']);
@@ -328,6 +330,36 @@ function smoke(frameState: FrameState, c: TransitionContext) {
   frameState.glow = 0;
 }
 
+function ink(frameState: FrameState, c: TransitionContext, r: TransitionSpan) {
+  burn(frameState, c, {
+    sw: [0, 0, 0, 0],
+    fl: [0, 0, 0, 1],
+    fo: 0,
+    ign: 0,
+    lo: 0.5,
+    hand: 0.2,
+    crest: 0,
+    curl: 0,
+  });
+  frameState.fx = TRANSITION_FX.ink;
+  frameState.flow = [
+    INK_TUNING.largeScale,
+    INK_TUNING.largeSpeed,
+    INK_TUNING.smallScale,
+    INK_TUNING.smallSpeed,
+    ...INK_TUNING.drift,
+    INK_TUNING.depthShare,
+    INK_TUNING.evolve,
+    r.tb,
+    r.t1 - r.tb,
+    INK_TUNING.stepSeconds,
+    INK_TUNING.inertiaSeconds,
+  ];
+  frameState.fxP = [INK_TUNING.stragglerShare, 0, 0, 0, 0, 0, 0, 0];
+  frameState.turb = 0;
+  frameState.glow = 0;
+}
+
 export function applyTransition(frameState: FrameState, r: TransitionSpan, c: TransitionContext): void {
   const { t, s, bell } = c;
   const v = r.v;
@@ -539,6 +571,9 @@ export function applyTransition(frameState: FrameState, r: TransitionSpan, c: Tr
       break;
     case 'smoke':
       smoke(frameState, c);
+      break;
+    case 'ink':
+      ink(frameState, c, r);
       break;
   }
 }

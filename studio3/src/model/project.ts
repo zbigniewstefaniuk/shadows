@@ -81,6 +81,7 @@ export const TRANS: Record<TransKind, string> = {
   filmburn: 'Film burn',
   push: 'Push-through',
   smoke: 'Smoke',
+  ink: 'Ink',
 };
 const RETIRED_TRANS: ReadonlySet<TransKind> = new Set<TransKind>(['vortex', 'ripple']);
 export const ACCENT_TRANS: ReadonlySet<TransKind> = new Set<TransKind>(['beam', 'gust', 'tornado', 'co2']);
@@ -107,6 +108,7 @@ export const TRANS_LEN: Record<TransKind, number> = {
   filmburn: 6,
   push: 6,
   smoke: 8,
+  ink: 12,
 };
 export const TRANS_LEAD: Record<TransKind, number> = {
   none: 0,
@@ -127,6 +129,7 @@ export const TRANS_LEAD: Record<TransKind, number> = {
   filmburn: 0,
   push: 0,
   smoke: 0,
+  ink: 0,
 };
 export const LOOKS: Record<LookKind, { label: string; v: number[] }> = {
   mono: { label: 'Black & white + accent', v: [1, 1, 1, 1, 0] },
