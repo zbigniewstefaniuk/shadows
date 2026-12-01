@@ -3,20 +3,22 @@ import { usePlay, useStudio } from '../../store.ts';
 import { ColorStopsEditor, CurveEditor } from './LifeCurves.tsx';
 import { runtime } from '../../runtime.ts';
 import { barT, clamp, fmt } from '../../model/song.ts';
-import { followShare } from '../../model/derive.ts';
+import { followShare, type CompiledEmitter } from '../../model/derive.ts';
 import type { Emitter } from '../../model/types.ts';
-import { EMITTER_POOL_HEADROOM, EMITTER_POOL_MAX, TABLE_HZ } from '../../constants.ts';
+import { COMPILE_EVERY_MS, EMITTER_POOL_HEADROOM, EMITTER_POOL_MAX, TABLE_HZ } from '../../constants.ts';
 
 function useCompiled(e: Emitter) {
-  const [, bump] = useState(0);
+  const [compiled, setCompiled] = useState<CompiledEmitter | null>(null);
   useEffect(() => {
-    const id = window.setTimeout(
-      () => bump(n => n + (runtime.compiled?.emitters.some(x => x.id === e.id) ? 1 : 2)),
-      160,
-    );
-    return () => window.clearTimeout(id);
+    const id = window.setInterval(() => {
+      const current = runtime.compiled;
+      if (!current?.project.emitters.includes(e)) return;
+      setCompiled(current.emitters.find(x => x.id === e.id) ?? null);
+      window.clearInterval(id);
+    }, COMPILE_EVERY_MS);
+    return () => window.clearInterval(id);
   }, [e]);
-  return runtime.compiled?.emitters.find(x => x.id === e.id) ?? null;
+  return compiled?.id === e.id ? compiled : null;
 }
 export function Activity({ e }: { e: Emitter }) {
   const t = usePlay(s => Math.round(s.t * 10) / 10);
