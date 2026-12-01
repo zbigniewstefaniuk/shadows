@@ -1,7 +1,7 @@
 import { type Engine, type GpuTarget, type ScreenShaft } from './engine.ts';
 import { DUR, smooth, fadeOutGain } from '../model/song.ts';
 import { emitterLive, type Compiled, type CompiledEmitter, type FrameState, type Shaft } from '../model/derive.ts';
-import { DEPTH_REFERENCE_DISTANCE, MAX_PARTICLES } from '../constants.ts';
+import { BASE_PARTICLES, DEPTH_REFERENCE_DISTANCE } from '../constants.ts';
 import type { Vec3 } from '../model/types.ts';
 import { LOGO_EMITTER_SUBJECT } from '../model/elements.ts';
 type Mat4 = Float32Array;
@@ -155,7 +155,7 @@ export function drawFrame(
   compiled: Compiled,
   gpuTargets: Record<string, GpuTarget>,
   t: number,
-  { sub = 1, count = MAX_PARTICLES / 4, fps = 60, still = false, passes = 1 }: FrameOptions = {},
+  { sub = 1, count = BASE_PARTICLES / 4, fps = 60, still = false, passes = 1 }: FrameOptions = {},
 ) {
   const [width, height] = engine.size;
   const sc = compiled.project.scene;

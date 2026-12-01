@@ -3,7 +3,9 @@ import { type TargetData } from '../engine/engine.ts';
 import {
   BACKGROUND_DENSITY,
   BASE_SIZE,
+  DEPTH_LAYERS_TUNED_HEIGHT,
   DEPTH_REFERENCE_DISTANCE,
+  DETAIL_DENSITY,
   GEO_SUBJECT_Z,
   MARGIN_DENSITY,
   MARGIN_FADE_START,
@@ -59,6 +61,7 @@ export function portrait(image: PixelSource, depth: LoadedDepth, focusX?: number
     width,
     height,
     frameGeo(depth),
+    height / DEPTH_LAYERS_TUNED_HEIGHT,
   );
   const target = newTarget();
   const marginX = Math.round(PORTRAIT_OVERSCAN * width);
@@ -67,6 +70,7 @@ export function portrait(image: PixelSource, depth: LoadedDepth, focusX?: number
   const extendedHeight = height + 2 * marginY;
   const volumeShare = (k: number): number =>
     layers.volume && layers.volume[k] > 0 ? VOLUME_DENSITY * smooth(layers.volume[k] / 0.12) : 0;
+  const detailShare = (k: number): number => DETAIL_DENSITY * layers.detail[k];
   const density = new Float32Array(extendedWidth * extendedHeight);
   let total = 0;
   for (let ye = 0; ye < extendedHeight; ye++)
@@ -76,7 +80,7 @@ export function portrait(image: PixelSource, depth: LoadedDepth, focusX?: number
       const k = y * width + x;
       const value =
         x >= 0 && x < width && y >= 0 && y < height
-          ? BACKGROUND_DENSITY + layers.foreground[k] + volumeShare(k)
+          ? BACKGROUND_DENSITY + layers.foreground[k] + volumeShare(k) + detailShare(k)
           : MARGIN_DENSITY;
       density[ye * extendedWidth + xe] = value;
       total += value;
@@ -128,7 +132,8 @@ export function portrait(image: PixelSource, depth: LoadedDepth, focusX?: number
     const k = y * width + x;
     const front = layers.foreground[k];
     const volume = volumeShare(k);
-    const pick = hash01(i * PLATE_PICK_SEED + 11.3) * (BACKGROUND_DENSITY + front + volume);
+    const detail = detailShare(k);
+    const pick = hash01(i * PLATE_PICK_SEED + 11.3) * (BACKGROUND_DENSITY + front + volume + detail);
     const onPlate = front > 0.5 && pick < BACKGROUND_DENSITY;
     const inVolume = !onPlate && volume > 0 && pick < BACKGROUND_DENSITY + volume;
     const usePlate = onPlate || layers.ring[k] === 1;
@@ -152,7 +157,13 @@ export function portrait(image: PixelSource, depth: LoadedDepth, focusX?: number
       g: g * shade,
       b: b * shade,
       size: sizeAt(
-        onPlate ? BACKGROUND_DENSITY : inVolume ? volume : front > 0.5 ? front : BACKGROUND_DENSITY + front,
+        onPlate
+          ? BACKGROUND_DENSITY
+          : inVolume
+            ? volume
+            : front > 0.5
+              ? front + detail
+              : BACKGROUND_DENSITY + front + detail,
         z,
       ),
     });

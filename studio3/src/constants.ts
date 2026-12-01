@@ -74,8 +74,9 @@ export const EMITTER_MIN_LIFE = 0.05;
 export const DEPTH_REFERENCE_DISTANCE = 3.2;
 
 export const TARGET_WIDTH = 1024;
-export const TARGET_HEIGHT = 1024;
+export const TARGET_HEIGHT = 2048;
 export const MAX_PARTICLES = TARGET_WIDTH * TARGET_HEIGHT;
+export const BASE_PARTICLES = 1024 * 1024;
 export const ZERO_VEC4 = [0, 0, 0, 0];
 export const Z_FAR = 64;
 export const OCCLUSION_EPSILON = 0.03;
@@ -95,13 +96,13 @@ export const FORMAT_PRESETS: Record<string, FormatPreset> = {
 export const FORMAT_MIN = 256;
 export const FORMAT_MAX = 4096;
 export const PARTICLES_PER_QUALITY: Record<Quality, number> = {
-  1: MAX_PARTICLES / 8,
-  2: MAX_PARTICLES / 4,
-  4: MAX_PARTICLES,
+  1: BASE_PARTICLES / 8,
+  2: BASE_PARTICLES / 4,
+  4: BASE_PARTICLES,
 };
 export const COMPILE_EVERY_MS = 90;
-export const DRAFT_PARTICLES = MAX_PARTICLES / 16;
-export const QUICK_CHECK_PARTICLES = MAX_PARTICLES / 4;
+export const DRAFT_PARTICLES = BASE_PARTICLES / 16;
+export const QUICK_CHECK_PARTICLES = BASE_PARTICLES / 4;
 export const REFINE_MS = 150;
 export const FORMAT_DESTINATIONS: Record<string, string> = {
   phone: 'Reels, TikTok, Shorts',
@@ -143,7 +144,7 @@ export const RENDER_SETTINGS_KEY = `${STORAGE_PREFIX}render`;
 export const HISTORY_LIMIT = 120;
 export const HISTORY_COALESCE_MS = 700;
 
-export const EMITTER_POOL_MAX = MAX_PARTICLES / 4;
+export const EMITTER_POOL_MAX = BASE_PARTICLES / 4;
 export const EMITTER_POOL_HEADROOM = 1.05;
 export const EMITTER_FOLLOW = { startMph: 2, fullMph: 40 } as const;
 export const EMITTER_LEGACY_TRIGGER = { mph: 70, rampMph: 10 } as const;
@@ -200,11 +201,18 @@ export const MASK_GLYPH_MIN_ALPHA = 100;
 export const MASK_DARK_MAX = 127;
 export const LOGO_SPAN = 2.8;
 export const TITLE_SPAN = 1.35;
-export const PORTRAIT_GRID_WIDTH = 900;
-export const PORTRAIT_GRID_HEIGHT = 1200;
+export const PORTRAIT_GRID_WIDTH = 1200;
+export const PORTRAIT_GRID_HEIGHT = 1600;
+export const DEPTH_LAYERS_TUNED_HEIGHT = 1200;
 export const BACKGROUND_DENSITY = 0.25;
 export const MARGIN_DENSITY = 0.6 * BACKGROUND_DENSITY;
 export const VOLUME_DENSITY = 0.3;
+export const DETAIL_DENSITY = 0.6;
+export const DETAIL_CEILING_PERCENTILE = 0.98;
+export const SILHOUETTE_DETAIL_BAND = 2;
+export const EDGE_COLOR_SELF_WEIGHT = 0.05;
+export const BACKGROUND_LEVEL = { calm: 0.4, loud: 0.55 } as const;
+export const DOF_APERTURE = { calm: 0.003, breakdown: 0.006, gap: 0.012 } as const;
 export const PORTRAIT_OVERSCAN = 0.2;
 export const MARGIN_FADE_START = 0.6;
 export const MAX_LAYER_SIZE = 200;
@@ -216,6 +224,8 @@ export const LOGO_FIT = 0.5;
 export const VIDEO_OVERSCAN = 0.07;
 export const VIDEO_PUSH_STACK = 2.5;
 export const VIDEO_PLAIN_GAIN = 1.5;
+export const VIDEO_DEPTH_SNAP_TEXELS = 1.5;
+export const VIDEO_DEPTH_SNAP_STEP = 0.08;
 export const LIFE_CURVE_SAMPLES = 32;
 export const MAX_COLOR_STOPS = 8;
 export const MIN_COLOR_STOPS = 2;
@@ -225,6 +235,7 @@ export const LIFE_GRADIENT_SAMPLES = 24;
 export const COLOR_STOP_REMOVE_DRAG_PX = 28;
 export const SIZE_SHAPE_MATCH_TOLERANCE = 0.02;
 export const FRONT_SURFACE_ERODE_PAIRS = 1;
+export const FRONT_DEPTH_KERNEL_RADIUS = 2;
 export const SPRAY_MOTION_LOOSEST = 0.002;
 export const SPRAY_MOTION_STRICTEST = 0.06;
 export const PARTICLE_LIFE_GROUP = 'Particle life · fall-off, spray, transitions';

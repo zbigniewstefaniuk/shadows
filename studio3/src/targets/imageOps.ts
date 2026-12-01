@@ -24,6 +24,17 @@ export function blur121(source: Float32Array, width: number, height: number, cha
   return out;
 }
 
+export function layerBlur121(color: Float32Array, weight: Float32Array, width: number, height: number): Float32Array {
+  const count = width * height;
+  const weighted = new Float32Array(count * 3);
+  for (let k = 0; k < count; k++) for (let c = 0; c < 3; c++) weighted[3 * k + c] = color[3 * k + c] * weight[k];
+  const blurredColor = blur121(weighted, width, height, 3);
+  const blurredWeight = blur121(weight, width, height, 1);
+  for (let k = 0; k < count; k++)
+    for (let c = 0; c < 3; c++) blurredColor[3 * k + c] /= Math.max(blurredWeight[k], 1e-6);
+  return blurredColor;
+}
+
 export function boxBlur(source: Float32Array, width: number, height: number, radius: number): Float32Array {
   const count = width * height;
   const temp = new Float32Array(count);

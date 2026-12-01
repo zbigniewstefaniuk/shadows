@@ -1,4 +1,13 @@
-import { LIFE_CURVE_SAMPLES, MAX_SHAFTS, TABLE_HZ, TARGET_WIDTH, TORNADO_TUNING } from '../constants.ts';
+import {
+  FRONT_DEPTH_KERNEL_RADIUS,
+  LIFE_CURVE_SAMPLES,
+  MAX_SHAFTS,
+  TABLE_HZ,
+  TARGET_WIDTH,
+  TORNADO_TUNING,
+  VIDEO_DEPTH_SNAP_STEP,
+  VIDEO_DEPTH_SNAP_TEXELS,
+} from '../constants.ts';
 import { TRANSITION_FX } from '../model/transitions.ts';
 
 const NOISE = `
@@ -61,12 +70,18 @@ vec3 flight(vec3 p0,vec3 v0,float ec,float tw0,float tb){
 }`;
 const VIDEO = `
 vec2 mirror01(vec2 x){ return clamp(1.0-abs(1.0-abs(x)),0.0,1.0); }
+float panelDepth(sampler2D vid,vec2 at,vec2 band){ return texture(vid,vec2(at.x,clamp(at.y,band.x,band.y))).r; }
+float snappedDepth(sampler2D vid,vec2 at,vec2 band){
+  vec2 t=${VIDEO_DEPTH_SNAP_TEXELS.toFixed(1)}/vec2(textureSize(vid,0)); float c=panelDepth(vid,at,band);
+  float a=panelDepth(vid,at+vec2(t.x,0.0),band), b=panelDepth(vid,at-vec2(t.x,0.0),band), d=panelDepth(vid,at+vec2(0.0,t.y),band), e=panelDepth(vid,at-vec2(0.0,t.y),band);
+  float lo=min(min(a,b),min(d,e)), hi=max(max(a,b),max(d,e));
+  return hi-lo>${VIDEO_DEPTH_SNAP_STEP.toFixed(3)}?(c-lo<hi-c?lo:hi):c; }
 vec3 videoPoint(inout vec4 P,sampler2D vid,out vec2 vu){
   float kind=P.w>19.5?20.0:P.w>9.5?10.0:2.0, asp=P.w-kind; vec2 uv=P.xy; vu=uv;
   if(asp>0.75) vu.x=0.5+(uv.x-0.5)*0.75/asp; else vu.y=0.5+(uv.y-0.5)*asp/0.75;
   vu=mirror01(vu); vec3 c; float z;
-  if(kind>19.5){ float y=clamp(vu.y,0.003,0.997); c=texture(vid,vec2(vu.x,y*0.4)).rgb; z=(texture(vid,vec2(vu.x,0.4+y*0.4)).r-0.45)*0.6; }
-  else if(kind>9.5){ float y=clamp(vu.y,0.002,0.998)*0.5; c=texture(vid,vec2(vu.x,y)).rgb; z=(texture(vid,vec2(vu.x,0.5+y)).r-0.45)*0.6; }
+  if(kind>19.5){ float y=clamp(vu.y,0.004,0.996); c=texture(vid,vec2(vu.x,y*0.4)).rgb; z=(snappedDepth(vid,vec2(vu.x,0.4+y*0.4),vec2(0.4016,0.7984))-0.45)*0.6; }
+  else if(kind>9.5){ float y=clamp(vu.y,0.004,0.996)*0.5; c=texture(vid,vec2(vu.x,y)).rgb; z=(snappedDepth(vid,vec2(vu.x,0.5+y),vec2(0.502,0.998))-0.45)*0.6; }
   else { c=texture(vid,vu).rgb; z=(dot(c,vec3(0.3,0.59,0.11))-0.4)*0.3; }
   P=vec4((uv.x*2.0-1.0)*0.75,1.0-2.0*uv.y,z,1.0);
   return c; }`;
@@ -550,8 +565,9 @@ export const FS_DEPTH = `#version 300 es
 precision highp float; in vec2 vQ; void main(){ if(dot(vQ,vQ)>1.0) discard; }`;
 export const FS_CLOSE = `#version 300 es
 precision highp float; precision highp sampler2D; uniform sampler2D uSrc; uniform float uMax;
+const int R=${FRONT_DEPTH_KERNEL_RADIUS};
 void main(){ ivec2 p=ivec2(gl_FragCoord.xy),e=textureSize(uSrc,0)-1; float m=texelFetch(uSrc,p,0).r;
-  for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ float v=texelFetch(uSrc,clamp(p+ivec2(x,y),ivec2(0),e),0).r; m=uMax>0.5?max(m,v):min(m,v); }
+  for(int y=-R;y<=R;y++) for(int x=-R;x<=R;x++){ if(x*x+y*y>R*R+R) continue; float v=texelFetch(uSrc,clamp(p+ivec2(x,y),ivec2(0),e),0).r; m=uMax>0.5?max(m,v):min(m,v); }
   gl_FragDepth=m; }`;
 export const FS_DOWN = `#version 300 es
 precision highp float; uniform sampler2D uT; uniform vec2 uTx; uniform float uThr,uKaris; in vec2 vUv; out vec4 o;

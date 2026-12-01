@@ -8,6 +8,8 @@ import { bakeColors, compileFallOff, type BakedColors, type CompiledFallOff } fr
 import { buildCameraPath, cameraInImage, type CameraPose } from './camera.ts';
 import {
   AIR_RADIUS,
+  BACKGROUND_LEVEL,
+  DOF_APERTURE,
   EMITTER_MIN_LIFE,
   EMITTER_POOL_HEADROOM,
   EMITTER_POOL_MAX,
@@ -200,8 +202,8 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
     SECTIONS.flatMap(([a, b, , kind]): [number, number][] => {
       const t0 = barT(Math.max(a, tBar(0))) + tail;
       const t1 = barT(b) - lead;
-      const v0 = kind === 'breakdown' ? 0.012 : 0.006;
-      const v1 = kind === 'gap' ? 0.024 : v0;
+      const v0 = kind === 'breakdown' ? DOF_APERTURE.breakdown : DOF_APERTURE.calm;
+      const v1 = kind === 'gap' ? DOF_APERTURE.gap : v0;
       return t1 > t0
         ? [
             [t0, v0],
@@ -214,7 +216,7 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
   const bgT = trackFrom(
     SECTIONS.map(([a, , , kind]): [number, number] => [
       barT(Math.max(a, tBar(0))) + tail,
-      kind === 'drop' || kind === 'build' ? 0.28 : 0.2,
+      kind === 'drop' || kind === 'build' ? BACKGROUND_LEVEL.loud : BACKGROUND_LEVEL.calm,
     ]),
     inf,
   );

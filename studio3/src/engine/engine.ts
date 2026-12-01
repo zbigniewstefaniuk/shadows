@@ -372,8 +372,8 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       frame = {
         hdr: rt(w, h),
         chain,
-        z: depthRt(chain[0].w, chain[0].h),
-        zTmp: depthRt(chain[0].w, chain[0].h),
+        z: depthRt(w, h),
+        zTmp: depthRt(w, h),
       };
     },
     upload(targetData) {

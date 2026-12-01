@@ -17,6 +17,7 @@ import { formatPreset } from './model/project.ts';
 import { isElementSubject, LOGO_EMITTER_SUBJECT } from './model/elements.ts';
 import { errMsg } from './util.ts';
 import {
+  BASE_PARTICLES,
   COMPILE_EVERY_MS,
   DRAFT_PARTICLES,
   FORMAT_DESTINATIONS,
@@ -96,7 +97,7 @@ export const runtime: Runtime = {
     if (runtime.engine && runtime.compiled && runtime.targets)
       drawFrame(runtime.engine, runtime.compiled, runtime.targets.gpuTargets, t, {
         sub: 1,
-        count: MAX_PARTICLES / 2,
+        count: BASE_PARTICLES / 2,
         fps: 30,
         ...opts,
       });
@@ -245,8 +246,10 @@ function drawPreview(interacting: boolean) {
   const { engine, targets, compiled } = runtime;
   if (!engine || !targets || !compiled || runtime.rendering) return;
   runtime.needDraw = false;
-  const t = usePlay.getState().t;
-  const full = PARTICLES_PER_QUALITY[useStudio.getState().view.quality] || MAX_PARTICLES / 4;
+  const play = usePlay.getState();
+  const t = play.t;
+  const full = PARTICLES_PER_QUALITY[useStudio.getState().view.quality] || BASE_PARTICLES / 4;
+  const final = renderPresets(currentFormat()).final;
   previewVideos(t, engine, targets, compiled);
   try {
     drawFrame(
@@ -256,7 +259,9 @@ function drawPreview(interacting: boolean) {
       t,
       interacting
         ? { count: Math.min(full, DRAFT_PARTICLES), sub: 1, fps: 60, still: true }
-        : { count: full, sub: 1, fps: 60 },
+        : play.playing
+          ? { count: full, sub: 1, fps: 60 }
+          : { count: final.count, sub: final.sub, fps: final.fps, passes: final.passes },
     );
     runtime.draftShown = interacting;
   } catch (e) {

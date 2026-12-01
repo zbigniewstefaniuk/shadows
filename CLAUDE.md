@@ -8,7 +8,7 @@ A fan motion-graphics film for John Summit's "Where Your Heart Is". **studio3** 
 - One constants file, `src/constants.ts`, is the single source of truth. It holds:
   - formats (`PHONE_FORMAT`, `FORMAT_PRESETS`);
   - the variant's song id (`VARIANT_SONG_ID`) and `MAX_BEATS_PER_BAR` (tempo, downbeat and sections live in each song's `song.json`);
-  - particle counts (`MAX_PARTICLES`, `PARTICLES_PER_QUALITY`);
+  - particle counts (`MAX_PARTICLES` = 2M targets drawn in full by Final/Master, `BASE_PARTICLES` = the 1M that preview counts and emitter pools are based on, `PARTICLES_PER_QUALITY`);
   - timeline layout, timings and limits;
   - server endpoints (`SERVER.*`, `ASSETS.*`) and storage keys;
   - target-building tuning.
@@ -47,6 +47,7 @@ A fan motion-graphics film for John Summit's "Where Your Heart Is". **studio3** 
 | Text / Logo / Logo over photo elements (a clip's `subject` is the element's JSON, which is also the target-cache key; old ids `title`/`js`/`eo`/`logo`/`combo` migrate at load) | `src/model/elements.ts`, fields `src/ui/inspector/ElementFields.tsx`, sampling `maskTarget` in `src/targets/shapes.ts` (bright pixels = particles, red = accent, black = photo window). The Experts logo is the library image `experts_only_logo` (source `assets/logos/experts_only_logo.png`) |
 | HTTP API, encode, ProRes master, media library, depth jobs | `tools/studio_server.py` (every route is in the `ROUTES` table at the bottom) |
 | AI depth (Depth Anything V2) / real scale (Depth Pro → `<id>_geo.json`) / optical-flow push / fg-bg bake (unused by the studio) | `tools/make_depth.py`, `tools/make_geo.py`, `tools/make_flow.py`, `tools/bake_layers.py`; they run in the `D:\depth-ai\venv` Python |
+| Video depth (`make_depth.py --video`): Video Depth Anything **Small** per shot (Large does not fit the 6 GB GPU), flash-proof cut detection, depth panel kept at full res through `make_flow.py`; shader snaps depth at edges (`snappedDepth` in glsl.ts) | `tools/video_depth.py`; the model code and weights live in `D:\depth-ai\Video-Depth-Anything` and `D:\depth-ai\models\vda` |
 | Song analysis / bar-exact edits (repeat bars, restore) | `tools/song_analyse.py`, `tools/song_edit.py --song <id>` |
 
 The biggest files are `project.ts`, `engine.ts`, `derive.ts`, `runtime.ts` and `glsl.ts`. **Do not read them whole.**
@@ -92,7 +93,7 @@ In the snippets below, `const studio = window.__studio3`.
 4. If the user says it is worse: revert first (`git diff`/`git checkout -- file`), ask what to keep, then iterate.
 
 ## Renders
-- Draft (half res, 30 fps) is fast, about 50 fps. Final (1080×1920, 60 fps, 4 passes) and Master (ProRes 10-bit, 8 passes, about 0.21 s/frame, about 38 min for the song) must run in the **background**. Measure the first frames before you give an ETA.
+- Draft (half res, 30 fps) is fast, about 50 fps. Final (1080×1920, 60 fps, 4 passes, 2M particles, about 0.18–0.24 s/frame, about 40 min for the song) and Master (ProRes 10-bit, 8 passes, 2M, about 0.48 s/frame, about 90 min) must run in the **background**. Measure the first frames before you give an ETA.
 - Output goes to `renders/<name>.mp4|.mov`. Frames go to `frames/` (git-ignored). Media goes to `assets/media/` (git-ignored, large).
 
 ## Data rules

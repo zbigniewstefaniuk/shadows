@@ -3,18 +3,22 @@ import type { MediaItem } from '../model/types.ts';
 import {
   BITMAP_OPTIONS,
   DEPTH_REFERENCE_DISTANCE,
+  DETAIL_CEILING_PERCENTILE,
+  EDGE_COLOR_SELF_WEIGHT,
   GEO_FAR,
   GEO_NEAR,
   GEO_PRIOR_FOV_DEGREES,
   GEO_PRIOR_SHIFT,
   GEO_SUBJECT_GAIN_MAX,
   GEO_SUBJECT_Z,
+  SILHOUETTE_DETAIL_BAND,
 } from '../constants.ts';
 import {
   blur121,
   boxBlur,
   capThin,
   histogramPercentile,
+  layerBlur121,
   pushPull,
   rangeFilter,
   softenSteps,
@@ -181,6 +185,7 @@ export interface DepthLayers {
   ring: Uint8Array;
   plate: Float32Array;
   color: Float32Array;
+  detail: Float32Array;
   mask: Uint8Array;
   maskWidth: number;
   maskHeight: number;
@@ -189,8 +194,13 @@ export interface DepthLayers {
   realScale: boolean;
 }
 
-function snapEdges(depth: Float32Array, color: Float32Array, width: number, height: number): Float32Array {
-  const radius = 4;
+function snapEdges(
+  depth: Float32Array,
+  color: Float32Array,
+  width: number,
+  height: number,
+  radius: number,
+): Float32Array {
   const range = rangeFilter(depth, width, height, radius);
   const snapped = depth.slice();
   for (let y = 0; y < height; y++)
@@ -300,11 +310,18 @@ function relief(
   return z;
 }
 
-function bodyVolume(z: Float32Array, subject: Float32Array, width: number, height: number, body: number): Float32Array {
+function bodyVolume(
+  z: Float32Array,
+  subject: Float32Array,
+  width: number,
+  height: number,
+  body: number,
+  reach: (radius: number) => number,
+): Float32Array {
   const count = width * height;
   const subjectOnly = new Float32Array(count);
   for (let k = 0; k < count; k++) subjectOnly[k] = subject[k] ? z[k] : 5;
-  const envelope = rangeFilter(subjectOnly, width, height, 25).min;
+  const envelope = rangeFilter(subjectOnly, width, height, reach(25)).min;
   const envelopeWeight = new Float32Array(count);
   const envelopeValue = new Float32Array(count);
   const membership = new Float32Array(count);
@@ -318,10 +335,10 @@ function bodyVolume(z: Float32Array, subject: Float32Array, width: number, heigh
   let weights: Float32Array = envelopeWeight;
   let inside: Float32Array = membership;
   for (let pass = 0; pass < 2; pass++) {
-    values = boxBlur(values, width, height, 12);
-    weights = boxBlur(weights, width, height, 12);
+    values = boxBlur(values, width, height, reach(12));
+    weights = boxBlur(weights, width, height, reach(12));
   }
-  for (let pass = 0; pass < 3; pass++) inside = boxBlur(inside, width, height, 8);
+  for (let pass = 0; pass < 3; pass++) inside = boxBlur(inside, width, height, reach(8));
   const volume = new Float32Array(count);
   for (let k = 0; k < count; k++) {
     if (!subject[k]) continue;
@@ -332,14 +349,39 @@ function bodyVolume(z: Float32Array, subject: Float32Array, width: number, heigh
   return volume;
 }
 
+function detailField(color: Float32Array, subject: Float32Array, width: number, height: number): Float32Array {
+  const count = width * height;
+  const luma = new Float32Array(count);
+  for (let k = 0; k < count; k++)
+    luma[k] = (0.2126 * color[3 * k] + 0.7152 * color[3 * k + 1] + 0.0722 * color[3 * k + 2]) / 255;
+  const gradient = new Float32Array(count);
+  for (let y = 1; y < height - 1; y++)
+    for (let x = 1; x < width - 1; x++) {
+      const k = y * width + x;
+      gradient[k] = Math.hypot(luma[k + 1] - luma[k - 1], luma[k + width] - luma[k - width]);
+    }
+  const spread = blur121(blur121(gradient, width, height, 1), width, height, 1);
+  const samples: number[] = [];
+  for (let k = 0; k < count; k += 7) samples.push(spread[k]);
+  samples.sort((a, b) => a - b);
+  const ceiling = Math.max(1e-4, samples[Math.floor(DETAIL_CEILING_PERCENTILE * (samples.length - 1))]);
+  const silhouette = rangeFilter(subject, width, height, SILHOUETTE_DETAIL_BAND);
+  const detail = new Float32Array(count);
+  for (let k = 0; k < count; k++)
+    detail[k] = Math.max(clamp(spread[k] / ceiling, 0, 1), silhouette.max[k] - silhouette.min[k]);
+  return detail;
+}
+
 export function depthLayers(
   pixels: Uint8ClampedArray,
   depth: Float32Array,
   width: number,
   height: number,
   geo: FrameGeo | null = null,
+  radiusScale = 1,
 ): DepthLayers {
   const count = width * height;
+  const reach = (radius: number) => Math.max(1, Math.round(radius * radiusScale));
   const color = new Float32Array(count * 3);
   const raw = new Float32Array(count);
   for (let k = 0; k < count; k++) {
@@ -348,7 +390,7 @@ export function depthLayers(
     color[3 * k + 1] = pixels[4 * k + 1];
     color[3 * k + 2] = pixels[4 * k + 2];
   }
-  const cleaned = smoothWithinSurfaces(snapEdges(raw, color, width, height), width, height);
+  const cleaned = smoothWithinSurfaces(snapEdges(raw, color, width, height, reach(4)), width, height);
   const threshold = splitDepth(cleaned);
   const foreground = new Float32Array(count);
   const subject = new Float32Array(count);
@@ -364,11 +406,11 @@ export function depthLayers(
   const z = real ? real.z : relief(cleaned, foreground, threshold, subjectHistogram, backgroundHistogram);
   const thinCaps = real ? [0.1, 0.15] : [0.03, 0.03];
   const stepCaps = real ? [0.2, 0.35] : [0.04, 0.04];
-  capThin(z, k => subject[k] === 1, width, height, 16, thinCaps[0]);
-  capThin(z, k => subject[k] === 0, width, height, 16, thinCaps[1]);
-  softenSteps(z, k => subject[k] === 1, width, height, 14, stepCaps[0]);
-  softenSteps(z, k => subject[k] === 0, width, height, 14, stepCaps[1]);
-  const volume = real ? bodyVolume(z, subject, width, height, real.body) : null;
+  capThin(z, k => subject[k] === 1, width, height, reach(16), thinCaps[0]);
+  capThin(z, k => subject[k] === 0, width, height, reach(16), thinCaps[1]);
+  softenSteps(z, k => subject[k] === 1, width, height, reach(14), stepCaps[0]);
+  softenSteps(z, k => subject[k] === 0, width, height, reach(14), stepCaps[1]);
+  const volume = real ? bodyVolume(z, subject, width, height, real.body, reach) : null;
   const dilated = rangeFilter(subject, width, height, 2).max;
   const ring = new Uint8Array(count);
   const plateWeight = new Float32Array(count);
@@ -382,6 +424,21 @@ export function depthLayers(
     plateSource[4 * k + 3] = z[k];
   }
   const plate = pushPull(plateSource, plateWeight, width, height, 4);
+  const subjectCore = rangeFilter(subject, width, height, 1).min;
+  const subjectWeight = new Float32Array(count);
+  const backgroundWeight = new Float32Array(count);
+  for (let k = 0; k < count; k++) {
+    subjectWeight[k] = subjectCore[k] + EDGE_COLOR_SELF_WEIGHT * subject[k];
+    backgroundWeight[k] = plateWeight[k] + EDGE_COLOR_SELF_WEIGHT * (1 - subject[k]);
+  }
+  const subjectColor = layerBlur121(color, subjectWeight, width, height);
+  const backgroundColor = layerBlur121(color, backgroundWeight, width, height);
+  const layerColor = new Float32Array(count * 3);
+  for (let k = 0; k < count; k++) {
+    const interior = subject[k] ? subjectCore[k] : plateWeight[k];
+    const source = interior ? color : subject[k] ? subjectColor : backgroundColor;
+    for (let c = 0; c < 3; c++) layerColor[3 * k + c] = source[3 * k + c];
+  }
   const maskWidth = Math.ceil(width / 3);
   const maskHeight = Math.ceil(height / 3);
   const coarse = new Float32Array(maskWidth * maskHeight);
@@ -406,7 +463,8 @@ export function depthLayers(
     z,
     ring,
     plate,
-    color: blur121(color, width, height, 3),
+    color: layerColor,
+    detail: detailField(color, subject, width, height),
     mask,
     maskWidth,
     maskHeight,

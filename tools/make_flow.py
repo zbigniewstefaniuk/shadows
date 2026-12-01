@@ -4,7 +4,7 @@
 
 Reads  <out_dir>\\<id>_rgbd.mp4 + .json (tools/make_depth.py --video) and the source clip <src.mp4> (same frames).
 Writes <out_dir>\\<id>_rgbdp.mp4 (the plain _rgbd clip stays as it is), three panels stacked (W x 2.5H, all-intra, same frames):
-         colour (H) / AI depth, flow-stabilised (H) / push field (H/2: Dx in the left half, Dy in the right half)
+         colour (H) / AI depth, passed through at full resolution (H) / push field (H/2: Dx in the left half, Dy in the right half)
        <out_dir>\\<id>_rgbdp.json: the _rgbd.json fields plus "stack": 2.5 and "push": {...} (written last: the studio only
        trusts a finished clip). studio3/src/targets/video.ts prefers _rgbdp over _rgbd.
 
@@ -16,8 +16,6 @@ The idea (the user's: "like wind, like water - push it gently and it barely move
   * D (displacement, uv units) is advected with the content and relaxes back with time constant TAU (water drag):
         D_t(x) = D_{t-1}(x + B_t(x)) * exp(-dt / TAU) + K * excess(x) * dt
     so a fast arm throws its particles ahead of it, they drift, and settle back when it stops.
-  * depth is stabilised with the same flow (warp the previous stabilised depth, blend where the flow is consistent):
-    the per-frame AI depth "breathes"; this removes most of that flicker.
 The shader (studio3 engine/glsl.ts unpack) decodes D, adds per-particle variation, swirl and fade.
 """
 import json
@@ -35,7 +33,7 @@ os.environ.setdefault("TORCH_HOME", r"D:\depth-ai\torch")
 from torchvision.models.optical_flow import Raft_Large_Weights, raft_large  # noqa: E402
 
 DMAX = 0.35   # |D| that maps to the panel's full range (uv units); the shader uses the same constant
-DEFAULTS = {"g0": 0.35, "g1": 1.1, "tau": 0.45, "k": 0.35, "comp": 1.0, "stab": 0.6, "ts": 0.0}
+DEFAULTS = {"g0": 0.35, "g1": 1.1, "tau": 0.45, "k": 0.35, "comp": 1.0, "ts": 0.0}
 NOISE_PX = 0.3   # RAFT jitter floor (half-res px/frame): slower than this is never motion
 TS_REF, TS_MAX = 0.9, 6.0   # slow-motion estimate: the clip's p99 object speed against a real-time booth clip (v3), at most 6x
 
@@ -163,13 +161,12 @@ def run(src, out_dir, pid, P, stats_only=False):
                                 "-pix_fmt", "yuv420p", "-movflags", "+faststart", out_tmp], stdin=subprocess.PIPE)
     prev = None
     D = torch.zeros(2, fh, fw, device=dev)
-    ds_prev = None
     speeds, dmag, pushed, cuts, n = [], [], [], 0, 0
-    flick_raw, flick_stab = [], []
+    flicker = []
     d_raw_prev = None
     t0 = time.time()
     for f, rd in zip(_frames(src, W, H), _frames(rgbd, W, 2 * H)):
-        dep = torch.from_numpy(rd[H:, :, 0].astype(np.float32) / 255).to(dev)   # the depth panel (grey)
+        dep = torch.from_numpy(rd[H:, :, 0].astype(np.float32) / 255).to(dev)
         small = torch.from_numpy(np.ascontiguousarray(f)).permute(2, 0, 1).to(dev)
         small = F.interpolate(small[None].float(), size=(fh, fw), mode="area")[0].round().clamp(0, 255).to(torch.uint8)
         dep_s = F.interpolate(dep[None, None], size=(fh, fw), mode="area")[0, 0]
@@ -183,7 +180,6 @@ def run(src, out_dir, pid, P, stats_only=False):
                 cut = True
         if prev is None or cut:
             D.zero_()
-            ds = dep_s.clone()
             cuts += int(cut)
         else:
             v = -bwd                                            # content motion at the current pixel, px/frame (half res)
@@ -196,19 +192,16 @@ def run(src, out_dir, pid, P, stats_only=False):
             D = _warp(D, bwd, xs, ys) * decay * torch.where(ok, 1.0, 0.6) + P["k"] * u * dt
             m = D.norm(dim=0, keepdim=True)
             D = D * torch.clamp(DMAX / m.clamp_min(1e-6), max=1.0)
-            ds = torch.where(ok, P["stab"] * _warp(ds_prev[None], bwd, xs, ys)[0] + (1 - P["stab"]) * dep_s, dep_s)
             speeds.append(sp[::2, ::2].flatten().cpu())
             if n % 3 == 0:
                 still = (sp < 0.05) & ok
                 if d_raw_prev is not None and still.sum() > 100:
-                    flick_raw.append(float((dep_s - d_raw_prev)[still].abs().mean()))
-                    flick_stab.append(float((ds - ds_prev)[still].abs().mean()))
+                    flicker.append(float((dep_s - d_raw_prev)[still].abs().mean()))
         dmag.append(float(D.norm(dim=0).max()))
         pushed.append(float((D.norm(dim=0) > 0.01).float().mean()))
-        d_raw_prev, ds_prev, prev = dep_s, ds, small
+        d_raw_prev, prev = dep_s, small
         if enc is not None:
-            dfull = F.interpolate(ds[None, None], size=(H, W), mode="bilinear", align_corners=False)[0, 0]
-            g = (dfull.clamp(0, 1) * 255).round().to(torch.uint8).cpu().numpy()
+            g = rd[H:, :, 0]
             Dp = F.interpolate(D[None], size=(ph, pw), mode="bilinear", align_corners=False)[0]
             q = 0.5 + 0.5 * torch.sign(Dp) * torch.sqrt((Dp.abs() / DMAX).clamp(0, 1))   # sqrt: fine steps for small pushes
             q = (q * 255).round().clamp(0, 255).to(torch.uint8).cpu().numpy()
@@ -226,15 +219,14 @@ def run(src, out_dir, pid, P, stats_only=False):
     q = lambda p: round(float(torch.quantile(S[:: max(1, S.numel() // 2_000_000)], p)), 3)
     st = {"ts": round(ts, 2), "frames": n, "cuts": cuts, "speed_p50": q(.5), "speed_p90": q(.9), "speed_p99": q(.99), "dmax_peak": round(max(dmag), 3),
           "pushed_mean": round(float(np.mean(pushed)), 4), "pushed_peak": round(max(pushed), 4),
-          "depth_flicker_raw": round(float(np.mean(flick_raw)), 5) if flick_raw else None,
-          "depth_flicker_stab": round(float(np.mean(flick_stab)), 5) if flick_stab else None, "seconds": round(time.time() - t0, 1)}
+          "depth_flicker": round(float(np.mean(flicker)), 5) if flicker else None, "seconds": round(time.time() - t0, 1)}
     if stats_only:
         return st
     if n != meta.get("frames", n):
         os.remove(out_tmp)
         raise ValueError("frame count mismatch: %d decoded, %s in the json" % (n, meta.get("frames")))
     os.replace(out_tmp, out)
-    meta.update({"stack": 2.5, "push": dict(P, ts=round(ts, 2), dmax=DMAX, layout="colour/depth/push(Dx|Dy)"), "stab": P["stab"]})
+    meta.update({"stack": 2.5, "push": dict(P, ts=round(ts, 2), dmax=DMAX, layout="colour/depth/push(Dx|Dy)")})
     with open(os.path.join(out_dir, pid + "_rgbdp.json"), "w", encoding="utf-8") as fh_:
         json.dump(meta, fh_)
     return st
@@ -246,7 +238,7 @@ def main(argv):
     kv = dict(a.split("=", 1) for a in argv if "=" in a)
     pos = [a for a in argv if "=" not in a]
     if len(pos) != 3:
-        print(json.dumps({"ok": False, "error": "usage: make_flow.py <src.mp4> <out_dir> <id> [--stats] [g0= g1= tau= k= comp= stab=]"}))
+        print(json.dumps({"ok": False, "error": "usage: make_flow.py <src.mp4> <out_dir> <id> [--stats] [g0= g1= tau= k= comp= ts=]"}))
         return 2
     P = dict(DEFAULTS, **{k: float(v) for k, v in kv.items() if k in DEFAULTS})
     try:
