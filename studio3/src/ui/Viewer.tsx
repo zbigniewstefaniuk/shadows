@@ -78,8 +78,8 @@ function Hud() {
   const [, , sectionName] = sectionAt(tBar(t));
   const share = tearShare(speed, grip, gripVar, tearMax);
   const bar = tBar(t);
-  const armed = emitters.filter(e => e.enabled !== false && e.trigger === 'speed' && bar >= e.start && bar <= e.end);
-  const firing = armed.filter(e => layer >= e.trigMph);
+  const armed = emitters.filter(e => e.enabled !== false && e.rateSource === 'layer' && bar >= e.start && bar <= e.end);
+  const firing = armed.filter(e => layer >= e.rateStartMph);
   if (!showPhysics)
     return (
       <div className="hud">
@@ -93,7 +93,7 @@ function Hud() {
         className={firing.length ? 'hot' : ''}
         title={
           'Speed checker: how fast the layer itself moves (its fastest point, wind not counted)' +
-          (armed.length ? ` · triggers: ${armed.map(e => `${e.name} > ${e.trigMph}`).join(', ')}` : '')
+          (armed.length ? ` · triggers: ${armed.map(e => `${e.name} > ${e.rateStartMph}`).join(', ')}` : '')
         }
       >
         layer {layer.toFixed(0)} mph

@@ -13,18 +13,19 @@ import {
 import { BAR_END } from '../../model/song.ts';
 import type { Emitter, SelectSpec } from '../../model/types.ts';
 import { NumRow } from './NumRow.tsx';
-import { Activity, EmitterColorStops, EmitterSizeCurve, SpeedTrigger } from './EmitterExtras.tsx';
+import { Activity, EmitterColorStops, EmitterSizeCurve, RateFollow } from './EmitterExtras.tsx';
 import { curveShapeName } from './LifeCurves.tsx';
 import { SettingSearch, matches } from './ParamGroups.tsx';
 
 const isShape = (e: Emitter) => ['box', 'sphere', 'disc'].includes(e.type);
 const isLayer = (e: Emitter) => e.type === 'layer' || e.type === 'logo';
 const usesStops = (e: Emitter) => e.colorMode === 'gradient' || e.colorMode === 'layerRamp';
+const follows = (e: Emitter) => e.rateSource !== 'manual';
 const isHidden = (e: Emitter, key: string) =>
   (e.mode === 'explode' && key === 'rate') ||
   (e.mode !== 'explode' && (key === 'burst' || key === 'burstAt')) ||
-  (e.trigger === 'speed' && key === 'burstAt') ||
-  (e.trigger !== 'speed' && (key === 'trigMph' || key === 'trigRamp')) ||
+  (follows(e) && key === 'burstAt') ||
+  (!follows(e) && (key === 'rateStartMph' || key === 'rateFullMph')) ||
   (!isShape(e) && (key === 'sizeX' || key === 'sizeY' || key === 'sizeZ')) ||
   (e.dir !== 'directional' && (key === 'dirX' || key === 'dirY')) ||
   (e.colorMode !== 'single' && key === 'color');
@@ -42,11 +43,11 @@ const GROUP_UI: Record<string, GroupUi> = {
   'Position & shape': {
     summary: e => (isLayer(e) ? 'moves with the layer' : `${n2(e.posX)}, ${n2(e.posY)}, ${n2(e.posZ)}`),
   },
-  'Direction & speed': { summary: e => `${optionLabel(e, 'dir')} · ${n2(e.vel)} u/s` },
-  'Speed trigger': {
-    summary: e => (e.trigger === 'speed' ? `above ${e.trigMph} mph` : 'always on'),
-    extra: e => <SpeedTrigger e={e} />,
+  'Rate source': {
+    summary: e => (follows(e) ? `${optionLabel(e, 'rateSource')} · ${e.rateStartMph}–${e.rateFullMph} mph` : 'manual'),
+    extra: e => (follows(e) ? <RateFollow e={e} /> : null),
   },
+  'Direction & speed': { summary: e => `${optionLabel(e, 'dir')} · ${n2(e.vel)} u/s` },
   Particle: { summary: e => `${n2(e.life)} s · size ${n2(e.psize)}` },
   'Size over life': {
     summary: e => curveShapeName(e.sizeCurve),
@@ -171,7 +172,11 @@ export function EmitterPanel({ id }: { id: string }) {
                   }
                 />
               ) : (
-                <ParamRow key={p.key} path={`em:${id}.${p.key}`} />
+                <ParamRow
+                  key={p.key}
+                  path={`em:${id}.${p.key}`}
+                  label={p.key === 'rate' && follows(emitter) ? 'Particles / s at full speed' : undefined}
+                />
               ),
             )}
             {!q && ui?.extra?.(emitter)}

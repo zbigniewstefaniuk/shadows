@@ -173,6 +173,7 @@ export interface Scene {
 
 export type EmitterType = 'point' | 'box' | 'sphere' | 'disc' | 'layer' | 'logo';
 type EmitMode = 'continuous' | 'explode';
+export type RateSource = 'manual' | 'layer' | 'camera' | 'path';
 export interface ColorStop {
   at: number;
   color: string;
@@ -194,9 +195,9 @@ export interface Emitter {
   sizeX: number;
   sizeY: number;
   sizeZ: number;
-  trigger: 'always' | 'speed' | 'camera';
-  trigMph: number;
-  trigRamp: number;
+  rateSource: RateSource;
+  rateStartMph: number;
+  rateFullMph: number;
   dir: 'outwards' | 'uniform' | 'directional' | 'disc' | 'motion' | 'trail';
   dirX: number;
   dirY: number;
