@@ -754,17 +754,6 @@ optgroup {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.li-lock {
-  flex: none;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--t3);
-  padding: 2px 6px;
-  border-radius: 999px;
-  border: 1px solid var(--sep2);
-}
 
 .song-tab .li.on {
   background: var(--hover);

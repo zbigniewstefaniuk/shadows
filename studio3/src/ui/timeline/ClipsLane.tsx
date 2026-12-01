@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { useStudio, studio, playState, currentProject, type StudioState } from '../../store.ts';
 import { seek } from '../../runtime.ts';
-import { BAR_END, BEAT, barT, fmtBar, fmt, clamp } from '../../model/song.ts';
+import { BAR_END, BEAT, BEATS_PER_BAR, barT, fmtBar, fmt, clamp } from '../../model/song.ts';
 import { CAMP, ELEMENTS, LOOKS, TRANS } from '../../model/project.ts';
 import type { Clip, MediaItem, Selection } from '../../model/types.ts';
 import type { MenuEntry } from '../controls/ContextMenu.tsx';
@@ -68,7 +68,7 @@ export function ClipsLane({
         const raw = start + dx / (toX(1) - toX(0));
         moveBoundary(index, ev.altKey ? raw : snap(raw), 'edge' + index);
         const now = currentProject().clips[index]?.start ?? raw;
-        const beats = (now - start) * 4;
+        const beats = (now - start) * BEATS_PER_BAR;
         studio().setDrag({
           x: ev.clientX,
           y: ev.clientY,
@@ -83,7 +83,7 @@ export function ClipsLane({
     captureDrag(
       () => clip.trans.beats,
       (dx, beats0, ev) => {
-        const raw = beats0 + dx / ((toX(1) - toX(0)) / 4);
+        const raw = beats0 + dx / ((toX(1) - toX(0)) / BEATS_PER_BAR);
         const beats = clamp(ev.altKey ? Math.round(raw * 100) / 100 : Math.round(raw * 2) / 2, 0.5, 32);
         setClip(clip.id, { trans: { beats } }, 'trlen' + clip.id);
         const d = beats - beats0;
@@ -119,8 +119,8 @@ export function ClipsLane({
         const left = toX(clip.start);
         const width = toX(Math.min(clip.end, BAR_END)) - left;
         const transitionWidth =
-          clip.trans.kind !== 'none' || index > 0 ? (clip.trans.beats / 4) * (toX(1) - toX(0)) : 0;
-        const transitionLeft = -(clip.trans.lead / 4) * (toX(1) - toX(0));
+          clip.trans.kind !== 'none' || index > 0 ? (clip.trans.beats / BEATS_PER_BAR) * (toX(1) - toX(0)) : 0;
+        const transitionLeft = -(clip.trans.lead / BEATS_PER_BAR) * (toX(1) - toX(0));
         return (
           <div
             key={clip.id}

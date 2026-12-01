@@ -1,33 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStudio, studio, playState, rememberSong } from '../../store.ts';
 import { fetchSongs } from '../../app/useBootProject.ts';
-import {
-  SONG,
-  WYHI_SONG,
-  BAR,
-  BEAT,
-  T0,
-  DUR,
-  fmt,
-  SECTION_KINDS,
-  type SectionKind,
-  type SongMap,
-} from '../../model/song.ts';
+import { SONG, BAR, BEAT, T0, DUR, fmt, SECTION_KINDS, type SectionKind, type SongMap } from '../../model/song.ts';
 import { NumField } from '../controls/NumField.tsx';
 import { Popup } from '../controls/Popup.tsx';
 import { Section } from '../controls/Section.tsx';
 import { errMsg } from '../../util.ts';
-import { SERVER } from '../../constants.ts';
+import { MAX_BEATS_PER_BAR, SERVER } from '../../constants.ts';
 import { RemoveSongDialog } from './RemoveSongDialog.tsx';
 
 type SongSection = SongMap['sections'][number];
 interface Draft {
   bpm: number;
+  beatsPerBar: number;
   t0: number;
   sections: SongSection[];
 }
 const draftOf = (s: SongMap): Draft => ({
   bpm: s.bpm,
+  beatsPerBar: s.beatsPerBar,
   t0: s.t0,
   sections: [...s.sections].sort((a, b) => a.bar - b.bar).map(x => ({ ...x })),
 });
@@ -45,7 +36,7 @@ async function serverJson<T>(res: Response): Promise<T> {
 
 export function SongTab() {
   const setStatus = useStudio(s => s.setStatus);
-  const [songs, setSongs] = useState<SongMap[]>([SONG]);
+  const [songs, setSongs] = useState<SongMap[]>([]);
   const [draft, setDraft] = useState<Draft>(() => draftOf(SONG));
   const [busy, setBusy] = useState('');
   const [removing, setRemoving] = useState<SongMap | null>(null);
@@ -61,7 +52,7 @@ export function SongTab() {
     };
   }, []);
   const changed = !sameDraft(draft, draftOf(SONG));
-  const bar = (60 / draft.bpm) * 4;
+  const bar = (60 / draft.bpm) * draft.beatsPerBar;
 
   const run = async (label: string, work: () => Promise<void>) => {
     setBusy(label);
@@ -86,7 +77,12 @@ export function SongTab() {
       await serverJson(
         await fetch(`${SERVER.songs}/${SONG.id}`, {
           method: 'PUT',
-          body: JSON.stringify({ bpm: draft.bpm, t0: draft.t0, sections: draft.sections }),
+          body: JSON.stringify({
+            bpm: draft.bpm,
+            beatsPerBar: draft.beatsPerBar,
+            t0: draft.t0,
+            sections: draft.sections,
+          }),
         }),
       );
       reloadOn(SONG.id);
@@ -95,7 +91,7 @@ export function SongTab() {
     run(`Removing ${song.name}…`, async () => {
       const remaining = await serverJson<SongMap[]>(await fetch(`${SERVER.songs}/${song.id}`, { method: 'DELETE' }));
       if (song.id === SONG.id) {
-        reloadOn(WYHI_SONG.id);
+        reloadOn(remaining[0]?.id ?? '');
         return;
       }
       setSongs(remaining);
@@ -172,26 +168,20 @@ export function SongTab() {
                 {s.bpm} BPM · {fmt(s.id === SONG.id ? DUR : s.duration)} · {s.sections.length} sections
               </div>
             </div>
-            {s.id === WYHI_SONG.id ? (
-              <span className="li-lock" title="The film's own song stays in the library">
-                film
-              </span>
-            ) : (
-              <button
-                className="li-remove"
-                title={`Remove ${s.name}`}
-                aria-label={`Remove ${s.name}`}
-                disabled={!!busy}
-                onClick={e => {
-                  e.stopPropagation();
-                  setRemoving(s);
-                }}
-              >
-                <svg viewBox="0 0 16 16" aria-hidden>
-                  <path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5M7 7v4M9 7v4" />
-                </svg>
-              </button>
-            )}
+            <button
+              className="li-remove"
+              title={`Remove ${s.name}`}
+              aria-label={`Remove ${s.name}`}
+              disabled={!!busy}
+              onClick={e => {
+                e.stopPropagation();
+                setRemoving(s);
+              }}
+            >
+              <svg viewBox="0 0 16 16" aria-hidden>
+                <path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5M7 7v4M9 7v4" />
+              </svg>
+            </button>
           </div>
         ))}
         <div className="actions song-actions">
@@ -227,6 +217,18 @@ export function SongTab() {
           </div>
         </div>
         <div className="row">
+          <div className="lab static">Beats per bar</div>
+          <div className="ctl">
+            <NumField
+              value={draft.beatsPerBar}
+              step={1}
+              min={1}
+              max={MAX_BEATS_PER_BAR}
+              onChange={v => setDraft(d => ({ ...d, beatsPerBar: Math.round(v) }))}
+            />
+          </div>
+        </div>
+        <div className="row">
           <div className="lab static">First downbeat</div>
           <div className="ctl">
             <NumField value={draft.t0} step={0.001} min={0} max={30} onChange={v => setDraft(d => ({ ...d, t0: v }))} />
@@ -254,11 +256,9 @@ export function SongTab() {
           <button className="tb" onClick={downbeatAtPlayhead} title="Scrub to a bar's first beat, then click">
             Downbeat at playhead
           </button>
-          {SONG.id !== WYHI_SONG.id && (
-            <button className="tb" disabled={!!busy} onClick={redetect} title="Find tempo and sections again">
-              Detect again
-            </button>
-          )}
+          <button className="tb" disabled={!!busy} onClick={redetect} title="Find tempo and sections again">
+            Detect again
+          </button>
         </div>
         <p className="help">
           Cuts and keys are placed in bars, so they move with the grid. Now: {BAR.toFixed(3)} s a bar, {BEAT.toFixed(3)}{' '}

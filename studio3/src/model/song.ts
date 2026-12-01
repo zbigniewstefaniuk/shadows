@@ -1,4 +1,4 @@
-import { ASSETS, FILM_SONG_BPM, FILM_SONG_FIRST_DOWNBEAT } from '../constants.ts';
+import { NEUTRAL_SONG } from '../constants.ts';
 import type { SnapMode } from './types.ts';
 
 export type SectionKind = 'intro' | 'section' | 'build' | 'gap' | 'drop' | 'breakdown' | 'outro';
@@ -16,39 +16,27 @@ export interface SongMap {
   name: string;
   duration: number;
   bpm: number;
+  beatsPerBar: number;
   t0: number;
   sections: { bar: number; label: string; kind: SectionKind }[];
   audio: string;
 }
-export const WYHI_SONG: SongMap = {
-  id: 'wyhi',
-  name: 'Where Your Heart Is',
-  duration: 178.4,
-  bpm: FILM_SONG_BPM,
-  t0: FILM_SONG_FIRST_DOWNBEAT,
-  audio: ASSETS.filmSongPreview,
-  sections: [
-    { bar: -1, label: 'Intro', kind: 'intro' },
-    { bar: 6, label: 'Tease A', kind: 'section' },
-    { bar: 14, label: 'Tease B', kind: 'section' },
-    { bar: 20, label: 'Gap', kind: 'gap' },
-    { bar: 22, label: 'Drop 1 · A', kind: 'drop' },
-    { bar: 30, label: 'Drop 1 · B', kind: 'drop' },
-    { bar: 38, label: 'Drop 1 · C', kind: 'drop' },
-    { bar: 46, label: 'Drop 1 · D', kind: 'drop' },
-    { bar: 54, label: 'Breakdown A', kind: 'breakdown' },
-    { bar: 62, label: 'Breakdown B', kind: 'breakdown' },
-    { bar: 70, label: 'Breakdown C', kind: 'breakdown' },
-    { bar: 78, label: 'Breakdown D', kind: 'breakdown' },
-    { bar: 86, label: 'Build', kind: 'build' },
-    { bar: 94, label: 'Drop 2', kind: 'drop' },
-  ],
+const NO_SONG: SongMap = {
+  id: '',
+  name: 'No song',
+  duration: NEUTRAL_SONG.seconds,
+  bpm: NEUTRAL_SONG.bpm,
+  beatsPerBar: NEUTRAL_SONG.beatsPerBar,
+  t0: NEUTRAL_SONG.firstDownbeat,
+  audio: '',
+  sections: [{ bar: 0, label: 'Song', kind: 'section' }],
 };
 
-export let SONG: SongMap = WYHI_SONG;
+export let SONG: SongMap = NO_SONG;
 let BPM = SONG.bpm;
 export let BEAT = 60 / BPM;
-export let BAR = 4 * BEAT;
+export let BEATS_PER_BAR = SONG.beatsPerBar;
+export let BAR = BEATS_PER_BAR * BEAT;
 export let T0 = SONG.t0;
 export const barT = (b: number) => T0 + b * BAR;
 export const tBar = (t: number) => (t - T0) / BAR;
@@ -75,7 +63,7 @@ export const fmt = (t: number) => {
 export const fmtBar = (b: number) => {
   b = Math.max(0, b);
   const bb = Math.floor(b + 1e-6);
-  const beat = Math.floor((b - bb) * 4 + 1e-6);
+  const beat = Math.floor((b - bb) * BEATS_PER_BAR + 1e-6);
   return `${bb + 1}.${beat + 1}`;
 };
 type Section = [start: number, end: number, label: string, kind: SectionKind];
@@ -92,7 +80,8 @@ export function setSong(map: SongMap, seconds?: number) {
   SONG = map;
   BPM = map.bpm;
   BEAT = 60 / BPM;
-  BAR = 4 * BEAT;
+  BEATS_PER_BAR = map.beatsPerBar;
+  BAR = BEATS_PER_BAR * BEAT;
   T0 = map.t0;
   BAR_START = tBar(0);
   DUR = seconds && seconds > 1 ? seconds : map.duration;
@@ -124,4 +113,4 @@ export function worldTime(t: number) {
   return w + Math.max(0, t - barT(BAR_END));
 }
 export const snapBar = (b: number, mode: SnapMode | null | undefined) =>
-  mode === 'bar' ? Math.round(b) : mode === 'beat' ? Math.round(b * 4) / 4 : b;
+  mode === 'bar' ? Math.round(b) : mode === 'beat' ? Math.round(b * BEATS_PER_BAR) / BEATS_PER_BAR : b;
