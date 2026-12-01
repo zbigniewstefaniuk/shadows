@@ -43,6 +43,7 @@ A fan motion-graphics film for John Summit's "Where Your Heart Is". **studio3** 
 | Render dialog / output formats | `src/ui/RenderSheet.tsx`, `src/ui/FormatPicker.tsx` |
 | Boot, depth-job polling, shortcuts | `src/app/*.ts` |
 | Photo/video → particle targets (depth layers, real-scale depth, portrait sampling, logo/titles, video planes) | `src/targets/*.ts` (`index.ts` buildTarget), used by `src/engine/bridge.ts` |
+| Text / Logo / Logo over photo elements (a clip's `subject` is the element's JSON, which is also the target-cache key; old ids `title`/`js`/`eo`/`logo`/`combo` migrate at load) | `src/model/elements.ts`, fields `src/ui/inspector/ElementFields.tsx`, sampling `maskTarget` in `src/targets/shapes.ts` (bright pixels = particles, red = accent, black = photo window). The Experts logo is the library image `experts_only_logo` (source `assets/logos/experts_only_logo.png`) |
 | HTTP API, encode, ProRes master, media library, depth jobs | `tools/studio_server.py` (every route is in the `ROUTES` table at the bottom) |
 | AI depth (Depth Anything V2) / real scale (Depth Pro → `<id>_geo.json`) / optical-flow push / fg-bg bake (unused by the studio) | `tools/make_depth.py`, `tools/make_geo.py`, `tools/make_flow.py`, `tools/bake_layers.py`; they run in the `D:\depth-ai\venv` Python |
 | Song analysis / bar-exact edits (repeat bars, restore) | `tools/song_analyse.py`, `tools/song_edit.py` |

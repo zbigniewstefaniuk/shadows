@@ -14,8 +14,10 @@ import {
   CAMERA_MOVE_GAIN,
   CAMERA_START_AZIMUTH,
   GOLDEN_ANGLE_RADIANS,
+  NEBULA_SUBJECT,
   PLANE_HALF_WIDTH,
 } from '../constants.ts';
+import { isElementSubject } from './elements.ts';
 
 export interface CameraPose {
   azimuth: number;
@@ -63,7 +65,7 @@ export interface CameraSettings {
 
 const POSE_FIELDS = ['azimuth', 'elevation', 'distance', 'height', 'roll', 'lens', 'turn'] as const;
 const SHOT_FIELDS = ['elevation', 'distance', 'turn', 'lens', 'roll'] as const;
-const FLOATING_SUBJECTS = new Set(['nebula', 'title', 'js', 'eo', 'logo', 'combo']);
+const floatsInPlace = (subject: string) => subject === NEBULA_SUBJECT || isElementSubject(subject);
 const FLOAT_WEIGHT_TOTAL = CAMERA_FLOAT.weights.reduce((sum, weight) => sum + weight, 0);
 
 const shotPose = (values: readonly number[]): ShotPose => ({
@@ -160,7 +162,7 @@ export function buildCameraPath(clips: readonly CameraClip[], settings: CameraSe
       end: shotPose(preset.e),
       orbitSpeed: preset.az,
     };
-    if (FLOATING_SUBJECTS.has(clip.subject)) return base;
+    if (floatsInPlace(clip.subject)) return base;
     let shot = framed.get(clip.camera);
     if (!shot) {
       shot = coverShot(base, cover, fill);

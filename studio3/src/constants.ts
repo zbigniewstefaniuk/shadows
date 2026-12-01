@@ -73,8 +73,6 @@ export const EMITTER_MIN_LIFE = 0.05;
 
 export const DEPTH_REFERENCE_DISTANCE = 3.2;
 
-export const LOGO_ASPECT = 1.3223;
-
 export const TARGET_WIDTH = 1024;
 export const TARGET_HEIGHT = 1024;
 export const MAX_PARTICLES = TARGET_WIDTH * TARGET_HEIGHT;
@@ -187,10 +185,16 @@ export const HANDLE_MIN_INFLUENCE = 0.01;
 export const KEY_SNAP_PX = 6;
 export const CURVE_PICK_PX = 6;
 export const GRAPH_ZOOM_STEP = 1.15;
+export const NEBULA_SUBJECT = 'nebula';
+export const EXPERTS_LOGO_MEDIA_ID = 'experts_only_logo';
+export const DEFAULT_ELEMENT_TEXT = 'YOUR TEXT';
 export const COMBO_PHOTO = 'p6';
 export const COMBO_GRID = 600;
 export const COMBO_FOCUS_X = 0.45;
 export const COMBO_FOCUS_Y = 0.3;
+export const LOGO_PHOTO_BLEED = 1 / 0.883;
+export const MASK_GLYPH_MIN_ALPHA = 100;
+export const MASK_DARK_MAX = 127;
 export const LOGO_SPAN = 2.8;
 export const TITLE_SPAN = 1.35;
 export const PORTRAIT_GRID_WIDTH = 900;
@@ -206,7 +210,6 @@ export const PLATE_PICK_SEED = 7071 / 10000;
 export const SHAPE_CANVAS_SIZE = 1024;
 export const DUST_MIN_SIZE = 120;
 export const LOGO_FIT = 0.5;
-export const LOGO_HALF = 0.92;
 export const VIDEO_OVERSCAN = 0.07;
 export const VIDEO_PUSH_STACK = 2.5;
 export const VIDEO_PLAIN_GAIN = 1.5;

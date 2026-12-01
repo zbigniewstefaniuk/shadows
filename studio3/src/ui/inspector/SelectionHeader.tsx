@@ -1,5 +1,5 @@
 import { useStudio, useProject } from '../../store.ts';
-import { ELEMENTS } from '../../model/project.ts';
+import { subjectLabel } from '../../model/elements.ts';
 import { fmtBar, sectionAt } from '../../model/song.ts';
 import { paramLabel } from '../timeline/labels.ts';
 import { useCurrentClip } from './useCurrentClip.ts';
@@ -20,7 +20,7 @@ function ClipHeader() {
   const index = useProject(p => p.clips.findIndex(c => c.id === clip?.id));
   if (!clip) return null;
   const item = media.find(m => m.id === clip.subject);
-  const name = item?.label || ELEMENTS[clip.subject] || clip.subject;
+  const name = item?.label || subjectLabel(clip.subject);
   return (
     <div className="selhead">
       <div className="selhead-thumb">

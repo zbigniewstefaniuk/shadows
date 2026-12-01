@@ -1,20 +1,12 @@
-import { COMBO_FOCUS_X, COMBO_FOCUS_Y, COMBO_GRID, COMBO_PHOTO, LOGO_SPAN, TITLE_SPAN } from '../constants.ts';
+import { COMBO_FOCUS_X, COMBO_FOCUS_Y, COMBO_GRID, LOGO_SPAN, NEBULA_SUBJECT, TITLE_SPAN } from '../constants.ts';
 import type { TargetData } from '../engine/engine.ts';
+import { elementOf } from '../model/elements.ts';
 import { VARIANTS } from '../model/project.ts';
-import type { MediaItem, Variant } from '../model/types.ts';
+import type { ClipElement, MediaItem, Variant } from '../model/types.ts';
 import { coverDepth, depthLayers, loadDepth } from './depthLayers.ts';
 import { buildPhotoInWorker } from './photoPool.ts';
-import { coverPixels, loadImageElement, setParticle } from './sampling.ts';
-import {
-  drawLogo,
-  drawTitle,
-  fitLogo,
-  LOGO_GEOMETRY,
-  maskTarget,
-  nebula,
-  type Accent,
-  type InnerFill,
-} from './shapes.ts';
+import { coverPixels, loadImageElement } from './sampling.ts';
+import { drawContained, drawTitle, fitLogo, maskTarget, nebula, type Accent, type WindowPhoto } from './shapes.ts';
 import { getVideo, videoPlane } from './video.ts';
 
 export { forgetVideo } from './video.ts';
@@ -30,12 +22,14 @@ export const setTargetVariant = (variant: Variant): void => {
   accent = VARIANTS[variant].accent;
 };
 
-const title = (lines: string[], hotWord: string | null): TargetData =>
-  maskTarget(drawTitle(lines, hotWord), { span: TITLE_SPAN, depthJitter: 0.03, accent });
+function libraryMedia(id: string): MediaItem {
+  const media = mediaList.find(item => item.id === id);
+  if (!media) throw new Error(id ? 'no library item ' + id : 'pick an image in the Inspector');
+  return media;
+}
 
-async function combo(): Promise<TargetData> {
-  const media = mediaList.find(item => item.id === COMBO_PHOTO);
-  if (!media) throw new Error('unknown subject ' + COMBO_PHOTO);
+async function windowPhoto(id: string): Promise<WindowPhoto> {
+  const media = libraryMedia(id);
   const grid = COMBO_GRID;
   const image = await loadImageElement(media.src);
   const depth = await loadDepth(media, true);
@@ -45,40 +39,34 @@ async function combo(): Promise<TargetData> {
     grid,
     grid,
   );
-  const logo = LOGO_GEOMETRY;
-  const inLeftDiamond = (x: number, y: number) => Math.abs(x + logo.centerX) + Math.abs(y) < logo.half - logo.bar * 0.9;
-  const fill: InnerFill = (target, index, x, y, size) => {
-    if (!inLeftDiamond(x, y)) return false;
-    const column = Math.min(grid - 1, Math.floor(((x + logo.centerX + logo.half) / (2 * logo.half)) * grid));
-    const row = Math.min(grid - 1, Math.floor(((logo.half - y) / (2 * logo.half)) * grid));
-    const k = row * grid + column;
-    const fromPlate = layers.ring[k] === 1;
-    const source = fromPlate ? layers.plate : layers.color;
-    const sourceIndex = fromPlate ? 4 * k : 3 * k;
-    setParticle(target, index, {
-      x,
-      y,
-      z: layers.z[k] * 0.5,
-      w: 0.25 + 0.75 * layers.foreground[k],
-      r: source[sourceIndex],
-      g: source[sourceIndex + 1],
-      b: source[sourceIndex + 2],
-      size,
-    });
-    return true;
-  };
-  return fitLogo(maskTarget(drawLogo, { span: LOGO_SPAN, depthJitter: 0.1, accent, inner: inLeftDiamond, fill }));
+  return { layers, grid };
+}
+
+async function logoTarget(logoId: string, photo?: WindowPhoto): Promise<TargetData> {
+  const logo = await loadImageElement(libraryMedia(logoId).src);
+  return fitLogo(maskTarget(drawContained(logo), { span: LOGO_SPAN, depthJitter: 0.1, accent, photo }));
+}
+
+async function elementTarget(element: ClipElement): Promise<TargetData> {
+  switch (element.kind) {
+    case 'text':
+      return maskTarget(drawTitle(element.text.split('\n'), element.hot || null), {
+        span: TITLE_SPAN,
+        depthJitter: 0.03,
+        accent,
+      });
+    case 'logo':
+      return logoTarget(element.logo);
+    case 'logoPhoto':
+      return logoTarget(element.logo, await windowPhoto(element.photo));
+  }
 }
 
 export async function buildTarget(id: string): Promise<TargetData> {
-  if (id === 'nebula') return nebula();
-  if (id === 'logo') return fitLogo(maskTarget(drawLogo, { span: LOGO_SPAN, depthJitter: 0.1, accent }));
-  if (id === 'title') return title(['WHERE YOUR', 'HEART IS'], 'HEART');
-  if (id === 'js') return title(['JOHN', 'SUMMIT'], null);
-  if (id === 'eo') return title(['EXPERTS', 'ONLY'], null);
-  if (id === 'combo') return combo();
-  const media = mediaList.find(item => item.id === id);
-  if (!media) throw new Error('unknown subject ' + id);
+  if (id === NEBULA_SUBJECT) return nebula();
+  const element = elementOf(id);
+  if (element) return elementTarget(element);
+  const media = libraryMedia(id);
   if (media.type === 'photo') return buildPhotoInWorker(media);
   const video = await getVideo(media);
   const stack = video.rgbd ? video.rgbd.stack || 2 : 1;

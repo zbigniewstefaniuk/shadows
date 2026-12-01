@@ -3,6 +3,7 @@ import { DUR, smooth, fadeOutGain } from '../model/song.ts';
 import { emitterLive, type Compiled, type CompiledEmitter, type FrameState, type Shaft } from '../model/derive.ts';
 import { DEPTH_REFERENCE_DISTANCE, MAX_PARTICLES } from '../constants.ts';
 import type { Vec3 } from '../model/types.ts';
+import { LOGO_EMITTER_SUBJECT } from '../model/elements.ts';
 type Mat4 = Float32Array;
 
 function persp(f: number, a: number, n: number, fa: number): Mat4 {
@@ -167,7 +168,7 @@ export function drawFrame(
     e.type === 'layer'
       ? gpuTargets[frameState.mix > 0.5 ? frameState.b : frameState.a] || null
       : e.type === 'logo'
-        ? gpuTargets.logo || null
+        ? gpuTargets[LOGO_EMITTER_SUBJECT] || null
         : null;
   const np = Math.max(1, Math.round(passes));
   const pdt = dt / np;

@@ -2,7 +2,8 @@ import { useRef, useState } from 'react';
 import { useStudio, studio, playState, currentProject, type StudioState } from '../../store.ts';
 import { seek } from '../../runtime.ts';
 import { BAR_END, BEAT, BEATS_PER_BAR, barT, fmtBar, fmt, clamp } from '../../model/song.ts';
-import { CAMP, ELEMENTS, LOOKS, TRANS } from '../../model/project.ts';
+import { CAMP, LOOKS, TRANS } from '../../model/project.ts';
+import { subjectLabel } from '../../model/elements.ts';
 import type { Clip, MediaItem, Selection } from '../../model/types.ts';
 import type { MenuEntry } from '../controls/ContextMenu.tsx';
 import { captureDrag } from './pointer.ts';
@@ -115,7 +116,7 @@ export function ClipsLane({
       {clips.map((clip, index) => {
         const item = media.find(m => m.id === clip.subject);
         const kind = item ? item.type : 'element';
-        const label = (item && item.label) || ELEMENTS[clip.subject] || clip.subject;
+        const label = (item && item.label) || subjectLabel(clip.subject);
         const left = toX(clip.start);
         const width = toX(Math.min(clip.end, BAR_END)) - left;
         const transitionWidth =

@@ -174,7 +174,7 @@ function geoDepth(
   return { z, gain: subjectGain, body };
 }
 
-interface DepthLayers {
+export interface DepthLayers {
   threshold: number;
   foreground: Float32Array;
   z: Float32Array;

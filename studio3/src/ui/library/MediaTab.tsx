@@ -8,7 +8,8 @@ import { importFiles, type MediaReply } from './mediaImport.ts';
 import { MediaDialog, type MediaAsk } from './MediaDialog.tsx';
 import { MediaTile } from './MediaTile.tsx';
 import { useAssign } from './useAssign.ts';
-import { SERVER } from '../../constants.ts';
+import { NEBULA_SUBJECT, SERVER } from '../../constants.ts';
+import { usesMedia } from '../../model/elements.ts';
 
 export function MediaTab() {
   const media = useStudio(s => s.media);
@@ -36,10 +37,10 @@ export function MediaTab() {
       return;
     }
     setMedia(reply.media);
-    const used = currentProject().clips.some(c => c.subject === m.id);
+    const used = currentProject().clips.some(c => usesMedia(c.subject, m.id));
     if (used)
       studio().edit(p => {
-        for (const c of p.clips) if (c.subject === m.id) c.subject = 'nebula';
+        for (const c of p.clips) if (usesMedia(c.subject, m.id)) c.subject = NEBULA_SUBJECT;
       });
     invalidateMedia([m.id]);
     setStatus(
