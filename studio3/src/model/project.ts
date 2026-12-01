@@ -1400,14 +1400,17 @@ const fin = (x: unknown) => Number.isFinite(Number(x));
 const oneOf = <K extends string>(x: unknown, table: Record<K, unknown>, fallback: K): K =>
   typeof x === 'string' && Object.hasOwn(table, x) ? (x as K) : fallback;
 const str = (x: unknown, fallback: string) => (typeof x === 'string' && x ? x : fallback);
-const LEGACY_TRIGGER_SOURCE: Record<string, RateSource> = { always: 'manual', speed: 'layer', camera: 'camera' };
+const LEGACY_TRIGGER_SOURCE = { always: 'manual', speed: 'layer', camera: 'camera' } as const satisfies Record<
+  string,
+  RateSource
+>;
 const legacyNumber = (x: unknown, fallback: number) => (typeof x === 'number' && Number.isFinite(x) ? x : fallback);
 type RateFields = Pick<Emitter, 'rateSource' | 'rateStartMph' | 'rateFullMph'>;
 const readRateSource = (e: Loose): Partial<RateFields> => {
   if (typeof e.rateSource === 'string' && Object.hasOwn(RATE_SOURCE_LABELS, e.rateSource)) return {};
   const startMph = legacyNumber(e.trigMph, EMITTER_LEGACY_TRIGGER.mph);
   return {
-    rateSource: LEGACY_TRIGGER_SOURCE[String(e.trigger)] ?? 'manual',
+    rateSource: LEGACY_TRIGGER_SOURCE[oneOf(e.trigger, LEGACY_TRIGGER_SOURCE, 'always')],
     rateStartMph: startMph,
     rateFullMph: startMph + legacyNumber(e.trigRamp, EMITTER_LEGACY_TRIGGER.rampMph),
   };
