@@ -9,6 +9,38 @@ interface KeyShape<V extends Lerpable = number> {
   interp: Interp;
   o: number;
   i: number;
+  speedIn?: number;
+  speedOut?: number;
+}
+
+const BEZIER_STEPS = 22;
+
+function bezierAt(s: number, p0: number, p1: number, p2: number, p3: number) {
+  const r = 1 - s;
+  return r * r * r * p0 + 3 * r * r * s * p1 + 3 * r * s * s * p2 + s * s * s * p3;
+}
+
+interface SpeedSegment {
+  readonly from: number;
+  readonly to: number;
+  readonly influenceOut: number;
+  readonly influenceIn: number;
+  readonly slopeOut: number;
+  readonly slopeIn: number;
+}
+
+function speedSegment(u: number, { from, to, influenceOut, influenceIn, slopeOut, slopeIn }: SpeedSegment) {
+  const x1 = clamp(influenceOut, 0, 1);
+  const x2 = 1 - clamp(influenceIn, 0, 1);
+  let lo = 0;
+  let hi = 1;
+  for (let k = 0; k < BEZIER_STEPS; k++) {
+    const s = (lo + hi) / 2;
+    if (bezierAt(s, 0, x1, x2, 1) < u) lo = s;
+    else hi = s;
+  }
+  const s = (lo + hi) / 2;
+  return bezierAt(s, from, from + slopeOut * x1, to - slopeIn * (1 - x2), to);
 }
 
 function bez(u: number, o: number, i: number) {
@@ -49,6 +81,15 @@ function evalAny(keys: readonly KeyShape<Lerpable>[] | null | undefined, t: numb
   if (span < 1e-9) return b.v;
   if (a.interp === 'hold') return a.v;
   const u = (t - a.t) / span;
+  if (a.interp !== 'linear' && typeof a.v === 'number' && typeof b.v === 'number' && (a.speedOut || b.speedIn))
+    return speedSegment(u, {
+      from: a.v,
+      to: b.v,
+      influenceOut: a.o ?? 0.33,
+      influenceIn: b.i ?? 0.33,
+      slopeOut: (a.speedOut ?? 0) * span,
+      slopeIn: (b.speedIn ?? 0) * span,
+    });
   const p = a.interp === 'linear' ? u : bez(u, a.o ?? 0.33, b.i ?? 0.33);
   return lerpValue(a.v, b.v, p);
 }

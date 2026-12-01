@@ -41,14 +41,18 @@ function commandShortcut({ e, k, studio, play, proj, keyIds }: Press): ShortcutA
       const n = studio.copyKeys(keyIds);
       studio.setStatus(`Copied ${n} keyframe${n > 1 ? 's' : ''} — Ctrl+V pastes at the playhead.`);
     };
+  if (k === 'x' && keyIds.length)
+    return () => {
+      const n = studio.cutKeys(keyIds);
+      studio.setStatus(`Cut ${n} keyframe${n > 1 ? 's' : ''} — Ctrl+V pastes them at the playhead.`);
+    };
+  if (k === 'd' && keyIds.length) return () => studio.duplicateKeys(keyIds);
   if (k === 'v' && studio.keyClipboard) return () => studio.pasteKeys(play.t);
-  const focusKeys = proj.anim[studio.focusParam];
-  if (k === 'a' && focusKeys)
-    return () =>
-      studio.selectKeys(
-        focusKeys.map(x => x.id),
-        studio.focusParam,
-      );
+  if (k === 'a' && Object.keys(proj.anim).length)
+    return () => {
+      const n = studio.selectAllKeys();
+      studio.setStatus(`Selected all ${n} keyframes.`);
+    };
   if (k === 'z') return e.shiftKey ? studio.redo : studio.undo;
   if (k === 'y') return studio.redo;
   return null;

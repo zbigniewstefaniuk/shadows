@@ -45,7 +45,11 @@ export interface Key {
   interp: Interp;
   o: number;
   i: number;
+  speedIn?: number;
+  speedOut?: number;
+  broken?: boolean;
 }
+export type KeyShape = Omit<Key, 'id' | 't'>;
 export type Anim = Record<string, Key[]>;
 
 export interface Transition {

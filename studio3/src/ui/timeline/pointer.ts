@@ -11,6 +11,12 @@ export function followPointer(onMove: (ev: PointerEvent) => void, onUp?: (ev: Po
   window.addEventListener('pointerup', up);
 }
 
+export function scrollDrift(): () => number {
+  const body = document.querySelector('.tl-body');
+  const startScroll = body?.scrollLeft ?? 0;
+  return () => (body?.scrollLeft ?? 0) - startScroll;
+}
+
 export function captureDrag<S>(
   begin: (e: ReactPointerEvent<HTMLElement>) => S,
   onMove: (dx: number, start: S, ev: PointerEvent) => void,
@@ -23,12 +29,13 @@ export function captureDrag<S>(
     } catch {}
     const el = e.currentTarget;
     const x0 = e.clientX;
+    const drift = scrollDrift();
     const start = begin(e);
-    const move = (ev: PointerEvent) => onMove(ev.clientX - x0, start, ev);
+    const move = (ev: PointerEvent) => onMove(ev.clientX - x0 + drift(), start, ev);
     const up = (ev: PointerEvent) => {
       el.removeEventListener('pointermove', move);
       el.removeEventListener('pointerup', up);
-      if (onEnd) onEnd(ev.clientX - x0, start, ev);
+      if (onEnd) onEnd(ev.clientX - x0 + drift(), start, ev);
     };
     el.addEventListener('pointermove', move);
     el.addEventListener('pointerup', up);

@@ -4,8 +4,11 @@ import { captureDrag } from './pointer.ts';
 import { type NumFn } from './layout.ts';
 import { LaneHead } from './LaneHead.tsx';
 import { LANE_HEIGHT } from '../../constants.ts';
+import { BAR_END, BAR_START, clamp } from '../../model/song.ts';
 
 type DragMode = 'move' | 'l' | 'r' | 'burst';
+
+const EMITTER_MIN_BARS = 0.25;
 
 export function EmitterLane({
   emitter,
@@ -31,13 +34,16 @@ export function EmitterLane({
         const bars = dx / pxPerBar;
         const id = emitter.id;
         if (mode === 'move') {
-          const start = snap(from.start + bars);
+          const start = clamp(snap(from.start + bars), BAR_START, BAR_END - (from.end - from.start));
           const shift = start - from.start;
           setEmitter(id, { start, end: from.end + shift, burstAt: from.burstAt + shift }, 'emv' + id);
         }
-        if (mode === 'l') setEmitter(id, { start: Math.min(snap(from.start + bars), from.end - 0.25) }, 'eml' + id);
-        if (mode === 'r') setEmitter(id, { end: Math.max(snap(from.end + bars), from.start + 0.25) }, 'emr' + id);
-        if (mode === 'burst') setEmitter(id, { burstAt: snap(from.burstAt + bars) }, 'emb' + id);
+        if (mode === 'l')
+          setEmitter(id, { start: clamp(snap(from.start + bars), BAR_START, from.end - EMITTER_MIN_BARS) }, 'eml' + id);
+        if (mode === 'r')
+          setEmitter(id, { end: clamp(snap(from.end + bars), from.start + EMITTER_MIN_BARS, BAR_END) }, 'emr' + id);
+        if (mode === 'burst')
+          setEmitter(id, { burstAt: clamp(snap(from.burstAt + bars), from.start, from.end) }, 'emb' + id);
       },
     );
   return (

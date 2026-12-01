@@ -3207,3 +3207,80 @@ body.dragging-subject .lane.clips .clip {
   justify-content: space-between;
   gap: 8px;
 }
+.snap-guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--blue);
+  box-shadow: 0 0 6px rgba(77, 141, 255, 0.8);
+  pointer-events: none;
+  z-index: 8;
+}
+.lane.graph .key.ease {
+  transform: none;
+  border: 0;
+  border-radius: 0;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  clip-path: polygon(0 0, 100% 0, 60% 50%, 100% 100%, 0 100%, 40% 50%);
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.8));
+}
+.lane.graph .key.ease.on {
+  background: #fff;
+  box-shadow: none;
+  filter: drop-shadow(0 0 2px var(--blue)) drop-shadow(0 0 1px var(--blue));
+}
+.hnd {
+  cursor: move;
+}
+.hnd.broken {
+  background: var(--orange);
+}
+.lh-tools {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.lh-fit {
+  height: 18px;
+  padding: 0 6px;
+  border: 1px solid var(--sep2);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--t2);
+  font: 500 10px var(--font);
+  cursor: default;
+}
+.lh-fit:hover:not([disabled]) {
+  color: var(--t1);
+  background: var(--hover);
+}
+.lh-fit[disabled] {
+  opacity: 0.4;
+}
+.lh-ghosts {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: 4px;
+}
+.lh-ghosts button {
+  border: 0;
+  background: none;
+  padding: 0;
+  text-align: left;
+  font: 500 10px var(--font);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lh-ghosts button:hover {
+  text-decoration: underline;
+}
+.kshape.smooth {
+  border-radius: 50%;
+  background: var(--blue);
+}

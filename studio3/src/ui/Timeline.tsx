@@ -10,6 +10,7 @@ import { useElementWidth } from './timeline/useElementWidth.ts';
 import { usePlayhead } from './timeline/usePlayhead.ts';
 import { useScrub } from './timeline/useScrub.ts';
 import { useCtrlWheelZoom } from './timeline/useCtrlWheelZoom.ts';
+import { useEdgeAutoScroll } from './timeline/useEdgeAutoScroll.ts';
 import { ResizeHandle } from './timeline/ResizeHandle.tsx';
 import { TimelineBar } from './timeline/TimelineBar.tsx';
 import { Ruler } from './timeline/Ruler.tsx';
@@ -47,6 +48,8 @@ export default function Timeline() {
   const playheadRef = usePlayhead(bodyRef, pxPerBar, toX);
   const scrub = useScrub(bodyRef, toBar);
   useCtrlWheelZoom(bodyRef, pxPerBar, fitPxPerBar);
+  useEdgeAutoScroll(bodyRef);
+  const guideBar = useStudio(s => s.drag?.guideBar);
 
   const animated = animatedPaths(project.anim);
   const graphPath = paramSpec(focusParam) ? focusParam : animated[0] || 'motion.rotY';
@@ -89,6 +92,7 @@ export default function Timeline() {
             selectedKeyIds={selectedKeyIds}
             graphPath={graphPath}
             openKeyMenu={openKeyMenu}
+            openMenu={openMenu}
           />
           {graphOpen ? (
             <GraphLane
@@ -101,6 +105,7 @@ export default function Timeline() {
               width={width}
               selectedKeyIds={selectedKeyIds}
               openKeyMenu={openKeyMenu}
+              openMenu={openMenu}
               onCollapse={() => setView({ graphOpen: false })}
             />
           ) : (
@@ -160,6 +165,7 @@ export default function Timeline() {
               title="Looping this span (L stops)"
             />
           )}
+          {guideBar !== undefined && <div className="snap-guide" style={{ left: toX(guideBar) }} />}
           <div className="playhead" ref={playheadRef} />
         </div>
       </div>

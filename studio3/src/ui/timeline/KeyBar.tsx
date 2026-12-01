@@ -1,4 +1,4 @@
-import { studio } from '../../store.ts';
+import { studio, playState, useStudio } from '../../store.ts';
 import type { EasePreset } from '../../model/ease.ts';
 
 const EASE_BUTTONS = [
@@ -8,6 +8,20 @@ const EASE_BUTTONS = [
   { preset: 'linear', label: 'Linear', shortcut: '', shape: 'lin' },
   { preset: 'hold', label: 'Hold', shortcut: '', shape: 'hold' },
 ] satisfies { preset: EasePreset | 'hold'; label: string; shortcut: string; shape: string }[];
+
+export function PasteButton() {
+  const count = useStudio(s => s.keyClipboard?.length ?? 0);
+  if (!count) return null;
+  return (
+    <button
+      className="tb"
+      title={`Paste ${count} ${count > 1 ? 'keys' : 'key'} at the playhead (Ctrl+V)`}
+      onClick={() => studio().pasteKeys(playState().t)}
+    >
+      Paste {count}
+    </button>
+  );
+}
 
 export function KeyBar({ selectedKeyIds }: { selectedKeyIds: string[] }) {
   return (
@@ -26,9 +40,27 @@ export function KeyBar({ selectedKeyIds }: { selectedKeyIds: string[] }) {
             {label}
           </button>
         ))}
+        <button
+          title="Smooth through: speeds from the neighbouring keys"
+          onClick={() => studio().smoothKeys(selectedKeyIds)}
+        >
+          <i className="kshape smooth" aria-hidden />
+          Smooth
+        </button>
       </div>
+      <button className="tb" title="Cut keys (Ctrl+X)" onClick={() => studio().cutKeys(selectedKeyIds)}>
+        Cut
+      </button>
       <button className="tb" title="Copy keys (Ctrl+C)" onClick={() => studio().copyKeys(selectedKeyIds)}>
         Copy
+      </button>
+      <PasteButton />
+      <button
+        className="tb"
+        title="Duplicate right after (Ctrl+D)"
+        onClick={() => studio().duplicateKeys(selectedKeyIds)}
+      >
+        Duplicate
       </button>
       <button className="tb" title="Delete keys (Del)" onClick={() => studio().deleteKeys(selectedKeyIds)}>
         Delete

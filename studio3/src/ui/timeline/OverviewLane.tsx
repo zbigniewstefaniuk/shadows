@@ -6,12 +6,13 @@ import { paramSpec } from '../../model/project.ts';
 import type { Anim, Emitter, Key } from '../../model/types.ts';
 import { KeyframeNav } from '../controls/KeyframeNav.tsx';
 import { MenuButton } from '../controls/MenuButton.tsx';
-import { addsToSelection, keysForClick, startKeyDrag } from './keyDrag.ts';
+import { clickKey, startKeyDrag } from './keyDrag.ts';
+import { emptyTrackMenu } from './keyMenu.ts';
 import { startBoxSelect } from './boxSelect.ts';
 import { SelectionBox } from './SelectionBox.tsx';
 import { captureDrag, lanePoint } from './pointer.ts';
 import { formatValue, paramLabel } from './labels.ts';
-import { type Box, type NumFn, type OpenKeyMenu } from './layout.ts';
+import { type Box, type NumFn, type OpenKeyMenu, type OpenMenu } from './layout.ts';
 import { LaneHead } from './LaneHead.tsx';
 import { LANE_HEIGHT, OVERVIEW_TOP } from '../../constants.ts';
 
@@ -28,6 +29,7 @@ export function OverviewLane({
   selectedKeyIds,
   graphPath,
   openKeyMenu,
+  openMenu,
 }: {
   anim: Anim;
   emitters: Emitter[];
@@ -38,6 +40,7 @@ export function OverviewLane({
   selectedKeyIds: string[];
   graphPath: string;
   openKeyMenu: OpenKeyMenu;
+  openMenu: OpenMenu;
 }) {
   const selectKeys = useStudio(s => s.selectKeys);
   const ROW = LANE_HEIGHT.ovRow;
@@ -92,6 +95,13 @@ export function OverviewLane({
       ref={laneRef}
       style={{ height: OVERVIEW_TOP + paths.length * ROW + 6 }}
       onPointerDown={onBackgroundDown}
+      onContextMenu={e => {
+        e.preventDefault();
+        const [x, y] = toLocal(e);
+        const row = Math.floor((y - OVERVIEW_TOP) / ROW);
+        const path = paths[clamp(row, 0, paths.length - 1)];
+        openMenu(e.clientX, e.clientY, emptyTrackMenu(toBar(x), path));
+      }}
     >
       <LaneHead
         title={`Keyframes · ${paths.length}`}
@@ -129,9 +139,10 @@ export function OverviewLane({
                 onPointerDown={e => {
                   if (e.button !== 0) return;
                   e.stopPropagation();
-                  const ids = keysForClick(selectedKeyIds, k.id, addsToSelection(e));
-                  selectKeys(ids, path);
-                  startKeyDrag(e, ids, null, toX, 0);
+                  const click = clickKey(selectedKeyIds, k.id, e);
+                  selectKeys(click.ids, path);
+                  if (click.drag)
+                    startKeyDrag({ event: e, ids: click.ids, anchorId: k.id, valuePath: null, toX, valuePerPx: 0 });
                 }}
                 onDoubleClick={() => seek(barT(k.t))}
                 onContextMenu={e => {
@@ -175,7 +186,6 @@ function TrackHead({ path, label, keys }: { path: string; label: string; keys: K
             { label: 'Show its graph', onClick: showGraph },
             {
               label: `Select all ${keys.length} keys`,
-              description: 'Ctrl+A in its graph',
               onClick: () =>
                 selectKeys(
                   keys.map(k => k.id),
@@ -227,7 +237,10 @@ function StretchBar({ keys, t0, t1, toX }: { keys: Key[]; t0: number; t1: number
           delta: `${factor >= 1 ? 'slower' : 'faster'} · anchored at bar ${fmtBar(anchor)} (Alt: no snapping)`,
         });
       },
-      () => studio().setDrag(null),
+      () => {
+        studio().setDrag(null);
+        studio().settleKeys(ids, 'stretch' + ids[0]);
+      },
     );
   return (
     <div
@@ -237,7 +250,7 @@ function StretchBar({ keys, t0, t1, toX }: { keys: Key[]; t0: number; t1: number
       onPointerDown={e => {
         if (e.button !== 0) return;
         e.stopPropagation();
-        startKeyDrag(e, ids, null, toX, 0);
+        startKeyDrag({ event: e, ids, anchorId: ids[0], valuePath: null, toX, valuePerPx: 0 });
       }}
     >
       <div className="stretch-h l" title="Stretch from the right end" onPointerDown={stretch('l')} />

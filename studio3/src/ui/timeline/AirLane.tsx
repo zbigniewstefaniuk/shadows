@@ -6,7 +6,7 @@ import { tearShare, type Compiled } from '../../model/derive.ts';
 import type { Anim, Clip } from '../../model/types.ts';
 import { keysInBox, startBoxSelect } from './boxSelect.ts';
 import { prepCanvas, strokeCurve } from './canvas.ts';
-import { addsToSelection, keysForClick, startKeyDrag } from './keyDrag.ts';
+import { clickKey, startKeyDrag } from './keyDrag.ts';
 import { NO_KEYS, type Box, type ClientPoint, type NumFn, type OpenKeyMenu } from './layout.ts';
 import { followPointer, lanePoint } from './pointer.ts';
 import { SelectionBox } from './SelectionBox.tsx';
@@ -209,9 +209,17 @@ export function AirLane({
             onPointerDown={e => {
               if (e.button !== 0) return;
               e.stopPropagation();
-              const ids = keysForClick(selectedKeyIds, k.id, addsToSelection(e));
-              selectKeys(ids, 'wind');
-              startKeyDrag(e, ids, 'wind', toX, AIR_MAX / AIR_PLOT_HEIGHT);
+              const click = clickKey(selectedKeyIds, k.id, e);
+              selectKeys(click.ids, 'wind');
+              if (click.drag)
+                startKeyDrag({
+                  event: e,
+                  ids: click.ids,
+                  anchorId: k.id,
+                  valuePath: 'wind',
+                  toX,
+                  valuePerPx: AIR_MAX / AIR_PLOT_HEIGHT,
+                });
             }}
             onContextMenu={e => {
               e.preventDefault();
