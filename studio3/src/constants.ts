@@ -136,10 +136,10 @@ export const SERVER = {
 } as const;
 export const ASSETS = {
   mediaLibrary: '/assets/media.json',
-  filmSongPreview: '/assets/track.m4a',
 } as const;
-export const FILM_SONG_BPM = 133.92;
-export const FILM_SONG_FIRST_DOWNBEAT = 0.36;
+export const VARIANT_SONG_ID = 'wyhi';
+export const MAX_BEATS_PER_BAR = 12;
+export const NEUTRAL_SONG = { bpm: 120, beatsPerBar: 4, firstDownbeat: 0, seconds: 64 } as const;
 export const PRORES_BYTES_PER_PHONE_FRAME = 0.95e6;
 export const RENDER_SETTINGS_KEY = `${STORAGE_PREFIX}render`;
 export const HISTORY_LIMIT = 120;

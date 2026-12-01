@@ -17,7 +17,7 @@ import traceback
 import urllib.parse
 import zlib
 
-ROOT = FRAMES = AUDIO = ""
+ROOT = FRAMES = ""
 MEDIA_JSON = MEDIA_DIR = SONGS_DIR = RENDERS = ""
 DEPTH_PY = os.environ.get("WYHI_DEPTH_PY", r"D:\depth-ai\venv\Scripts\python.exe")
 DEPTH_TOOL = ANALYSE_PY = ""
@@ -30,11 +30,13 @@ VID_EXT = {".mp4", ".mov", ".m4v", ".webm"}
 AUDIO_EXT = {".wav", ".mp3", ".m4a", ".aac", ".flac", ".aif", ".aiff", ".ogg", ".opus"}
 KINDS = {"intro", "section", "build", "gap", "drop", "breakdown", "outro"}
 SONG_ID = re.compile(r"^[a-z0-9][a-z0-9_\-]{0,40}$")
+DEFAULT_BEATS_PER_BAR = 4
+MAX_BEATS_PER_BAR = 12
 FRAME_FILE = re.compile(r"^\d{5}\.jpg$")
 CHUNK = 1 << 20
 MAX_JSON = 4 << 20
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
-USAGE = "usage: python -I studio_server.py <film_dir> <frames_dir> <audio.wav> <port>"
+USAGE = "usage: python -I studio_server.py <film_dir> <frames_dir> <port>"
 
 
 class HttpError(Exception):
@@ -44,10 +46,10 @@ class HttpError(Exception):
 
 
 def configure(argv: list[str]) -> int:
-    global ROOT, FRAMES, AUDIO, MEDIA_JSON, MEDIA_DIR, SONGS_DIR, RENDERS, DEPTH_TOOL, ANALYSE_PY
-    if len(argv) != 5:
+    global ROOT, FRAMES, MEDIA_JSON, MEDIA_DIR, SONGS_DIR, RENDERS, DEPTH_TOOL, ANALYSE_PY
+    if len(argv) != 4:
         sys.exit(USAGE)
-    ROOT, FRAMES, AUDIO = os.path.abspath(argv[1]), os.path.abspath(argv[2]), argv[3]
+    ROOT, FRAMES = os.path.abspath(argv[1]), os.path.abspath(argv[2])
     MEDIA_JSON = os.path.join(ROOT, "assets", "media.json")
     MEDIA_DIR = os.path.join(ROOT, "assets", "media")
     SONGS_DIR = os.path.join(ROOT, "assets", "songs")
@@ -56,7 +58,7 @@ def configure(argv: list[str]) -> int:
     ANALYSE_PY = os.path.join(ROOT, "tools", "song_analyse.py")
     for d in (FRAMES, RENDERS, MEDIA_DIR):
         os.makedirs(d, exist_ok=True)
-    return int(argv[4])
+    return int(argv[3])
 
 
 def safe_name(s: object, default: str) -> str:
@@ -197,20 +199,20 @@ def queue_depth(e: dict) -> None:
     DEPTH_Q.put((mid, src, out_dir, pid, video, timeout))
 
 
-def song_audio(sid: object, preview: bool = False) -> str:
-    ext = ".m4a" if preview else ".wav"
-    if sid and sid != "wyhi" and SONG_ID.match(str(sid)):
-        p = os.path.join(SONGS_DIR, str(sid), "track" + ext)
+def song_audio(sid: object) -> str:
+    if sid and SONG_ID.match(str(sid)):
+        p = os.path.join(SONGS_DIR, str(sid), "track.wav")
         if os.path.isfile(p):
             return p
-    return os.path.join(ROOT, "assets", "track" + ext) if preview else AUDIO
+    raise HttpError(404, "this song has no audio to render with")
 
 
 def read_song(sid: str) -> dict:
     with open(os.path.join(SONGS_DIR, sid, "song.json"), encoding="utf-8") as fh:
         m = json.load(fh)
     m["id"] = sid
-    m["audio"] = "/assets/track.m4a" if sid == "wyhi" else f"/assets/songs/{sid}/track.m4a"
+    m["audio"] = f"/assets/songs/{sid}/track.m4a"
+    m.setdefault("beatsPerBar", DEFAULT_BEATS_PER_BAR)
     return m
 
 
@@ -223,11 +225,12 @@ def list_songs() -> list[dict]:
                     out.append(read_song(sid))
                 except (OSError, ValueError):
                     pass
-    return sorted(out, key=lambda m: (m["id"] != "wyhi", str(m.get("name", "")).lower()))
+    return sorted(out, key=lambda m: str(m.get("name", "")).lower())
 
 
 def write_song(sid: str, m: dict) -> None:
-    keep = {k: m[k] for k in ("version", "name", "duration", "bpm", "t0", "sections", "confidence", "source") if k in m}
+    fields = ("version", "name", "duration", "bpm", "beatsPerBar", "t0", "sections", "confidence", "source")
+    keep = {k: m[k] for k in fields if k in m}
     write_json_atomic(os.path.join(SONGS_DIR, sid, "song.json"), keep)
 
 
@@ -247,6 +250,11 @@ def clean_song_patch(body: dict, current: dict) -> dict:
             if not 60 <= bpm <= 220:
                 raise bad("tempo must be 60-220 BPM")
             m["bpm"] = round(bpm, 3)
+        if "beatsPerBar" in body:
+            beats = int(body["beatsPerBar"])
+            if not 1 <= beats <= MAX_BEATS_PER_BAR:
+                raise bad(f"a bar must have 1-{MAX_BEATS_PER_BAR} beats")
+            m["beatsPerBar"] = beats
         if "t0" in body:
             t0 = float(body["t0"])
             if not 0 <= t0 < 30:
@@ -881,7 +889,7 @@ def post_song_upload(h: Handler):
     with LOCK:
         os.makedirs(SONGS_DIR, exist_ok=True)
         sid, k = base, 2
-        while os.path.exists(os.path.join(SONGS_DIR, sid)) or sid == "wyhi":
+        while os.path.exists(os.path.join(SONGS_DIR, sid)):
             sid, k = f"{base}-{k}", k + 1
         folder = os.path.join(SONGS_DIR, sid)
         os.makedirs(folder)
@@ -935,8 +943,6 @@ def post_song_detect(h: Handler, sid: str):
 
 
 def delete_song(h: Handler, sid: str):
-    if sid == "wyhi":
-        raise HttpError(400, "the film's own song can't be removed")
     folder = os.path.join(SONGS_DIR, sid)
     with LOCK:
         if not os.path.isdir(folder):

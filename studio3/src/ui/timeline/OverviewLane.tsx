@@ -1,7 +1,7 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { useStudio, usePlay, playState, studio } from '../../store.ts';
 import { seek } from '../../runtime.ts';
-import { BAR_END, BAR_START, DUR, barT, clamp, fmtBar, snapBar, tBar } from '../../model/song.ts';
+import { BAR_END, BAR_START, BEATS_PER_BAR, DUR, barT, clamp, fmtBar, snapBar, tBar } from '../../model/song.ts';
 import { paramSpec } from '../../model/project.ts';
 import type { Anim, Emitter, Key } from '../../model/types.ts';
 import { KeyframeNav } from '../controls/KeyframeNav.tsx';
@@ -233,7 +233,7 @@ function StretchBar({ keys, t0, t1, toX }: { keys: Key[]; t0: number; t1: number
           x: ev.clientX,
           y: ev.clientY,
           title: `Stretch ${keys.length} keys`,
-          text: `× ${factor.toFixed(2)} · ${(Math.abs(edge - anchor) * 4).toFixed(2)} beats long`,
+          text: `× ${factor.toFixed(2)} · ${(Math.abs(edge - anchor) * BEATS_PER_BAR).toFixed(2)} beats long`,
           delta: `${factor >= 1 ? 'slower' : 'faster'} · anchored at bar ${fmtBar(anchor)} (Alt: no snapping)`,
         });
       },
@@ -255,7 +255,7 @@ function StretchBar({ keys, t0, t1, toX }: { keys: Key[]; t0: number; t1: number
     >
       <div className="stretch-h l" title="Stretch from the right end" onPointerDown={stretch('l')} />
       <span className="stretch-label">
-        {keys.length} keys · {Number(((t1 - t0) * 4).toFixed(2))} beats
+        {keys.length} keys · {Number(((t1 - t0) * BEATS_PER_BAR).toFixed(2))} beats
       </span>
       <div className="stretch-h r" title="Stretch from the left end" onPointerDown={stretch('r')} />
     </div>

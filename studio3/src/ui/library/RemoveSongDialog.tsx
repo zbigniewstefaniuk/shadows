@@ -1,5 +1,5 @@
 import { Dialog } from '@base-ui/react/dialog';
-import { SONG, WYHI_SONG, type SongMap } from '../../model/song.ts';
+import { SONG, type SongMap } from '../../model/song.ts';
 
 interface RemoveSongDialogProps {
   song: SongMap;
@@ -23,7 +23,7 @@ export function RemoveSongDialog({ song, busy, onCancel, onRemove }: RemoveSongD
           <Dialog.Title className="sheet-title">Remove “{song.name}”?</Dialog.Title>
           <Dialog.Description className="sheet-desc">
             It leaves the song list. Its files move to assets/songs/_removed, so nothing is lost.
-            {isOpenSong ? ` The studio then opens ${WYHI_SONG.name}.` : ''}
+            {isOpenSong ? ' The studio then opens the first song left in the list.' : ''}
           </Dialog.Description>
           <div className="actions">
             <button className="tb" disabled={busy} onClick={onCancel}>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { loadProject, rememberedSong, studio } from '../store.ts';
 import { VARIANTS } from '../model/project.ts';
-import { BAR_END, WYHI_SONG, setSong, type SongMap } from '../model/song.ts';
+import { BAR_END, setSong, type SongMap } from '../model/song.ts';
 import type { MediaItem, Project, Variant } from '../model/types.ts';
 import { errMsg } from '../util.ts';
 import { ASSETS, SERVER, VARIANT_STORAGE_KEY } from '../constants.ts';
@@ -18,11 +18,9 @@ async function fetchMedia(): Promise<MediaItem[]> {
 export async function fetchSongs(): Promise<SongMap[]> {
   try {
     const res = await fetch(SERVER.songs);
-    if (!res.ok) return [WYHI_SONG];
-    const list = (await res.json()) as SongMap[];
-    return list.length ? list : [WYHI_SONG];
+    return res.ok ? ((await res.json()) as SongMap[]) : [];
   } catch {
-    return [WYHI_SONG];
+    return [];
   }
 }
 
@@ -49,10 +47,10 @@ export function useBootProject(): string {
       try {
         const [media, songs] = await Promise.all([fetchMedia(), fetchSongs()]);
         const wanted = rememberedSong();
-        const song = songs.find(s => s.id === wanted) ?? songs.find(s => s.id === WYHI_SONG.id) ?? songs[0];
-        const seconds = await songLength(song.audio);
+        const song = songs.find(s => s.id === wanted);
+        const seconds = song ? await songLength(song.audio) : null;
         if (cancelled) return;
-        setSong(song, seconds ?? undefined);
+        if (song) setSong(song, seconds ?? undefined);
         const v = localStorage.getItem(VARIANT_STORAGE_KEY);
         const { p, from } = loadProject(
           isVariant(v) ? v : 'wyhi',

@@ -12,6 +12,7 @@ import {
   SPRAY_DEFAULT_LIFE,
   SPRAY_DEFAULT_SENSITIVITY,
   SPRAY_SHORTEST_LIFE,
+  VARIANT_SONG_ID,
 } from '../constants.ts';
 import {
   CONSTANT_SIZE_CURVE,
@@ -22,7 +23,7 @@ import {
   readFallOff,
   readSizeCurve,
 } from './lifeCurves.ts';
-import { SECTIONS, SONG, WYHI_SONG, clamp, dropStarts } from './song.ts';
+import { SECTIONS, SONG, clamp, dropStarts } from './song.ts';
 import type {
   Anim,
   BoolSpec,
@@ -1361,7 +1362,7 @@ function rowsForSong(v: Variant): Row[] {
   });
 }
 export const defaultProject = (v: Variant) =>
-  projectFromRows(v, SONG.id === WYHI_SONG.id && SECTIONS.length === ROWS[v].length ? ROWS[v] : rowsForSong(v));
+  projectFromRows(v, SONG.id === VARIANT_SONG_ID && SECTIONS.length === ROWS[v].length ? ROWS[v] : rowsForSong(v));
 
 export const evenSize = (n: number) => clamp(Math.round(n / 2) * 2, FORMAT_MIN, FORMAT_MAX);
 export const formatPreset = (f: Format) =>

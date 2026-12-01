@@ -1,6 +1,6 @@
 import { studio, currentProject, findKey, playState, type KeyDragBase } from '../../store.ts';
 import { paramSpec } from '../../model/project.ts';
-import { fmtBar, tBar } from '../../model/song.ts';
+import { BEATS_PER_BAR, fmtBar, tBar } from '../../model/song.ts';
 import { KEY_SNAP_PX } from '../../constants.ts';
 import { formatValue } from './labels.ts';
 import { followPointer, scrollDrift } from './pointer.ts';
@@ -93,7 +93,7 @@ export function startKeyDrag({ event, ids, anchorId, valuePath, toX, valuePerPx,
       y: ev.clientY,
       title: `${spec ? spec.label : found.path}${base.length > 1 ? ` + ${base.length - 1} more` : ''}`,
       text: `bar ${fmtBar(found.k.t)} · ${formatValue(found.k.v, spec)}`,
-      delta: `Δ ${dT >= 0 ? '+' : ''}${(dT * 4).toFixed(2)} beats${Math.abs(dV) > 1e-9 ? ` · ${dV >= 0 ? '+' : ''}${formatValue(dV, spec)}` : ''}`,
+      delta: `Δ ${dT >= 0 ? '+' : ''}${(dT * BEATS_PER_BAR).toFixed(2)} beats${Math.abs(dV) > 1e-9 ? ` · ${dV >= 0 ? '+' : ''}${formatValue(dV, spec)}` : ''}`,
       guideBar: guide,
     });
   };
