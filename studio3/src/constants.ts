@@ -259,28 +259,76 @@ export const CO2_TUNING = {
   shotSeconds: 0.3,
 } as const;
 export const TRANSITION_WHITE = [1, 0.97, 0.94] as const;
+export interface FlowTuning {
+  largeScale: number;
+  largeSpeed: number;
+  smallScale: number;
+  smallSpeed: number;
+  drift: readonly [number, number];
+  depthShare: number;
+  evolve: number;
+  stepSeconds: number;
+  inertiaSeconds: number;
+}
 export const RACK_TUNING = {
   defocus: 13,
   focusTravel: 1.4,
-  swapStart: 0.32,
-  swapLength: 0.36,
+  peak: 0.45,
+  breath: 0.035,
+  bokehShare: 0.004,
+  nearLens: 0.5,
 } as const;
+export const RACK_FLOW = {
+  largeScale: 0.9,
+  largeSpeed: 0.22,
+  smallScale: 2.6,
+  smallSpeed: 0.06,
+  drift: [0, 0.02],
+  depthShare: 2.2,
+  evolve: 0.1,
+  stepSeconds: 0.15,
+  inertiaSeconds: 0.4,
+} as const satisfies FlowTuning;
 export const FILM_BURN_TUNING = {
-  reach: 1.4,
-  power: 1,
-  swapStart: 0.3,
-  swapLength: 0.4,
+  originX: 0.45,
+  originY: -0.8,
+  reach: 2.3,
+  power: 0.35,
+  emberShare: 0.15,
+  rim: 0.03,
 } as const;
+export const EMBER_FLOW = {
+  largeScale: 1.6,
+  largeSpeed: 0.45,
+  smallScale: 4.5,
+  smallSpeed: 0.2,
+  drift: [0, 0.38],
+  depthShare: 0.6,
+  evolve: 0.4,
+  stepSeconds: 0.1,
+  inertiaSeconds: 0.25,
+} as const satisfies FlowTuning;
 export const PUSH_TUNING = {
-  travel: 2.6,
-  depth: 1.4,
+  travel: 2.4,
+  coreDepth: 0.9,
 } as const;
+export const CLOUD_FLOW = {
+  largeScale: 0.8,
+  largeSpeed: 0.6,
+  smallScale: 2.4,
+  smallSpeed: 0.18,
+  drift: [0, 0],
+  depthShare: 0.8,
+  evolve: 0.2,
+  stepSeconds: 0.12,
+  inertiaSeconds: 0.3,
+} as const satisfies FlowTuning;
 export const SMOKE_TUNING = {
   travel: 0.7,
   scale: 1.6,
   rise: 0.25,
 } as const;
-export const INK_TUNING = {
+export const INK_FLOW = {
   largeScale: 1.3,
   largeSpeed: 0.75,
   smallScale: 3.8,
@@ -290,5 +338,5 @@ export const INK_TUNING = {
   evolve: 0.15,
   stepSeconds: 0.12,
   inertiaSeconds: 0.35,
-  stragglerShare: 0.2,
-} as const;
+} as const satisfies FlowTuning;
+export const INK_STRAGGLER_SHARE = 0.2;

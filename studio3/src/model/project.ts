@@ -83,7 +83,7 @@ export const TRANS: Record<TransKind, string> = {
   smoke: 'Smoke',
   ink: 'Ink',
 };
-const RETIRED_TRANS: ReadonlySet<TransKind> = new Set<TransKind>(['vortex', 'ripple']);
+const RETIRED_TRANS: ReadonlySet<TransKind> = new Set<TransKind>(['vortex', 'ripple', 'smoke']);
 export const ACCENT_TRANS: ReadonlySet<TransKind> = new Set<TransKind>(['beam', 'gust', 'tornado', 'co2']);
 export const transPicker = (current: TransKind): Partial<Record<TransKind, string>> =>
   Object.fromEntries(

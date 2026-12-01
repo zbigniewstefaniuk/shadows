@@ -3,10 +3,15 @@ import type { FrameState, Shaft, TransitionSpan } from './derive.ts';
 import type { TransKind, Vec3 } from './types.ts';
 import {
   BEAM_TUNING,
+  CLOUD_FLOW,
   CO2_TUNING,
+  EMBER_FLOW,
   FILM_BURN_TUNING,
-  INK_TUNING,
+  INK_FLOW,
+  INK_STRAGGLER_SHARE,
   PUSH_TUNING,
+  RACK_FLOW,
+  type FlowTuning,
   RACK_TUNING,
   SMOKE_TUNING,
   TORNADO_TUNING,
@@ -21,6 +26,8 @@ export const TRANSITION_FX = {
   push: 5,
   smoke: 6,
   ink: 7,
+  filmburn: 8,
+  rack: 9,
 } as const;
 
 const SHAPES: ReadonlySet<string> = new Set(['nebula', 'title', 'js', 'eo', 'logo']);
@@ -253,44 +260,82 @@ function co2Blast(frameState: FrameState, c: TransitionContext, r: TransitionSpa
   frameState.shut = 1 + 0.6 * c.bell;
 }
 
-function rackFocus(frameState: FrameState, c: TransitionContext) {
+const flowParams = (tuning: FlowTuning, r: TransitionSpan) => [
+  tuning.largeScale,
+  tuning.largeSpeed,
+  tuning.smallScale,
+  tuning.smallSpeed,
+  ...tuning.drift,
+  tuning.depthShare,
+  tuning.evolve,
+  r.tb,
+  r.t1 - r.tb,
+  tuning.stepSeconds,
+  tuning.inertiaSeconds,
+];
+
+const springSettle = (x: number) => {
+  const zeta = 0.45;
+  const omega = 6.5;
+  const damped = omega * Math.sqrt(1 - zeta * zeta);
+  return (
+    1 -
+    Math.exp(-zeta * omega * x) * (Math.cos(damped * x) + (zeta / Math.sqrt(1 - zeta * zeta)) * Math.sin(damped * x))
+  );
+};
+
+function rackFocus(frameState: FrameState, c: TransitionContext, r: TransitionSpan) {
   burn(frameState, c, {
     sw: [0, 0, 0, 0],
-    fl: [0, 0, 0.03, 0.05],
+    fl: [0, 0, 0, 1],
     fo: 0,
     ign: 0,
-    lo: 0.3,
+    lo: 0.1,
     hand: 0.02,
     crest: 0,
-    curl: 0.2,
+    curl: 0,
     depthOrder: 1,
   });
-  const rack = Math.pow(c.bell, 1.2);
-  frameState.mix = smooth((c.s - RACK_TUNING.swapStart) / RACK_TUNING.swapLength);
-  frameState.defocus = RACK_TUNING.defocus * rack;
-  frameState.fshift = RACK_TUNING.focusTravel * rack;
+  const peak = RACK_TUNING.peak;
+  const pull = c.s < peak ? smooth(c.s / peak) : 1 - springSettle((c.s - peak) / (1 - peak));
+  frameState.fshift = RACK_TUNING.focusTravel * pull;
+  frameState.defocus = RACK_TUNING.defocus * Math.pow(Math.abs(pull), 1.2);
+  frameState.fx = TRANSITION_FX.rack;
+  frameState.fxP = [RACK_TUNING.bokehShare, RACK_TUNING.breath * pull, RACK_TUNING.nearLens, 0, 0, 0, 0, 0];
+  frameState.flow = flowParams(RACK_FLOW, r);
   frameState.turb = 0;
   frameState.glow = 0;
 }
 
 function filmBurn(frameState: FrameState, c: TransitionContext, r: TransitionSpan) {
   const side = r.v.mirror;
+  const originX = FILM_BURN_TUNING.originX * side;
   burn(frameState, c, {
-    sw: [-side, 0.25, 0, 0.6],
-    fl: [0, 0.02, 0.04, 0.06],
+    sw: [0, 0, 0, 0],
+    fl: [0, 0, 0, 1],
     fo: 0,
     ign: 0,
-    lo: 0.22,
-    hand: 0.03,
+    lo: 0.3,
+    hand: 0.12,
     crest: 0,
-    curl: 0.2,
-    depthOrder: 0.5,
+    curl: 0,
   });
-  const bloom = smooth(c.s / 0.45) * (1 - smooth((c.s - 0.5) / 0.5));
-  frameState.mix = smooth((c.s - FILM_BURN_TUNING.swapStart) / FILM_BURN_TUNING.swapLength);
-  frameState.leak = [side, -0.25, FILM_BURN_TUNING.reach * bloom, FILM_BURN_TUNING.power * bloom];
+  const glow = smooth(c.s / 0.2) * (1 - smooth((c.s - 0.55) / 0.4));
+  frameState.fx = TRANSITION_FX.filmburn;
+  frameState.fxP = [
+    originX,
+    FILM_BURN_TUNING.originY,
+    FILM_BURN_TUNING.reach,
+    FILM_BURN_TUNING.emberShare,
+    FILM_BURN_TUNING.rim,
+    0,
+    0,
+    0,
+  ];
+  frameState.flow = flowParams(EMBER_FLOW, r);
+  frameState.leak = [originX, FILM_BURN_TUNING.originY, 1.4 * glow, FILM_BURN_TUNING.power * glow];
   frameState.turb = 0;
-  frameState.glow = 0.25 * bloom;
+  frameState.glow = 0;
 }
 
 function pushThrough(frameState: FrameState, c: TransitionContext, r: TransitionSpan) {
@@ -300,14 +345,15 @@ function pushThrough(frameState: FrameState, c: TransitionContext, r: Transition
     fl: [0, 0, 0, 1],
     fo: 0,
     ign: 0,
-    lo: 0.38,
-    hand: 0,
-    crest: 0.3,
-    curl: 0.1,
+    lo: 0.42,
+    hand: 0.05,
+    crest: 0,
+    curl: 0,
   });
   frameState.fx = TRANSITION_FX.push;
-  frameState.fxP = [PUSH_TUNING.travel, PUSH_TUNING.depth, 0, 0, 0, 0, 0, 0];
-  frameState.shut = 1 + 1.6 * c.bell;
+  frameState.fxP = [PUSH_TUNING.travel, PUSH_TUNING.coreDepth, 0, 0, 0, 0, 0, 0];
+  frameState.flow = flowParams(CLOUD_FLOW, r);
+  frameState.shut = 1 + 0.8 * c.bell;
   frameState.turb = 0;
   frameState.glow = 0;
 }
@@ -342,20 +388,8 @@ function ink(frameState: FrameState, c: TransitionContext, r: TransitionSpan) {
     curl: 0,
   });
   frameState.fx = TRANSITION_FX.ink;
-  frameState.flow = [
-    INK_TUNING.largeScale,
-    INK_TUNING.largeSpeed,
-    INK_TUNING.smallScale,
-    INK_TUNING.smallSpeed,
-    ...INK_TUNING.drift,
-    INK_TUNING.depthShare,
-    INK_TUNING.evolve,
-    r.tb,
-    r.t1 - r.tb,
-    INK_TUNING.stepSeconds,
-    INK_TUNING.inertiaSeconds,
-  ];
-  frameState.fxP = [INK_TUNING.stragglerShare, 0, 0, 0, 0, 0, 0, 0];
+  frameState.flow = flowParams(INK_FLOW, r);
+  frameState.fxP = [INK_STRAGGLER_SHARE, 0, 0, 0, 0, 0, 0, 0];
   frameState.turb = 0;
   frameState.glow = 0;
 }
@@ -561,7 +595,7 @@ export function applyTransition(frameState: FrameState, r: TransitionSpan, c: Tr
       co2Blast(frameState, c, r);
       break;
     case 'rack':
-      rackFocus(frameState, c);
+      rackFocus(frameState, c, r);
       break;
     case 'filmburn':
       filmBurn(frameState, c, r);
