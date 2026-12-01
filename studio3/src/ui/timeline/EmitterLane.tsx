@@ -5,6 +5,7 @@ import { type NumFn } from './layout.ts';
 import { LaneHead } from './LaneHead.tsx';
 import { LANE_HEIGHT } from '../../constants.ts';
 import { BAR_END, BAR_START, clamp } from '../../model/song.ts';
+import { RATE_SOURCE_LABELS } from '../../model/project.ts';
 
 type DragMode = 'move' | 'l' | 'r' | 'burst';
 
@@ -27,6 +28,7 @@ export function EmitterLane({
   const setView = useStudio(s => s.setView);
   const on = selection.kind === 'emitter' && selection.id === emitter.id;
   const pxPerBar = toX(1) - toX(0);
+  const follows = emitter.rateSource !== 'manual';
   const startDrag = (mode: DragMode) =>
     captureDrag(
       () => ({ start: emitter.start, end: emitter.end, burstAt: emitter.burstAt }),
@@ -64,7 +66,8 @@ export function EmitterLane({
         title={`${emitter.name} · drag to move, edges to trim`}
       >
         {emitter.name}
-        {emitter.mode === 'explode' ? ' · burst' : ` · ${Math.round(emitter.rate)}/s`}
+        {emitter.mode === 'explode' ? ' · burst' : ` · ${follows ? 'up to ' : ''}${Math.round(emitter.rate)}/s`}
+        {follows && ` · ${RATE_SOURCE_LABELS[emitter.rateSource].toLowerCase()}`}
         <div
           className="h l"
           onPointerDown={e => {

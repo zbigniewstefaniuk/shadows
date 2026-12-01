@@ -146,6 +146,9 @@ export const HISTORY_LIMIT = 120;
 export const HISTORY_COALESCE_MS = 700;
 
 export const EMITTER_POOL_MAX = MAX_PARTICLES / 4;
+export const EMITTER_POOL_HEADROOM = 1.05;
+export const EMITTER_FOLLOW = { startMph: 2, fullMph: 40 } as const;
+export const EMITTER_LEGACY_TRIGGER = { mph: 70, rampMph: 10 } as const;
 export const TIMELINE_PADDING = 12;
 export const TRACK_HEADER_WIDTH = 188;
 export const TIMELINE_LEFT = TRACK_HEADER_WIDTH + TIMELINE_PADDING;

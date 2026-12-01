@@ -1,6 +1,8 @@
 import {
   DEFAULT_ACCENT,
   DEFAULT_PALETTE,
+  EMITTER_FOLLOW,
+  EMITTER_LEGACY_TRIGGER,
   EMITTER_POOL_MAX,
   FORMAT_MAX,
   FORMAT_MIN,
@@ -30,6 +32,7 @@ import type {
   Clip,
   ColorSpec,
   Emitter,
+  EmitterType,
   Format,
   Key,
   LookKind,
@@ -38,6 +41,7 @@ import type {
   ParamSpec,
   ParamValue,
   Project,
+  RateSource,
   Scene,
   SelectSpec,
   TransKind,
@@ -818,6 +822,12 @@ export const LOOK_GROUPS: ParamGroup[] = [
     ],
   },
 ];
+export const RATE_SOURCE_LABELS: Record<RateSource, string> = {
+  manual: 'Manual',
+  layer: 'Layer speed',
+  camera: 'Camera speed',
+  path: 'Its own movement',
+};
 export const EMITTER_GROUPS: ParamGroup[] = [
   {
     title: 'Emission',
@@ -845,6 +855,40 @@ export const EMITTER_GROUPS: ParamGroup[] = [
       numberParam('rate', 'Particles / second', 0, 60000, 10, '', 3000, true),
       numberParam('burst', 'Burst particles', 1000, EMITTER_POOL_MAX, 1000, '', 40000),
       numberParam('burstAt', 'Burst at bar', -1, 100, 0.25, 'bar', 22),
+    ],
+  },
+  {
+    title: 'Rate source',
+    params: [
+      selectParam(
+        'rateSource',
+        'Rate follows',
+        RATE_SOURCE_LABELS,
+        'path',
+        'Manual: always the particles/s you set (keyframe it to change it). The others scale it by a speed, like holding on to a moving car: nothing below "Starts at", the full rate from "Full rate at". Its own movement: how fast a shape moves along its keyframed position (layer emitters: the layer). Camera: orbits, dolly, crane, float.',
+      ),
+      numberParam(
+        'rateStartMph',
+        'Starts at',
+        0,
+        200,
+        1,
+        'mph',
+        EMITTER_FOLLOW.startMph,
+        false,
+        'Below this speed nothing is emitted. Explode bursts the first time the speed reaches it. The HUD shows the layer speed live.',
+      ),
+      numberParam(
+        'rateFullMph',
+        'Full rate at',
+        0,
+        300,
+        1,
+        'mph',
+        EMITTER_FOLLOW.fullMph,
+        false,
+        'From this speed up the emitter gives its full particles/s; between the two it ramps in smoothly. At or below "Starts at" it is a hard switch.',
+      ),
     ],
   },
   {
@@ -930,40 +974,6 @@ export const EMITTER_GROUPS: ParamGroup[] = [
         0,
         false,
         'Particles keep this share of the speed the emitter (or the layer, for layer emitters) had when they were born.',
-      ),
-    ],
-  },
-  {
-    title: 'Speed trigger',
-    params: [
-      selectParam(
-        'trigger',
-        'Emit when',
-        { always: 'Always', speed: 'Layer is moving fast', camera: 'Camera is moving fast' },
-        'always',
-        'Like holding on to a moving car: below the threshold nothing happens, above it particles fly off. Camera: the speed of the camera around the picture (orbits, dolly, crane, float).',
-      ),
-      numberParam(
-        'trigMph',
-        'Speed threshold',
-        0,
-        200,
-        1,
-        'mph',
-        70,
-        false,
-        'The layer speed (its fastest point, wind not counted) where emission starts. The HUD shows the layer speed live.',
-      ),
-      numberParam(
-        'trigRamp',
-        'Full rate after',
-        0,
-        80,
-        1,
-        'mph',
-        10,
-        false,
-        'Emission ramps from nothing at the threshold to the full rate this many mph above it (0 = a hard switch). Explode bursts on the first crossing.',
       ),
     ],
   },
@@ -1067,10 +1077,17 @@ export const sceneDefaults = (v: Variant): Scene => {
 
 export type EmitterPreset = 'sparks' | 'dust' | 'embers' | 'ring' | 'logo' | 'shed' | 'flyoff';
 type EmitterDraft = Omit<Emitter, 'id' | 'enabled' | 'start' | 'end'> & Partial<Emitter>;
+const followFor = (type: EmitterType | undefined): RateSource =>
+  type === 'layer' || type === 'logo' ? 'layer' : 'path';
 const em = (name: string, o: Partial<Emitter>): EmitterDraft =>
   Object.assign(
     defaultsOf(ALL_EMITTER_PARAMS) as unknown as EmitterDraft,
-    { name, sizeCurve: DEFAULT_SIZE_CURVE, colorStops: defaultColorStops(DEFAULT_ACCENT) },
+    {
+      name,
+      sizeCurve: DEFAULT_SIZE_CURVE,
+      colorStops: defaultColorStops(DEFAULT_ACCENT),
+      rateSource: followFor(o.type),
+    },
     o,
   );
 export const EMITTER_PRESETS: Record<EmitterPreset, (v: Variant) => EmitterDraft> = {
@@ -1199,9 +1216,8 @@ export const EMITTER_PRESETS: Record<EmitterPreset, (v: Variant) => EmitterDraft
     em('Speed fly-off', {
       type: 'layer',
       rate: 12000,
-      trigger: 'speed',
-      trigMph: 70,
-      trigRamp: 10,
+      rateStartMph: 70,
+      rateFullMph: 80,
       dir: 'motion',
       spread: 15,
       vel: 1.6,
@@ -1312,6 +1328,7 @@ function projectFromRows(variant: Variant, rows: Row[], sceneOverride: Partial<S
   if (firstDrop !== undefined)
     emitters.push({
       ...EMITTER_PRESETS.sparks(variant),
+      rateSource: 'manual',
       id: uid('e'),
       enabled: true,
       start: firstDrop - 0.5,
@@ -1324,6 +1341,7 @@ function projectFromRows(variant: Variant, rows: Row[], sceneOverride: Partial<S
     while (SECTIONS[last + 1]?.[3] === 'breakdown') last++;
     emitters.push({
       ...EMITTER_PRESETS.dust(variant),
+      rateSource: 'manual',
       id: uid('e'),
       enabled: true,
       start: SECTIONS[breakdown][0],
@@ -1382,6 +1400,18 @@ const fin = (x: unknown) => Number.isFinite(Number(x));
 const oneOf = <K extends string>(x: unknown, table: Record<K, unknown>, fallback: K): K =>
   typeof x === 'string' && Object.hasOwn(table, x) ? (x as K) : fallback;
 const str = (x: unknown, fallback: string) => (typeof x === 'string' && x ? x : fallback);
+const LEGACY_TRIGGER_SOURCE: Record<string, RateSource> = { always: 'manual', speed: 'layer', camera: 'camera' };
+const legacyNumber = (x: unknown, fallback: number) => (typeof x === 'number' && Number.isFinite(x) ? x : fallback);
+type RateFields = Pick<Emitter, 'rateSource' | 'rateStartMph' | 'rateFullMph'>;
+const readRateSource = (e: Loose): Partial<RateFields> => {
+  if (typeof e.rateSource === 'string' && Object.hasOwn(RATE_SOURCE_LABELS, e.rateSource)) return {};
+  const startMph = legacyNumber(e.trigMph, EMITTER_LEGACY_TRIGGER.mph);
+  return {
+    rateSource: LEGACY_TRIGGER_SOURCE[String(e.trigger)] ?? 'manual',
+    rateStartMph: startMph,
+    rateFullMph: startMph + legacyNumber(e.trigRamp, EMITTER_LEGACY_TRIGGER.rampMph),
+  };
+};
 const readFormat = (f: unknown): Format =>
   isObj(f) && fin(f.w) && fin(f.h) ? { w: evenSize(Number(f.w)), h: evenSize(Number(f.h)) } : { ...PHONE_FORMAT };
 const readVideoTrim = (t: unknown): VideoTrim | null =>
@@ -1510,6 +1540,7 @@ export function sanitize(p: unknown, mediaIds: string[] = []): Project | null {
     }
     return {
       ...d,
+      ...readRateSource(e),
       sizeCurve: readSizeCurve(e),
       colorStops: readColorStops(e, VARIANTS[v].hex),
       id: str(e.id, uid('e')),
