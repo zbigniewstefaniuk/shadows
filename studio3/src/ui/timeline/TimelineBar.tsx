@@ -2,7 +2,7 @@ import { useStudio, useProject, studio, playState } from '../../store.ts';
 import { Segmented } from '../controls/Segmented.tsx';
 import { Popup } from '../controls/Popup.tsx';
 import { AddEmitter } from './AddEmitter.tsx';
-import { KeyBar } from './KeyBar.tsx';
+import { KeyBar, PasteButton } from './KeyBar.tsx';
 import { paramLabel } from './labels.ts';
 import { toggleSnap } from '../../app/shortcuts.ts';
 import { MAX_PX_PER_BAR } from '../../constants.ts';
@@ -64,7 +64,7 @@ export function TimelineBar({
       </button>
       <span className="tl-div" />
       <AddEmitter />
-      {selectedKeyIds.length > 0 && <KeyBar selectedKeyIds={selectedKeyIds} />}
+      {selectedKeyIds.length > 0 ? <KeyBar selectedKeyIds={selectedKeyIds} /> : <PasteButton />}
       {drag && (
         <div className="dragread">
           <b>{drag.title}</b>

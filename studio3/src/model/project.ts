@@ -1492,6 +1492,9 @@ export function sanitize(p: unknown, mediaIds: string[] = []): Project | null {
             interp: x.interp === 'linear' || x.interp === 'hold' ? x.interp : 'ease',
             o: clamp(Number(x.o) || 0, 0, 1),
             i: clamp(Number(x.i) || 0, 0, 1),
+            ...(fin(x.speedIn) && Number(x.speedIn) !== 0 ? { speedIn: Number(x.speedIn) } : {}),
+            ...(fin(x.speedOut) && Number(x.speedOut) !== 0 ? { speedOut: Number(x.speedOut) } : {}),
+            ...(x.broken === true ? { broken: true } : {}),
           }))
           .sort((a, b) => a.t - b.t);
     }

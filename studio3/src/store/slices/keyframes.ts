@@ -1,11 +1,73 @@
 import { paramSpec, uid } from '../../model/project.ts';
-import { barT, clamp, snapBar, tBar } from '../../model/song.ts';
-import type { Key } from '../../model/types.ts';
+import { BAR_END, BAR_START, barT, clamp, snapBar, tBar } from '../../model/song.ts';
+import type { Anim, Key, KeyShape } from '../../model/types.ts';
+import { DUPLICATE_GAP_BARS } from '../../constants.ts';
 import { byT, findKey, loaded, newKey } from '../helpers.ts';
-import type { KeyframesSlice, StudioSlice, ValueClipboard } from '../types.ts';
+import type { ClipboardKey, KeyframesSlice, StudioSlice, ValueClipboard } from '../types.ts';
+
+const SAME_TIME = 1e-3;
+const SMOOTH_INFLUENCE = 1 / 3;
+const inSong = (bar: number) => clamp(bar, BAR_START, BAR_END);
+
+const shapeOf = (key: Key): KeyShape => ({
+  v: key.v,
+  interp: key.interp,
+  o: key.o,
+  i: key.i,
+  speedIn: key.speedIn,
+  speedOut: key.speedOut,
+  broken: key.broken,
+});
+
+function smoothSpeeds(previous: Key | undefined, key: Key, next: Key | undefined) {
+  if (!previous || !next) return { speedIn: 0, speedOut: 0 };
+  const slopeBefore = (key.v - previous.v) / Math.max(SAME_TIME, key.t - previous.t);
+  const slopeAfter = (next.v - key.v) / Math.max(SAME_TIME, next.t - key.t);
+  if (slopeBefore * slopeAfter <= 0) return { speedIn: 0, speedOut: 0 };
+  const through = (next.v - previous.v) / Math.max(SAME_TIME, next.t - previous.t);
+  const limit = 3 * Math.min(Math.abs(slopeBefore), Math.abs(slopeAfter));
+  const speed = Math.sign(through) * Math.min(Math.abs(through), limit);
+  return { speedIn: speed, speedOut: speed };
+}
+
+function settleTracks(anim: Anim, winners: ReadonlySet<string>) {
+  for (const path of Object.keys(anim)) {
+    const keys = anim[path];
+    keys.sort(byT);
+    const kept = keys.filter(
+      key => winners.has(key.id) || !keys.some(other => winners.has(other.id) && Math.abs(other.t - key.t) < SAME_TIME),
+    );
+    if (kept.length !== keys.length) anim[path] = kept;
+  }
+}
 
 export const keyframesSlice: StudioSlice<KeyframesSlice> = (set, get) => {
   const proj = () => loaded(get().project);
+  const pasteAt = (entries: ClipboardKey[], startBar: number, ontoPath: string | null) => {
+    const span = Math.max(...entries.map(entry => entry.dt));
+    const start = clamp(startBar, BAR_START, Math.max(BAR_START, BAR_END - span));
+    const single = new Set(entries.map(entry => entry.path)).size === 1;
+    const target = (entry: ClipboardKey) => (ontoPath && single ? ontoPath : entry.path);
+    const ids: string[] = [];
+    get().edit(p => {
+      for (const entry of entries) {
+        const path = target(entry);
+        const spec = paramSpec(path);
+        const keys = p.anim[path] || (p.anim[path] = []);
+        const key: Key = {
+          ...entry.shape,
+          id: uid('k'),
+          t: inSong(start + entry.dt),
+          v: spec && spec.type === 'num' ? clamp(entry.shape.v, spec.min, spec.max) : entry.shape.v,
+        };
+        ids.push(key.id);
+        keys.push(key);
+      }
+      settleTracks(p.anim, new Set(ids));
+    });
+    set({ selection: { kind: 'key', ids, path: target(entries[0]) }, focusParam: target(entries[0]) });
+    return ids.length;
+  };
   return {
     keyClipboard: null,
     valueClipboard: null,
@@ -18,6 +80,9 @@ export const keyframesSlice: StudioSlice<KeyframesSlice> = (set, get) => {
         o: found.k.o,
         i: found.k.i,
         interp: found.k.interp,
+        speedIn: found.k.speedIn,
+        speedOut: found.k.speedOut,
+        broken: found.k.broken,
         path: found.path,
       };
       set({ valueClipboard: copied });
@@ -35,7 +100,14 @@ export const keyframesSlice: StudioSlice<KeyframesSlice> = (set, get) => {
             found.k.v = spec && spec.type === 'num' ? clamp(copied.v, spec.min, spec.max) : copied.v;
           }
           if (what === 'ease' || what === 'both')
-            Object.assign(found.k, { o: copied.o, i: copied.i, interp: copied.interp });
+            Object.assign(found.k, {
+              o: copied.o,
+              i: copied.i,
+              interp: copied.interp,
+              speedIn: copied.speedIn,
+              speedOut: copied.speedOut,
+              broken: copied.broken,
+            });
         }
       });
     },
@@ -83,7 +155,7 @@ export const keyframesSlice: StudioSlice<KeyframesSlice> = (set, get) => {
         for (const b of base) {
           const found = findKey(p, b.id);
           if (!found) continue;
-          found.k.t = snapBar(b.t + dBar, snap);
+          found.k.t = inSong(snapBar(b.t + dBar, snap));
           if (dVal && found.path === valPath) {
             const spec = paramSpec(found.path);
             found.k.v = spec && spec.type === 'num' ? clamp(b.v + dVal, spec.min, spec.max) : b.v + dVal;
@@ -97,10 +169,14 @@ export const keyframesSlice: StudioSlice<KeyframesSlice> = (set, get) => {
       get().edit(p => {
         for (const b of base) {
           const found = findKey(p, b.id);
-          if (found) found.k.t = anchor + (b.t - anchor) * f;
+          if (found) found.k.t = inSong(anchor + (b.t - anchor) * f);
         }
         for (const path in p.anim) p.anim[path].sort(byT);
       }, tag);
+    },
+    settleKeys(ids, tag) {
+      const winners = new Set(ids);
+      get().edit(p => settleTracks(p.anim, winners), tag);
     },
     setKeyFields(id, patch, tag) {
       get().edit(p => {
@@ -108,6 +184,14 @@ export const keyframesSlice: StudioSlice<KeyframesSlice> = (set, get) => {
         if (!found) return;
         Object.assign(found.k, patch);
         p.anim[found.path].sort(byT);
+      }, tag);
+    },
+    setKeysFields(ids, patch, tag) {
+      get().edit(p => {
+        for (const id of ids) {
+          const found = findKey(p, id);
+          if (found) Object.assign(found.k, patch);
+        }
       }, tag);
     },
     setKeysEase(ids, preset) {
@@ -121,19 +205,32 @@ export const keyframesSlice: StudioSlice<KeyframesSlice> = (set, get) => {
             k.interp = 'linear';
             k.o = 0;
             k.i = 0;
+            delete k.speedIn;
+            delete k.speedOut;
           } else {
             k.interp = 'ease';
-            if (preset === 'easy') {
-              k.o = 0.33;
-              k.i = 0.33;
-            }
-            if (preset === 'smooth') {
-              k.o = 0.66;
-              k.i = 0.66;
-            }
-            if (preset === 'in') k.i = 0.66;
-            if (preset === 'out') k.o = 0.66;
+            if (preset === 'easy') Object.assign(k, { o: 0.33, i: 0.33, speedIn: 0, speedOut: 0 });
+            if (preset === 'smooth') Object.assign(k, { o: 0.66, i: 0.66, speedIn: 0, speedOut: 0 });
+            if (preset === 'in') Object.assign(k, { i: 0.66, speedIn: 0 });
+            if (preset === 'out') Object.assign(k, { o: 0.66, speedOut: 0 });
           }
+        }
+      });
+    },
+    smoothKeys(ids) {
+      get().edit(p => {
+        for (const id of ids) {
+          const found = findKey(p, id);
+          if (!found) continue;
+          const keys = p.anim[found.path];
+          const index = keys.indexOf(found.k);
+          Object.assign(found.k, {
+            interp: 'ease',
+            o: SMOOTH_INFLUENCE,
+            i: SMOOTH_INFLUENCE,
+            broken: false,
+            ...smoothSpeeds(keys[index - 1], found.k, keys[index + 1]),
+          });
         }
       });
     },
@@ -151,31 +248,36 @@ export const keyframesSlice: StudioSlice<KeyframesSlice> = (set, get) => {
       const items = ids.map(id => findKey(p, id)).filter(found => found !== null);
       if (!items.length) return 0;
       const t0 = Math.min(...items.map(x => x.k.t));
-      set({
-        keyClipboard: items.map(({ path, k }) => ({ path, dt: k.t - t0, v: k.v, o: k.o, i: k.i, interp: k.interp })),
-      });
+      set({ keyClipboard: items.map(({ path, k }) => ({ path, dt: k.t - t0, shape: shapeOf(k) })) });
       return items.length;
     },
-    pasteKeys(tSec) {
+    cutKeys(ids) {
+      const count = get().copyKeys(ids);
+      if (count) get().deleteKeys(ids);
+      return count;
+    },
+    pasteKeys(tSec, ontoPath = null) {
       const clipboard = get().keyClipboard;
       if (!clipboard || !clipboard.length) return 0;
-      const tb = snapBar(tBar(tSec), get().view.snap);
-      const ids: string[] = [];
-      get().edit(p => {
-        for (const c of clipboard) {
-          const keys = p.anim[c.path] || (p.anim[c.path] = []);
-          const t = tb + c.dt;
-          const j = keys.findIndex(k => Math.abs(k.t - t) < 1e-3);
-          const id = uid('k');
-          ids.push(id);
-          const pasted: Key = { id, t, v: c.v, o: c.o, i: c.i, interp: c.interp };
-          if (j >= 0) keys[j] = pasted;
-          else keys.push(pasted);
-          keys.sort(byT);
-        }
+      return pasteAt(clipboard, snapBar(tBar(tSec), get().view.snap), ontoPath);
+    },
+    duplicateKeys(ids) {
+      const p = proj();
+      const items = ids.map(id => findKey(p, id)).filter(found => found !== null);
+      if (!items.length) return 0;
+      const t0 = Math.min(...items.map(x => x.k.t));
+      const t1 = Math.max(...items.map(x => x.k.t));
+      const copies = items.map(({ path, k }) => ({ path, dt: k.t - t0, shape: shapeOf(k) }));
+      return pasteAt(copies, t1 + DUPLICATE_GAP_BARS, null);
+    },
+    selectAllKeys(path = null) {
+      const anim = proj().anim;
+      const paths = path ? [path] : Object.keys(anim);
+      const ids = paths.flatMap(name => (anim[name] ?? []).map(k => k.id));
+      set({
+        selection: ids.length ? { kind: 'key', ids, path: path ?? get().focusParam } : { kind: 'clip', id: null },
       });
-      set({ selection: { kind: 'key', ids, path: clipboard[0].path } });
-      return clipboard.length;
+      return ids.length;
     },
     nudgeKeys(ids, dBar) {
       const p = proj();

@@ -8,6 +8,7 @@ import type {
   Interp,
   Jobs,
   Key,
+  KeyShape,
   MediaItem,
   ParamValue,
   Project,
@@ -50,15 +51,15 @@ export interface ValueClipboard {
   o: number;
   i: number;
   interp: Interp;
+  speedIn?: number;
+  speedOut?: number;
+  broken?: boolean;
   path: string;
 }
 export interface ClipboardKey {
   path: string;
   dt: number;
-  v: number;
-  o: number;
-  i: number;
-  interp: Interp;
+  shape: KeyShape;
 }
 export interface DragReadout {
   x: number;
@@ -66,6 +67,7 @@ export interface DragReadout {
   title: string;
   text: string;
   delta?: string;
+  guideBar?: number;
 }
 export interface KeyDragBase {
   id: string;
@@ -135,11 +137,17 @@ export interface KeyframesSlice {
     snapMode?: SnapMode | null,
   ): void;
   stretchKeys(base: KeyDragBase[], anchor: number, factor: number, tag: string | null): void;
+  settleKeys(ids: string[], tag: string | null): void;
   setKeyFields(id: string, patch: Partial<Omit<Key, 'id'>>, tag?: string | null): void;
+  setKeysFields(ids: string[], patch: Partial<Omit<Key, 'id' | 't'>>, tag?: string | null): void;
   setKeysEase(ids: string[], preset: EasePreset | 'hold'): void;
+  smoothKeys(ids: string[]): void;
   deleteKeys(ids: string[]): void;
   copyKeys(ids: string[]): number;
-  pasteKeys(tSec: number): number;
+  cutKeys(ids: string[]): number;
+  pasteKeys(tSec: number, ontoPath?: string | null): number;
+  duplicateKeys(ids: string[]): number;
+  selectAllKeys(path?: string | null): number;
   nudgeKeys(ids: string[], dBar: number): void;
   keyNav(path: string, tSec: number, dir: number): number | null;
 }
