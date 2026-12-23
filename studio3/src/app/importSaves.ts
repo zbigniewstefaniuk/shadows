@@ -9,7 +9,7 @@ import { FILM_IDS, filmProject, filmSongId, isFilmId, type FilmId } from '../mod
 import { fromV2, sanitize } from '../model/project.ts';
 import type { Section, SongMap } from '../model/song.ts';
 import type { Project } from '../model/types.ts';
-import { createProject, type ProjectList } from '../store/persistence.ts';
+import { createProject, fetchProjects, type ProjectList } from '../store/persistence.ts';
 
 interface BrowserSave {
   key: string;
@@ -87,9 +87,17 @@ function fileProject(data: object, mediaIds: string[]): Project | null {
   return sanitize({ ...data, meta: film.meta }, mediaIds);
 }
 
-export function projectFromFile(data: unknown, mediaIds: string[], taken: ReadonlySet<string>): Project | null {
+function projectFromFile(data: unknown, mediaIds: string[], taken: ReadonlySet<string>): Project | null {
   const project = typeof data === 'object' && data !== null ? fileProject(data, mediaIds) : null;
   return project && { ...project, meta: { ...project.meta, name: freeName([project.meta.name], taken) } };
+}
+
+export async function importProjectFile(file: File, mediaIds: string[]): Promise<string> {
+  const { projects } = await fetchProjects();
+  const taken = new Set(projects.map(entry => entry.name));
+  const project = projectFromFile(JSON.parse(await file.text()), mediaIds, taken);
+  if (!project) throw new Error(`${file.name} is not a studio v3 project`);
+  return createProject(project, []);
 }
 
 function legacyOpen(): { key: string; film: FilmId } {

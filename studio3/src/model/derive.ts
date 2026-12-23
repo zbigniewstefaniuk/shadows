@@ -5,7 +5,7 @@ import { LOOKS } from './project.ts';
 import type { Clip, Emitter, Project, Rgb, TransKind, Vec3 } from './types.ts';
 import { applyTransition, variationFor, type Variation } from './transitions.ts';
 import { bakeColors, compileFallOff, type BakedColors, type CompiledFallOff } from './lifeCurves.ts';
-import { buildCameraPath, cameraInImage, type CameraPose } from './camera.ts';
+import { buildCameraPath, buildTargetFlight, cameraInImage, type CameraPose } from './camera.ts';
 import {
   AIR_RADIUS,
   BACKGROUND_LEVEL,
@@ -226,12 +226,24 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
   );
 
   const aspect = project.format ? project.format.w / project.format.h : 9 / 16;
-  const camAt = buildCameraPath(clips, {
+  const cameraSettings = {
     aspect,
     fillPercent: sc.fill ?? 50,
-    floatAmount: t => val('float', t),
+    floatAmount: (t: number) => val('float', t),
     floatSpeed: Number(sc.floatSpeed) || 1,
-  });
+  };
+  const flight =
+    sc.camMode === 'targets'
+      ? buildTargetFlight(clips, {
+          ...cameraSettings,
+          layout: sc.targetLayout,
+          spacing: sc.targetSpacing,
+          flySeconds: sc.flyBeats * BEAT,
+          pull: sc.flyPull,
+          bank: sc.flyBank,
+        })
+      : null;
+  const camAt = flight ? flight.camAt : buildCameraPath(clips, cameraSettings);
 
   const transitionSpans: TransitionSpan[] = [];
   clips.forEach((c, k) => {
@@ -392,8 +404,10 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
 
   const d2r = Math.PI / 180;
   const motionInto = (t: number, o: Float64Array) => {
+    const place = flight?.placeAt(t);
     const camera = camAt(t);
-    const ry = (sc.faceCam ? camera.azimuth - camera.turn : 0) + val('motion.rotY', t) * d2r;
+    const facing = place ? place.turn * d2r : sc.faceCam ? camera.azimuth - camera.turn : 0;
+    const ry = facing + val('motion.rotY', t) * d2r;
     const rx = val('motion.rotX', t) * d2r;
     const rz = val('motion.rotZ', t) * d2r;
     const s = val('motion.scale', t) / 100;
@@ -406,15 +420,15 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
     o[0] = (cy * cz + sy * sx * sz) * s;
     o[1] = (-cy * sz + sy * sx * cz) * s;
     o[2] = sy * cx * s;
-    o[3] = val('motion.posX', t);
+    o[3] = val('motion.posX', t) + (place?.x ?? 0);
     o[4] = cx * sz * s;
     o[5] = cx * cz * s;
     o[6] = -sx * s;
-    o[7] = val('motion.posY', t);
+    o[7] = val('motion.posY', t) + (place?.y ?? 0);
     o[8] = (-sy * cz + cy * sx * sz) * s;
     o[9] = (sy * sz + cy * sx * cz) * s;
     o[10] = cy * cx * s;
-    o[11] = val('motion.posZ', t);
+    o[11] = val('motion.posZ', t) + (place?.z ?? 0);
     return o;
   };
   const motionAt = (t: number) => {
@@ -442,7 +456,18 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
     'wind',
   ];
   const motionSig = JSON.stringify([
-    project.clips.map(c => [c.start, c.end, c.camera, c.subject, c.trans.kind, c.trans.beats, c.trans.lead]),
+    project.clips.map(c => [
+      c.start,
+      c.end,
+      c.camera,
+      c.subject,
+      c.trans.kind,
+      c.trans.beats,
+      c.trans.lead,
+      c.place,
+      c.targets,
+    ]),
+    [sc.camMode, sc.targetLayout, sc.targetSpacing, sc.flyBeats, sc.flyPull, sc.flyBank],
     sc.fill,
     aspect,
     sc.faceCam,

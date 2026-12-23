@@ -39,6 +39,7 @@ export interface View {
   loop?: { a: number; b: number } | null;
   safe?: boolean;
   snapGrid?: 'beat' | 'bar';
+  sectionsOpen?: Record<string, boolean>;
 }
 export interface FoundKey {
   path: string;

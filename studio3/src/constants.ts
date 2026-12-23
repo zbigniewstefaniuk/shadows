@@ -51,6 +51,23 @@ export const CAMERA_COVER_HALF_HEIGHT = 0.9;
 
 export const CAMERA_COVER_CURVE = 0.6;
 
+export const TARGET_CAMERA = {
+  distance: 3,
+  lens: 40,
+  elevationRadians: 0.04,
+  pullShare: 0.5,
+  liftRadians: 0.12,
+  bankRadians: 0.25,
+  helixTurnRadians: 0.7,
+  helixRiseShare: 0.15,
+  scatterRiseShare: 0.25,
+  scatterTurnRadians: 0.8,
+  maxTargetsPerClip: 6,
+  placeRange: 40,
+  maxZoom: 3,
+  maxAngleDegrees: 60,
+} as const;
+
 export const PLANE_HALF_WIDTH = 0.75;
 
 export interface SamplePoint {
@@ -121,6 +138,10 @@ export const STATUS_CLEAR_MS = 5000;
 export const APP_NAME = 'Particle Studio';
 export const STORAGE_PREFIX = `${APP_NAME.toLowerCase().replaceAll(' ', '-')}-`;
 export const PROJECT_STORAGE_KEY = `${STORAGE_PREFIX}project`;
+export const RECENT_PROJECTS_KEY = `${STORAGE_PREFIX}recent-projects`;
+export const RECENT_PROJECTS_MAX = 5;
+export const SESSION_STARTED_KEY = `${STORAGE_PREFIX}session`;
+export const PROJECT_CARD_THUMBS = 4;
 export const LEGACY_STORAGE = {
   projectPrefix: 'wyhi-studio3-',
   v2Prefix: 'wyhi-studio2-',

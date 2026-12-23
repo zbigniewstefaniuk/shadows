@@ -93,15 +93,22 @@ export function TimelineBar({
       <button className="tb" title="Show the whole song (Shift+Z)" onClick={() => setView({ pxPerBar: 0 })}>
         Fit
       </button>
-      <input
-        type="range"
-        min="0"
-        max="1"
-        step=".01"
-        value={Math.log(pxPerBar / fitPxPerBar) / Math.log(zoomRange)}
-        onChange={e => setView({ pxPerBar: fitPxPerBar * Math.pow(zoomRange, +e.target.value) })}
-        style={{ width: 110, accentColor: 'var(--blue)' }}
-      />
+      <label className="zoom" title="Zoom the timeline (Ctrl + wheel)">
+        <svg viewBox="0 0 12 12" aria-hidden>
+          <path d="M2.5 6h7" />
+        </svg>
+        <input
+          type="range"
+          min="0"
+          max="1"
+          step=".01"
+          value={Math.log(pxPerBar / fitPxPerBar) / Math.log(zoomRange)}
+          onChange={e => setView({ pxPerBar: fitPxPerBar * Math.pow(zoomRange, +e.target.value) })}
+        />
+        <svg viewBox="0 0 12 12" aria-hidden>
+          <path d="M2.5 6h7M6 2.5v7" />
+        </svg>
+      </label>
     </div>
   );
 }

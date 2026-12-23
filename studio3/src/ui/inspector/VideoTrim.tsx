@@ -234,6 +234,7 @@ export function VideoTrimSection({ clip, item }: { clip: Clip; item: MediaItem }
   return (
     <Section
       title="Video"
+      remember="clip-video"
       right={
         <span className="sh-meta" title="Plays one bar early, so it is already moving during the transition">
           {seconds(span.length)} of {seconds(duration)}

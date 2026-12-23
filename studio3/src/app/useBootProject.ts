@@ -3,7 +3,13 @@ import { studio } from '../store.ts';
 import { sanitize } from '../model/project.ts';
 import { BAR_END, setSong, songSections, songSeconds, type SongMap } from '../model/song.ts';
 import type { MediaItem, Project } from '../model/types.ts';
-import { fetchProject, fetchProjects, rememberProject, rememberedProjectId } from '../store/persistence.ts';
+import {
+  addRecentProject,
+  fetchProject,
+  fetchProjects,
+  rememberProject,
+  rememberedProjectId,
+} from '../store/persistence.ts';
 import { errMsg } from '../util.ts';
 import { ASSETS, SERVER } from '../constants.ts';
 import { importBrowserSaves } from './importSaves.ts';
@@ -66,6 +72,10 @@ export function useBootProject(): string {
         if (opened) setSong(opened.song, opened.seconds);
         reachSongEnd(p);
         rememberProject(id);
+        addRecentProject(
+          id,
+          list.projects.map(entry => entry.id),
+        );
         studio().init(p, media);
         studio().setStatus(names.length ? `Brought this browser's saves over as projects: ${names.join(', ')}.` : '');
         setMessage('');

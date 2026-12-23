@@ -1,6 +1,6 @@
 import { BEAT, DUR, clamp } from './song.ts';
 import { CAMP } from './project.ts';
-import type { CameraMove, Transition } from './types.ts';
+import type { CameraMove, ClipPlace, PictureTarget, TargetLayout, Transition } from './types.ts';
 import {
   CAMERA_AIM_HEIGHT,
   CAMERA_COVER_CURVE,
@@ -16,6 +16,7 @@ import {
   GOLDEN_ANGLE_RADIANS,
   NEBULA_SUBJECT,
   PLANE_HALF_WIDTH,
+  TARGET_CAMERA,
 } from '../constants.ts';
 import { isElementSubject } from './elements.ts';
 
@@ -27,6 +28,8 @@ export interface CameraPose {
   roll: number;
   lens: number;
   turn: number;
+  aimX: number;
+  aimZ: number;
 }
 
 interface CameraKey extends CameraPose {
@@ -54,6 +57,8 @@ export interface CameraClip {
   trans: Transition;
   t0: number;
   t1: number;
+  place?: ClipPlace;
+  targets?: PictureTarget[];
 }
 
 export interface CameraSettings {
@@ -98,9 +103,9 @@ function addCameraFloat(pose: CameraPose, time: number, amount: number): void {
 export function cameraInImage(pose: CameraPose, motion: Float64Array): number[] {
   const cosElevation = Math.cos(pose.elevation);
   const eye = [
-    pose.distance * Math.sin(pose.azimuth) * cosElevation,
+    pose.aimX + pose.distance * Math.sin(pose.azimuth) * cosElevation,
     pose.height + pose.distance * Math.sin(pose.elevation),
-    pose.distance * Math.cos(pose.azimuth) * cosElevation,
+    pose.aimZ + pose.distance * Math.cos(pose.azimuth) * cosElevation,
   ];
   const offset = [eye[0] - motion[3], eye[1] - motion[7], eye[2] - motion[11]];
   const scaleSquared = motion[0] ** 2 + motion[4] ** 2 + motion[8] ** 2 || 1;
@@ -201,7 +206,7 @@ export function buildCameraPath(clips: readonly CameraClip[], settings: CameraSe
   const key = (time: number, pose: ShotPose, clip: CameraClip) => {
     azimuth += shotOf(clip).orbitSpeed * (time - lastTime);
     lastTime = time;
-    keys.push({ time, azimuth, height: CAMERA_AIM_HEIGHT, ...pose });
+    keys.push({ time, azimuth, height: CAMERA_AIM_HEIGHT, aimX: 0, aimZ: 0, ...pose });
   };
   const average = (a: ShotPose, b: ShotPose): ShotPose => {
     const mixed = { ...a };
@@ -230,5 +235,176 @@ export function buildCameraPath(clips: readonly CameraClip[], settings: CameraSe
     if (amount > 0) addCameraFloat(pose, t * settings.floatSpeed, amount);
     pose.distance = Math.max(CAMERA_MIN_DISTANCE, pose.distance);
     return pose;
+  };
+}
+
+export interface TargetFlightSettings extends CameraSettings {
+  layout: TargetLayout;
+  spacing: number;
+  flySeconds: number;
+  pull: number;
+  bank: number;
+}
+
+export interface TargetFlight {
+  camAt(t: number): CameraPose;
+  placeAt(t: number): ClipPlace;
+}
+
+interface Stop {
+  centre: number;
+  x: number;
+  y: number;
+  z: number;
+  azimuth: number;
+  distance: number;
+}
+
+interface Move {
+  start: number;
+  end: number;
+  from: ClipPlace;
+  to: ClipPlace;
+}
+
+const WHOLE_PICTURE: PictureTarget = { x: 0, y: 0, zoom: 1, angle: 0 };
+const DEGREES = Math.PI / 180;
+const smoother = (s: number) => s * s * s * (s * (6 * s - 15) + 10);
+const mix = (a: number, b: number, share: number) => a + (b - a) * share;
+
+function autoPlace(layout: TargetLayout, spot: number, spacing: number): ClipPlace {
+  if (layout === 'row') return { x: spot * spacing, y: 0, z: 0, turn: 0 };
+  if (layout === 'helix') {
+    const radius = spacing / TARGET_CAMERA.helixTurnRadians;
+    const angle = spot * TARGET_CAMERA.helixTurnRadians;
+    return {
+      x: radius * Math.sin(angle),
+      y: spot * spacing * TARGET_CAMERA.helixRiseShare,
+      z: radius * Math.cos(angle) - radius,
+      turn: angle / DEGREES,
+    };
+  }
+  const place: ClipPlace = { x: 0, y: 0, z: 0, turn: 0 };
+  if (layout === 'stack') return place;
+  for (let step = 1; step <= spot; step++) {
+    const heading = step * GOLDEN_ANGLE_RADIANS;
+    place.x += spacing * Math.sin(heading);
+    place.y += spacing * TARGET_CAMERA.scatterRiseShare * Math.cos(2 * heading);
+    place.z += spacing * Math.cos(heading);
+  }
+  place.turn = (Math.sin(spot * GOLDEN_ANGLE_RADIANS) * TARGET_CAMERA.scatterTurnRadians) / DEGREES;
+  return place;
+}
+
+export function clipPlaces(clips: readonly CameraClip[], layout: TargetLayout, spacing: number): ClipPlace[] {
+  const places: ClipPlace[] = [];
+  let spot = -1;
+  clips.forEach((clip, index) => {
+    const previous = clips[index - 1];
+    const sharesSpot = !!previous && previous.subject === clip.subject && clip.trans.kind === 'none';
+    if (!sharesSpot) spot++;
+    places.push(clip.place ?? (sharesSpot ? places[index - 1] : autoPlace(layout, spot, spacing)));
+  });
+  return places;
+}
+
+export function buildTargetFlight(clips: readonly CameraClip[], settings: TargetFlightSettings): TargetFlight {
+  const places = clipPlaces(clips, settings.layout, settings.spacing);
+  const stops: Stop[] = [];
+  const moves: Move[] = [];
+  clips.forEach((clip, index) => {
+    const place = places[index];
+    const turn = place.turn * DEGREES;
+    const end = Math.min(clip.t1, DUR + 1);
+    const lead = clip.trans.lead * BEAT;
+    const length = Math.max(0.25, clip.trans.beats) * BEAT;
+    const arrival = index === 0 ? 0 : clip.t0 + (length - lead) / 2;
+    const targets = clip.targets?.length ? clip.targets : [WHOLE_PICTURE];
+    targets.forEach((target, order) => {
+      const across = target.x * PLANE_HALF_WIDTH;
+      stops.push({
+        centre: order === 0 ? arrival : clip.t0 + (order * (end - clip.t0)) / targets.length,
+        x: place.x + across * Math.cos(turn),
+        y: place.y + target.y,
+        z: place.z - across * Math.sin(turn),
+        azimuth: turn + target.angle * DEGREES,
+        distance: TARGET_CAMERA.distance / target.zoom,
+      });
+    });
+    if (index > 0 && place !== places[index - 1])
+      moves.push({ start: clip.t0 - lead, end: clip.t0 + length, from: places[index - 1], to: place });
+  });
+  const flightHalf = (index: number) => {
+    const before = stops[index].centre - stops[index - 1].centre;
+    const after = index + 1 < stops.length ? stops[index + 1].centre - stops[index].centre : settings.flySeconds;
+    return Math.max(1e-3, Math.min(settings.flySeconds, before, after) / 2);
+  };
+  const pull = settings.pull / 100;
+  const bank = settings.bank / 100;
+  const poseAt = (stop: Stop): CameraPose => ({
+    azimuth: stop.azimuth,
+    elevation: TARGET_CAMERA.elevationRadians,
+    distance: stop.distance,
+    height: stop.y + CAMERA_AIM_HEIGHT,
+    roll: 0,
+    lens: TARGET_CAMERA.lens,
+    turn: 0,
+    aimX: stop.x,
+    aimZ: stop.z,
+  });
+  const flightPose = (from: Stop, to: Stop, share: number): CameraPose => {
+    const eased = smoother(share);
+    const arc = Math.sin(Math.PI * share);
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const dz = to.z - from.z;
+    const separation = Math.hypot(dx, dy, dz);
+    const azimuth = mix(from.azimuth, to.azimuth, eased);
+    const sideways = separation > 1e-6 ? (dx * Math.cos(azimuth) - dz * Math.sin(azimuth)) / separation : 0;
+    return {
+      azimuth,
+      elevation: TARGET_CAMERA.elevationRadians + arc * pull * TARGET_CAMERA.liftRadians * Math.min(1, separation),
+      distance: mix(from.distance, to.distance, eased) + arc * pull * separation * TARGET_CAMERA.pullShare,
+      height: mix(from.y, to.y, eased) + CAMERA_AIM_HEIGHT,
+      roll: -arc * bank * TARGET_CAMERA.bankRadians * sideways,
+      lens: TARGET_CAMERA.lens,
+      turn: 0,
+      aimX: mix(from.x, to.x, eased),
+      aimZ: mix(from.z, to.z, eased),
+    };
+  };
+  const steadyPose = (t: number): CameraPose => {
+    let index = 0;
+    while (index + 1 < stops.length && t >= stops[index + 1].centre - flightHalf(index + 1)) index++;
+    if (index === 0) return poseAt(stops[0]);
+    const half = flightHalf(index);
+    const share = (t - (stops[index].centre - half)) / (2 * half);
+    return share >= 1 ? poseAt(stops[index]) : flightPose(stops[index - 1], stops[index], share);
+  };
+  return {
+    camAt(t) {
+      const pose = steadyPose(t);
+      const amount = settings.floatAmount(t) / 100;
+      if (amount > 0) addCameraFloat(pose, t * settings.floatSpeed, amount);
+      return pose;
+    },
+    placeAt(t) {
+      let current = places[0];
+      for (const move of moves) {
+        if (t < move.start) break;
+        if (t >= move.end) {
+          current = move.to;
+          continue;
+        }
+        const share = smoother((t - move.start) / (move.end - move.start));
+        return {
+          x: mix(move.from.x, move.to.x, share),
+          y: mix(move.from.y, move.to.y, share),
+          z: mix(move.from.z, move.to.z, share),
+          turn: mix(move.from.turn, move.to.turn, share),
+        };
+      }
+      return current;
+    },
   };
 }

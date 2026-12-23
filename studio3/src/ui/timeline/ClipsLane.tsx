@@ -185,7 +185,8 @@ export function ClipsLane({
             )}
             <div className="cl">{label}</div>
             <div className="cs">
-              {CAMP[clip.camera]?.label ?? clip.camera} · {LOOKS[clip.look]?.label ?? clip.look}
+              <span className="cbadge">{CAMP[clip.camera]?.label ?? clip.camera}</span>
+              <span className="cbadge look">{LOOKS[clip.look]?.label ?? clip.look}</span>
             </div>
           </div>
         );

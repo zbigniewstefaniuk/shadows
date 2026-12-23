@@ -1,42 +1,21 @@
-import { useRef, useState } from 'react';
-import { useStudio, useProject, currentProject } from '../store.ts';
+import { useState } from 'react';
+import { useStudio, currentProject } from '../store.ts';
 import { Icon, icons } from './controls/icons.tsx';
 import { RenderSheet } from './RenderSheet.tsx';
-import { ProjectsSheet } from './ProjectsSheet.tsx';
+import { ProjectTabs } from './ProjectTabs.tsx';
 import { FormatPicker } from './FormatPicker.tsx';
 import { MenuButton } from './controls/MenuButton.tsx';
-import { projectFromFile } from '../app/importSaves.ts';
-import { createProject, fetchProjects, openProject } from '../store/persistence.ts';
-import { APP_NAME } from '../constants.ts';
-import { errMsg } from '../util.ts';
 
-async function importProjectFile(file: File, mediaIds: string[], setStatus: (s: string) => void) {
-  try {
-    const { projects } = await fetchProjects();
-    const taken = new Set(projects.map(p => p.name));
-    const project = projectFromFile(JSON.parse(await file.text()), mediaIds, taken);
-    if (!project) throw new Error('not a studio v3 project');
-    setStatus(`Importing ${file.name} as a new project…`);
-    await openProject(await createProject(project, []));
-  } catch (e) {
-    setStatus('Could not import: ' + errMsg(e));
-  }
-}
-export default function Toolbar() {
+export default function Toolbar({ onOpenProjects }: { onOpenProjects: () => void }) {
   const showLibrary = useStudio(s => s.view.showLibrary);
   const showInspector = useStudio(s => s.view.showInspector);
   const setView = useStudio(s => s.setView);
-  const meta = useProject(p => p.meta);
-  const media = useStudio(s => s.media);
   const undo = useStudio(s => s.undo);
   const redo = useStudio(s => s.redo);
   const canUndo = useStudio(s => s.past.length > 0);
   const canRedo = useStudio(s => s.future.length > 0);
   const setStatus = useStudio(s => s.setStatus);
   const [renderSheetOpen, setRenderSheetOpen] = useState(false);
-  const [projectsOpen, setProjectsOpen] = useState(false);
-  const fileInput = useRef<HTMLInputElement>(null);
-  const mediaIds = () => media.map(m => m.id);
   const save = () => {
     const project = currentProject();
     const a = document.createElement('a');
@@ -57,13 +36,11 @@ export default function Toolbar() {
         >
           <Icon d={icons.side} />
         </button>
-        <button className="brand" title="Open, make or manage projects" onClick={() => setProjectsOpen(true)}>
+        <button className="brand" title="All projects: open, make, import or manage" onClick={onOpenProjects}>
           <i className="brand-mark" />
-          <div>
-            <div className="title">{meta.name}</div>
-            <div className="sub">{APP_NAME} · projects</div>
-          </div>
+          <span className="title">Projects</span>
         </button>
+        <ProjectTabs />
       </div>
       <div className="tb-zone center">
         <FormatPicker />
@@ -89,25 +66,9 @@ export default function Toolbar() {
             </svg>
           }
           items={[
-            {
-              label: 'Import project file…',
-              description: 'as a new project',
-              onClick: () => fileInput.current?.click(),
-            },
             { label: 'Export project file…', description: 'a copy to share or keep', onClick: save },
             { label: 'Keyboard shortcuts', description: '?', onClick: () => setView({ help: true }) },
           ]}
-        />
-        <input
-          ref={fileInput}
-          type="file"
-          accept=".json"
-          hidden
-          onChange={e => {
-            const file = e.target.files?.[0];
-            e.target.value = '';
-            if (file) void importProjectFile(file, mediaIds(), setStatus);
-          }}
         />
         <button className="tb prominent" onClick={() => setRenderSheetOpen(true)}>
           <Icon d={icons.render} /> Render
@@ -121,7 +82,6 @@ export default function Toolbar() {
         </button>
       </div>
       {renderSheetOpen && <RenderSheet onClose={() => setRenderSheetOpen(false)} />}
-      {projectsOpen && <ProjectsSheet onClose={() => setProjectsOpen(false)} />}
     </div>
   );
 }

@@ -69,10 +69,14 @@ export interface CamMats {
   fd?: number;
 }
 export function camMats(compiled: Compiled, t: number, width: number, height: number): CamMats {
-  const { azimuth: az, elevation: el, distance: dist, height: ty, roll, lens: fov } = compiled.camAt(t);
+  const { azimuth: az, elevation: el, distance: dist, height: ty, roll, lens: fov, aimX, aimZ } = compiled.camAt(t);
   const ce = Math.cos(el);
-  const eye: Vec3 = [dist * Math.sin(az) * ce, ty + dist * Math.sin(el), dist * Math.cos(az) * ce];
-  const view = lookAt(eye, [0, ty, 0], [Math.sin(roll) * Math.cos(az), Math.cos(roll), -Math.sin(roll) * Math.sin(az)]);
+  const eye: Vec3 = [aimX + dist * Math.sin(az) * ce, ty + dist * Math.sin(el), aimZ + dist * Math.cos(az) * ce];
+  const view = lookAt(
+    eye,
+    [aimX, ty, aimZ],
+    [Math.sin(roll) * Math.cos(az), Math.cos(roll), -Math.sin(roll) * Math.sin(az)],
+  );
   const projection = persp((fov * Math.PI) / 180, width / height, 0.03, 80);
   const motion = compiled.motionAt(t);
   return {

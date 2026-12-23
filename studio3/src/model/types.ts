@@ -33,6 +33,20 @@ export type CameraMove =
   | 'float'
   | 'fly-in'
   | 'reveal';
+export type CameraMode = 'moves' | 'targets';
+export type TargetLayout = 'stack' | 'row' | 'helix' | 'scatter';
+export interface ClipPlace {
+  x: number;
+  y: number;
+  z: number;
+  turn: number;
+}
+export interface PictureTarget {
+  x: number;
+  y: number;
+  zoom: number;
+  angle: number;
+}
 export type LookKind = 'mono' | 'colour' | 'warm' | 'cool' | 'vibrance';
 export type ParamValue = number | string | boolean;
 export type Vec3 = [number, number, number];
@@ -89,6 +103,8 @@ export interface Clip {
   trans: Transition;
   videoTrim?: VideoTrim;
   wholePicture?: boolean;
+  place?: ClipPlace;
+  targets?: PictureTarget[];
 }
 
 export interface Scene {
@@ -126,6 +142,12 @@ export interface Scene {
   opacity: number;
   solid: number;
   faceCam: boolean;
+  camMode: CameraMode;
+  targetLayout: TargetLayout;
+  targetSpacing: number;
+  flyBeats: number;
+  flyPull: number;
+  flyBank: number;
   grip: number;
   gripVar: number;
   tearMax: number;

@@ -13,6 +13,7 @@ import type { MediaItem } from '../../model/types.ts';
 import { NumRow } from './NumRow.tsx';
 import { useCurrentClip } from './useCurrentClip.ts';
 import { VideoTrimSection } from './VideoTrim.tsx';
+import { CameraTargets } from './CameraTargets.tsx';
 
 const MOTION_PRESETS: { preset: MotionPreset; label: string }[] = [
   { preset: 'spin-left', label: 'Spin left' },
@@ -35,6 +36,7 @@ export function ClipPanel() {
   const applyMotionPreset = useStudio(s => s.applyMotionPreset);
   const deleteClip = useStudio(s => s.deleteClip);
   const sceneDebris = useProject(p => p.scene.debris);
+  const flying = useProject(p => p.scene.camMode === 'targets');
   if (!clip) return <div className="empty">No clip.</div>;
   const { id, trans } = clip;
   const length = clip.end - clip.start;
@@ -44,6 +46,7 @@ export function ClipPanel() {
     <>
       <Section
         title="Clip"
+        remember="clip"
         right={
           <span style={{ color: 'var(--t3)', fontWeight: 400 }}>
             {fmtBar(clip.start)} → {fmtBar(clip.end)} · {length.toFixed(2)} bars
@@ -66,13 +69,15 @@ export function ClipPanel() {
           <span />
         </div>
         {element && <ElementFields key={id} clipId={id} element={element} />}
-        <div className="row">
-          <div className="lab static">Camera</div>
-          <div className="ctl">
-            <Popup value={clip.camera} options={CAMP} onChange={v => setClip(id, { camera: v })} />
+        {!flying && (
+          <div className="row">
+            <div className="lab static">Camera</div>
+            <div className="ctl">
+              <Popup value={clip.camera} options={CAMP} onChange={v => setClip(id, { camera: v })} />
+            </div>
+            <span />
           </div>
-          <span />
-        </div>
+        )}
         <div className="row">
           <div className="lab static">Look</div>
           <div className="ctl">
@@ -95,8 +100,9 @@ export function ClipPanel() {
           </button>
         </div>
       </Section>
+      {flying && <CameraTargets key={id} clip={clip} />}
       {video && <VideoTrimSection key={id} clip={clip} item={video} />}
-      <Section title="Transition in">
+      <Section title="Transition in" remember="clip-transition">
         <div className="row">
           <div className="lab static">Type</div>
           <div className="ctl">
@@ -155,7 +161,7 @@ export function ClipPanel() {
           {(trans.beats * BEAT).toFixed(2)} s).
         </p>
       </Section>
-      <Section title="Motion (keyframes)">
+      <Section title="Motion (keyframes)" remember="clip-motion">
         <p className="help">
           Moving the image is what makes particles fall off: spin it and the outer parts tear away and fly in the
           direction they were moving.

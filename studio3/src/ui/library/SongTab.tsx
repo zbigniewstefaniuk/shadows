@@ -138,7 +138,7 @@ export function SongTab() {
       />
       {busy && <p className="help song-busy">{busy}</p>}
 
-      <Section title="Songs">
+      <Section title="Songs" remember="songs">
         {songs.map(s => (
           <div
             key={s.id}
@@ -183,7 +183,7 @@ export function SongTab() {
         />
       )}
 
-      <Section title="Adjust timing" initiallyOpen={false}>
+      <Section title="Adjust timing" initiallyOpen={false} remember="song-timing">
         <div className="row">
           <div className="lab static">Tempo</div>
           <div className="ctl">
@@ -249,7 +249,7 @@ export function SongTab() {
         </p>
       </Section>
 
-      <Section title={`Edit sections · ${draft.sections.length}`} initiallyOpen={false}>
+      <Section title={`Edit sections · ${draft.sections.length}`} initiallyOpen={false} remember="song-sections">
         {draft.sections.map((s, i) => (
           <div key={i} className="row song-section">
             <div className="ctl">

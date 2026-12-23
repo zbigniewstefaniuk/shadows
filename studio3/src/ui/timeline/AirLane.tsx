@@ -90,6 +90,9 @@ export function AirLane({
   const addKeyAt = useStudio(s => s.addKeyAt);
   const setParam = useStudio(s => s.setParam);
   const gripVar = useProject(p => p.scene.gripVar);
+  const cameraMode = useProject(p => p.scene.camMode);
+  const targetLayout = useProject(p => p.scene.targetLayout);
+  const targetSpacing = useProject(p => p.scene.targetSpacing);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const laneRef = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<{ x: number; y: number; near: boolean | null } | null>(null);
@@ -107,6 +110,9 @@ export function AirLane({
         scene.grip === grip &&
         scene.wind === wind &&
         scene.faceCam === faceCam &&
+        scene.camMode === cameraMode &&
+        scene.targetLayout === targetLayout &&
+        scene.targetSpacing === targetSpacing &&
         scene.windDir === windDir &&
         scene.windElev === windElev;
       if (!ready) {
@@ -122,7 +128,7 @@ export function AirLane({
       cancelAnimationFrame(raf);
       clearTimeout(delay);
     };
-  }, [anim, clips, grip, wind, faceCam, windDir, windElev, toX, toBar, width]);
+  }, [anim, clips, grip, wind, faceCam, cameraMode, targetLayout, targetSpacing, windDir, windElev, toX, toBar, width]);
   const toLocal = (e: ClientPoint) => lanePoint(laneRef.current, e, 'air lane');
   const nearGrip = (x: number, y: number) =>
     runtime.compiled && Math.abs(y - airY(runtime.compiled.val('grip', clamp(barT(toBar(x)), 0, DUR)))) < 7;

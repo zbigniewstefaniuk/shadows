@@ -283,7 +283,7 @@ def list_projects() -> dict:
             except (OSError, ValueError, HttpError, AttributeError):
                 continue
             if isinstance(meta, dict):
-                metas.append({**meta, "id": pid})
+                metas.append({**meta, "id": pid, "saved": os.path.getmtime(project_path(pid))})
     metas.sort(key=lambda m: str(m.get("name", "")).lower())
     return {"projects": metas, "imported": sorted(read_imports())}
 

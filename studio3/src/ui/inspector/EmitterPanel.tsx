@@ -99,7 +99,7 @@ export function EmitterPanel({ id }: { id: string }) {
         </label>
       </div>
       <Activity e={emitter} />
-      <Section title="Timing">
+      <Section title="Timing" remember="emitter-timing">
         <NumRow
           label="Starts at bar"
           unit="bar"

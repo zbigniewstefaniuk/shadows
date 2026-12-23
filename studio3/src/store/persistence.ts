@@ -1,9 +1,19 @@
-import { AUTOSAVE_DELAY_MS, PROJECT_STORAGE_KEY, SERVER } from '../constants.ts';
+import {
+  AUTOSAVE_DELAY_MS,
+  PROJECT_STORAGE_KEY,
+  RECENT_PROJECTS_KEY,
+  RECENT_PROJECTS_MAX,
+  SERVER,
+  SESSION_STARTED_KEY,
+} from '../constants.ts';
 import type { Project, ProjectMeta } from '../model/types.ts';
 import { errMsg, serverJson } from '../util.ts';
 
+export interface ProjectEntry extends ProjectMeta {
+  saved?: number;
+}
 export interface ProjectList {
-  projects: ProjectMeta[];
+  projects: ProjectEntry[];
   imported: string[];
 }
 
@@ -26,6 +36,25 @@ const saveProject = async (p: Project) => {
 
 export const rememberedProjectId = () => localStorage.getItem(PROJECT_STORAGE_KEY);
 export const rememberProject = (id: string) => localStorage.setItem(PROJECT_STORAGE_KEY, id);
+
+export const firstLoadOfSession = sessionStorage.getItem(SESSION_STARTED_KEY) === null;
+sessionStorage.setItem(SESSION_STARTED_KEY, '1');
+
+export function recentProjectIds(): string[] {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(RECENT_PROJECTS_KEY) ?? '[]');
+    return Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+export function storeRecentProjects(ids: string[]): string[] {
+  const kept = ids.slice(0, RECENT_PROJECTS_MAX);
+  localStorage.setItem(RECENT_PROJECTS_KEY, JSON.stringify(kept));
+  return kept;
+}
+export const addRecentProject = (id: string, existing: string[]) =>
+  storeRecentProjects([id, ...recentProjectIds().filter(other => other !== id && existing.includes(other))]);
 
 let pending: Project | null = null;
 let saveTimer = 0;

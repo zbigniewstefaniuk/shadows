@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useStudio, studio, playState } from './store.ts';
 import Toolbar from './ui/Toolbar.tsx';
 import Library from './ui/Library.tsx';
@@ -11,12 +12,15 @@ import { shortcutFor } from './app/shortcuts.ts';
 import { useStatusAutoClear } from './app/useStatusAutoClear.ts';
 import { useProjectLook } from './app/useProjectLook.ts';
 import Toast from './app/Toast.tsx';
+import { ProjectsHome } from './ui/ProjectsHome.tsx';
+import { firstLoadOfSession } from './store/persistence.ts';
 import { ShortcutSheet } from './app/ShortcutSheet.tsx';
 
 export default function App() {
   const bootMessage = useBootProject();
   useDepthJobs();
-  useKeyboard(e => shortcutFor(e, studio(), playState()));
+  const [homeOpen, setHomeOpen] = useState(firstLoadOfSession);
+  useKeyboard(e => (homeOpen ? null : shortcutFor(e, studio(), playState())));
   useStatusAutoClear();
   useProjectLook();
   const project = useStudio(s => s.project);
@@ -35,13 +39,14 @@ export default function App() {
       className={'app' + (showLibrary ? '' : ' nolib') + (showInspector ? '' : ' noins') + (cinema ? ' cinema' : '')}
       style={{ '--tlh': timelineHeight + 'px' }}
     >
-      <Toolbar />
+      <Toolbar onOpenProjects={() => setHomeOpen(true)} />
       {showLibrary && <Library />}
       <Viewer />
       {showInspector && <Inspector />}
       <Timeline />
       <Toast />
       <ShortcutSheet />
+      {homeOpen && <ProjectsHome onClose={() => setHomeOpen(false)} />}
     </div>
   );
 }

@@ -16,6 +16,7 @@ import {
   SPRAY_DEFAULT_LIFE,
   SPRAY_DEFAULT_SENSITIVITY,
   SPRAY_SHORTEST_LIFE,
+  TARGET_CAMERA,
 } from '../constants.ts';
 import {
   CONSTANT_SIZE_CURVE,
@@ -28,23 +29,26 @@ import {
   readFallOff,
   readSizeCurve,
 } from './lifeCurves.ts';
-import { elementSubject, readSubject } from './elements.ts';
+import { defaultElement, elementSubject, readSubject } from './elements.ts';
 import { clamp, dropStarts, type Section } from './song.ts';
 import type {
   Anim,
   BoolSpec,
   CameraMove,
   Clip,
+  ClipPlace,
   ColorSpec,
   Emitter,
   EmitterType,
   Format,
   Key,
   LookKind,
+  MediaItem,
   NumSpec,
   ParamGroup,
   ParamSpec,
   ParamValue,
+  PictureTarget,
   Project,
   ProjectAccent,
   ProjectMeta,
@@ -575,6 +579,49 @@ export const SCENE_GROUPS: ParamGroup[] = [
       numberParam('nscale', 'Scale', 0.2, 4, 0.05, '', 0.7),
       numberParam('oct', 'Complexity', 1, 4, 1, 'oct', 2),
       numberParam('evo', 'Evolution speed', 0, 2, 0.05, '', 0.35),
+    ],
+  },
+  {
+    title: 'Camera targets',
+    params: [
+      selectParam(
+        'camMode',
+        'Camera',
+        { moves: 'Moves per clip', targets: 'Fly between targets' },
+        'moves',
+        'Fly between targets: every clip sits at its own spot in space and the camera flies from one to the next, stopping at the target points you put on a picture.',
+      ),
+      selectParam(
+        'targetLayout',
+        'Clips in space',
+        { stack: 'Stacked (one spot)', row: 'Row', helix: 'Helix', scatter: 'Scattered' },
+        'helix',
+        'Where clips sit when the camera flies between targets. A clip with its own place ignores this.',
+      ),
+      numberParam('targetSpacing', 'Spacing', 1, 20, 0.5, '', 6, false, 'Distance between neighbouring clips.'),
+      numberParam(
+        'flyBeats',
+        'Flight time',
+        1,
+        32,
+        0.5,
+        'beats',
+        6,
+        false,
+        'How long one flight between two targets takes.',
+      ),
+      numberParam(
+        'flyPull',
+        'Pull back',
+        0,
+        200,
+        1,
+        '%',
+        40,
+        false,
+        'How far the camera backs off and rises in the middle of a flight.',
+      ),
+      numberParam('flyBank', 'Bank', 0, 100, 1, '%', 30, false, 'How much the camera leans into a flight.'),
     ],
   },
   {
@@ -1325,13 +1372,46 @@ const row = (subject: string, trans: TransKind, camera: CameraMove, look: LookKi
   look,
   wind,
 });
-function templateRows(sections: readonly Section[], subjects: string[], title: string): Row[] {
+export type ProjectTemplate = 'empty' | 'photo' | 'video' | 'logo';
+interface TemplateSpec {
+  label: string;
+  description: string;
+  media: MediaItem['type'] | null;
+  opener: 'nebula' | 'logo';
+}
+export const PROJECT_TEMPLATES: Record<ProjectTemplate, TemplateSpec> = {
+  photo: {
+    label: 'Photo film',
+    description: "Your photos laid out on the song's sections.",
+    media: 'photo',
+    opener: 'nebula',
+  },
+  video: {
+    label: 'Video film',
+    description: "Your videos laid out on the song's sections.",
+    media: 'video',
+    opener: 'nebula',
+  },
+  logo: {
+    label: 'Logo intro + photos',
+    description: 'Opens on your logo, then your photos.',
+    media: 'photo',
+    opener: 'logo',
+  },
+  empty: {
+    label: 'Empty',
+    description: 'One particle nebula over the whole song.',
+    media: null,
+    opener: 'nebula',
+  },
+};
+function templateRows(sections: readonly Section[], subjects: string[], title: string, opener: string): Row[] {
   const pool = subjects.length ? subjects : [title];
   let next = 0;
   const subject = () => pool[next++ % pool.length];
   return sections.map(([, , , kind], k): Row => {
     const after = sections[k - 1]?.[3];
-    if (k === 0) return row(NEBULA_SUBJECT, 'none', 'drift', 'mono', 'still');
+    if (k === 0) return row(opener, 'none', 'drift', 'mono', 'still');
     if (kind === 'gap') return row(title, 'none', 'float', 'vibrance', 'still');
     if (kind === 'build') return row(subject(), 'gather', 'fly-in', 'mono', 'accel');
     if (kind === 'drop')
@@ -1343,9 +1423,20 @@ function templateRows(sections: readonly Section[], subjects: string[], title: s
     return row(subject(), 'gather', k % 2 ? 'orbit-right' : 'push', 'cool', 'cruise');
   });
 }
-export function templateProject(meta: ProjectMeta, sections: readonly Section[], subjects: string[]): Project {
+export function templateProject(
+  meta: ProjectMeta,
+  songSections: readonly Section[],
+  media: MediaItem[],
+  template: ProjectTemplate,
+): Project {
+  const spec = PROJECT_TEMPLATES[template];
+  const wholeSong: Section = [songSections[0][0], songSections[songSections.length - 1][1], '', 'intro'];
+  const sections = spec.media ? songSections : [wholeSong];
+  const subjects = media.filter(item => item.type === spec.media).map(item => item.id);
   const title = elementSubject({ kind: 'text', text: meta.name.toUpperCase(), hot: '' });
-  return projectFromRows(meta, templateRows(sections, subjects, title), sceneDefaults(meta.accent.hex), sections);
+  const opener = spec.opener === 'logo' ? elementSubject(defaultElement('logo', media)) : NEBULA_SUBJECT;
+  const rows = templateRows(sections, subjects, title, opener);
+  return projectFromRows(meta, rows, sceneDefaults(meta.accent.hex), sections);
 }
 
 export const evenSize = (n: number) => clamp(Math.round(n / 2) * 2, FORMAT_MIN, FORMAT_MAX);
@@ -1382,6 +1473,26 @@ const readRateSource = (e: Loose): Partial<RateFields> => {
     rateFullMph: startMph + legacyNumber(e.trigRamp, EMITTER_LEGACY_TRIGGER.rampMph),
   };
 };
+const readPlace = (place: unknown): ClipPlace | null =>
+  isObj(place) && fin(place.x) && fin(place.y) && fin(place.z) && fin(place.turn)
+    ? {
+        x: clamp(Number(place.x), -TARGET_CAMERA.placeRange, TARGET_CAMERA.placeRange),
+        y: clamp(Number(place.y), -TARGET_CAMERA.placeRange, TARGET_CAMERA.placeRange),
+        z: clamp(Number(place.z), -TARGET_CAMERA.placeRange, TARGET_CAMERA.placeRange),
+        turn: clamp(Number(place.turn), -180, 180),
+      }
+    : null;
+const readTargets = (targets: unknown): PictureTarget[] =>
+  (Array.isArray(targets) ? (targets as unknown[]) : [])
+    .filter(isObj)
+    .filter(target => fin(target.x) && fin(target.y) && fin(target.zoom) && fin(target.angle))
+    .slice(0, TARGET_CAMERA.maxTargetsPerClip)
+    .map(target => ({
+      x: clamp(Number(target.x), -1, 1),
+      y: clamp(Number(target.y), -1, 1),
+      zoom: clamp(Number(target.zoom), 1, TARGET_CAMERA.maxZoom),
+      angle: clamp(Number(target.angle), -TARGET_CAMERA.maxAngleDegrees, TARGET_CAMERA.maxAngleDegrees),
+    }));
 const readFormat = (f: unknown): Format =>
   isObj(f) && fin(f.w) && fin(f.h) ? { w: evenSize(Number(f.w)), h: evenSize(Number(f.h)) } : { ...PHONE_FORMAT };
 const readVideoTrim = (t: unknown): VideoTrim | null =>
@@ -1468,7 +1579,11 @@ export function sanitize(p: unknown, mediaIds: string[] = []): Project | null {
     .map((c): Clip => {
       const tr = isObj(c.trans) ? c.trans : null;
       const videoTrim = readVideoTrim(c.videoTrim);
+      const place = readPlace(c.place);
+      const targets = readTargets(c.targets);
       return {
+        ...(place ? { place } : {}),
+        ...(targets.length ? { targets } : {}),
         ...(videoTrim ? { videoTrim } : {}),
         ...(c.wholePicture === true ? { wholePicture: true } : {}),
         id: str(c.id, uid('c')),
