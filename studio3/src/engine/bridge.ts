@@ -72,6 +72,7 @@ export function videoTime(compiled: Compiled, media: MediaItem[], id: string, t:
   const duration = videoDuration(item);
   const clips = compiled.clips;
   let index = clips.findIndex(clip => clip.subject === id && t >= clip.t0 - BAR && t < clip.t1 + 0.1);
+  if (index < 0) index = clips.findLastIndex(clip => clip.subject === id && t >= clip.t0 - BAR);
   if (index < 0)
     index = Math.max(
       0,
