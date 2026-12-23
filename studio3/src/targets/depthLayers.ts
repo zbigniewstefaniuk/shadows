@@ -11,6 +11,16 @@ import {
   GEO_PRIOR_SHIFT,
   GEO_SUBJECT_GAIN_MAX,
   GEO_SUBJECT_Z,
+  PERSON_BACK_SHARE,
+  PERSON_BACKDROP_COVERAGE,
+  PERSON_EDGE_BAND,
+  PERSON_FILL_BLUR,
+  PERSON_MATTE_CUT,
+  PERSON_OUTLINE_BLUR,
+  PERSON_ROUND_RADII,
+  PERSON_ROUNDNESS,
+  PERSON_SHARE_MIN,
+  PLANE_HALF_WIDTH,
   SILHOUETTE_DETAIL_BAND,
 } from '../constants.ts';
 import {
@@ -36,10 +46,14 @@ export interface FrameGeo extends DepthGeo {
   halfHeightTan: number;
 }
 
-export interface LoadedDepth {
+interface GreyMap {
   bitmap: ImageBitmap;
   packed: boolean;
+}
+
+export interface LoadedDepth extends GreyMap {
   geo: DepthGeo | null;
+  person: ImageBitmap | null;
 }
 
 interface GeoJson {
@@ -92,23 +106,17 @@ export async function loadDepth(media: MediaItem, legacy = false): Promise<Loade
               metresScale: 0,
               measured: false,
             };
-      return { bitmap, packed: true, geo };
+      return { bitmap, packed: true, geo, person: await fetchBitmap(base + '_person.png') };
     }
   }
   const small = await fetchBitmap(media.depth);
-  if (small) return { bitmap: small, packed: false, geo: null };
+  if (small) return { bitmap: small, packed: false, geo: null, person: null };
   const large = await fetchBitmap(base + '_depthL.png');
-  if (large) return { bitmap: large, packed: true, geo: null };
+  if (large) return { bitmap: large, packed: true, geo: null, person: null };
   throw new Error('could not load the depth map for ' + media.id);
 }
 
-export function coverDepth(
-  depth: LoadedDepth,
-  width: number,
-  height: number,
-  focusX = 0.5,
-  focusY = 0.5,
-): Float32Array {
+export function coverDepth(depth: GreyMap, width: number, height: number, focusX = 0.5, focusY = 0.5): Float32Array {
   const sourceWidth = depth.bitmap.width;
   const sourceHeight = depth.bitmap.height;
   const context = new OffscreenCanvas(sourceWidth, sourceHeight).getContext('2d', { willReadFrequently: true });
@@ -150,14 +158,14 @@ interface GeoDepth {
 
 function geoDepth(
   depth: Float32Array,
-  foreground: Float32Array,
+  anchor: Float32Array,
   count: number,
   geo: FrameGeo,
   threshold: number,
 ): GeoDepth {
   const shift = geo.shift;
   const subjectSamples: number[] = [];
-  for (let k = 0; k < count; k += 3) if (foreground[k] > 0.5) subjectSamples.push(depth[k] + shift);
+  for (let k = 0; k < count; k += 3) if (anchor[k] > 0.5) subjectSamples.push(depth[k] + shift);
   subjectSamples.sort((a, b) => a - b);
   const subjectInverse = subjectSamples.length ? subjectSamples[subjectSamples.length >> 1] : 0.8 + shift;
   const inverseMin = Math.max(0.004, subjectInverse / 25);
@@ -185,6 +193,7 @@ export interface DepthLayers {
   ring: Uint8Array;
   plate: Float32Array;
   color: Float32Array;
+  fill: Float32Array;
   detail: Float32Array;
   mask: Uint8Array;
   maskWidth: number;
@@ -372,6 +381,95 @@ function detailField(color: Float32Array, subject: Float32Array, width: number, 
   return detail;
 }
 
+function personMask(matte: Float32Array): Float32Array | null {
+  const mask = matte.map(value => (value > PERSON_MATTE_CUT ? 1 : 0));
+  const share = mask.reduce((sum, inside) => sum + inside, 0) / mask.length;
+  return share < PERSON_SHARE_MIN ? null : mask;
+}
+
+function detachPerson(
+  depth: Float32Array,
+  person: Float32Array,
+  width: number,
+  height: number,
+  band: number,
+): Float32Array {
+  const around = rangeFilter(person, width, height, band);
+  const outside = around.max.map(value => 1 - value);
+  const insideDepth = pushPull(depth, around.min, width, height, 1);
+  const outsideDepth = pushPull(depth, outside, width, height, 1);
+  return depth.map((value, k) => {
+    if (person[k]) return around.min[k] ? value : insideDepth[k];
+    return outside[k] ? value : outsideDepth[k];
+  });
+}
+
+function blurTwice(values: Float32Array, width: number, height: number, radius: number): Float32Array {
+  return boxBlur(boxBlur(values, width, height, radius), width, height, radius);
+}
+
+function steadyOutline(z: Float32Array, person: Float32Array, width: number, height: number, radius: number): void {
+  const weight = blurTwice(person, width, height, radius);
+  const average = blurTwice(
+    z.map((value, k) => value * person[k]),
+    width,
+    height,
+    radius,
+  );
+  for (let k = 0; k < z.length; k++) {
+    if (!person[k]) continue;
+    const edge = 1 - smooth((weight[k] - 0.5) / 0.45);
+    z[k] += edge * (average[k] / weight[k] - z[k]);
+  }
+}
+
+function roundBody(
+  person: Float32Array,
+  width: number,
+  height: number,
+  reach: (radius: number) => number,
+): Float32Array {
+  const unitsPerPixel = (2 * PLANE_HALF_WIDTH) / width;
+  let round: Float32Array = new Float32Array(person.length);
+  for (const tunedRadius of PERSON_ROUND_RADII) {
+    const radius = reach(tunedRadius);
+    const half = Math.max(1, Math.round(radius / 2));
+    const inside = blurTwice(person, width, height, half);
+    for (let k = 0; k < round.length; k++)
+      if (person[k]) round[k] = Math.max(round[k], radius * unitsPerPixel * Math.sqrt(clamp(2 * inside[k] - 1, 0, 1)));
+  }
+  round = boxBlur(round, width, height, reach(3));
+  return round.map((value, k) => (person[k] ? value : 0));
+}
+
+function fillColor(
+  color: Float32Array,
+  person: Float32Array,
+  width: number,
+  height: number,
+  radius: number,
+): Float32Array {
+  const weight = blurTwice(person, width, height, radius);
+  const fill = color.slice();
+  for (let c = 0; c < 3; c++) {
+    const channel = blurTwice(
+      person.map((inside, k) => inside * color[3 * k + c]),
+      width,
+      height,
+      radius,
+    );
+    for (let k = 0; k < person.length; k++) if (person[k]) fill[3 * k + c] = channel[k] / weight[k];
+  }
+  return fill;
+}
+
+function medianWithin(values: Float32Array, mask: Float32Array): number {
+  const samples: number[] = [];
+  for (let k = 0; k < values.length; k += 5) if (mask[k]) samples.push(values[k]);
+  samples.sort((a, b) => a - b);
+  return samples.length ? samples[samples.length >> 1] : 0;
+}
+
 export function depthLayers(
   pixels: Uint8ClampedArray,
   depth: Float32Array,
@@ -379,6 +477,7 @@ export function depthLayers(
   height: number,
   geo: FrameGeo | null = null,
   radiusScale = 1,
+  matte: Float32Array | null = null,
 ): DepthLayers {
   const count = width * height;
   const reach = (radius: number) => Math.max(1, Math.round(radius * radiusScale));
@@ -390,33 +489,48 @@ export function depthLayers(
     color[3 * k + 1] = pixels[4 * k + 1];
     color[3 * k + 2] = pixels[4 * k + 2];
   }
-  const cleaned = smoothWithinSurfaces(snapEdges(raw, color, width, height, reach(4)), width, height);
+  const person = matte && personMask(matte);
+  const smoothed = smoothWithinSurfaces(snapEdges(raw, color, width, height, reach(4)), width, height);
+  const cleaned = person ? detachPerson(smoothed, person, width, height, reach(PERSON_EDGE_BAND)) : smoothed;
   const threshold = splitDepth(cleaned);
   const foreground = new Float32Array(count);
   const subject = new Float32Array(count);
   const subjectHistogram = new Float64Array(256);
   const backgroundHistogram = new Float64Array(256);
   for (let k = 0; k < count; k++) {
-    const share = smooth((cleaned[k] - threshold + 0.06) / 0.06);
+    const share = person?.[k] ? 1 : smooth((cleaned[k] - threshold + 0.06) / 0.06);
     foreground[k] = share;
     subject[k] = share > 0.5 ? 1 : 0;
     (share > 0.5 ? subjectHistogram : backgroundHistogram)[Math.round(clamp(cleaned[k], 0, 1) * 255)]++;
   }
-  const real = geo ? geoDepth(cleaned, foreground, count, geo, threshold) : null;
+  const real = geo ? geoDepth(cleaned, person ?? foreground, count, geo, threshold) : null;
   const z = real ? real.z : relief(cleaned, foreground, threshold, subjectHistogram, backgroundHistogram);
   const thinCaps = real ? [0.1, 0.15] : [0.03, 0.03];
   const stepCaps = real ? [0.2, 0.35] : [0.04, 0.04];
-  capThin(z, k => subject[k] === 1, width, height, reach(16), thinCaps[0]);
+  const things = person ? subject.map((value, k) => value * (1 - person[k])) : subject;
+  capThin(z, k => things[k] === 1, width, height, reach(16), thinCaps[0]);
   capThin(z, k => subject[k] === 0, width, height, reach(16), thinCaps[1]);
-  softenSteps(z, k => subject[k] === 1, width, height, reach(14), stepCaps[0]);
+  softenSteps(z, k => things[k] === 1, width, height, reach(14), stepCaps[0]);
   softenSteps(z, k => subject[k] === 0, width, height, reach(14), stepCaps[1]);
-  const volume = real ? bodyVolume(z, subject, width, height, real.body, reach) : null;
+  let volume = real ? bodyVolume(z, things, width, height, real.body, reach) : null;
+  if (person && real) {
+    capThin(z, k => person[k] === 1, width, height, reach(16), thinCaps[0]);
+    softenSteps(z, k => person[k] === 1, width, height, reach(14), stepCaps[0]);
+    steadyOutline(z, person, width, height, reach(PERSON_OUTLINE_BLUR));
+    const round = roundBody(person, width, height, reach);
+    const middle = medianWithin(round, person);
+    for (let k = 0; k < count; k++) if (person[k]) z[k] += PERSON_ROUNDNESS * (round[k] - middle);
+    volume =
+      volume && volume.map((value, k) => (person[k] ? PERSON_ROUNDNESS * (1 + PERSON_BACK_SHARE) * round[k] : value));
+  }
+  const front = person ?? subject;
   const dilated = rangeFilter(subject, width, height, 2).max;
+  const dilatedFront = person ? rangeFilter(person, width, height, 2).max : dilated;
   const ring = new Uint8Array(count);
   const plateWeight = new Float32Array(count);
   const plateSource = new Float32Array(count * 4);
   for (let k = 0; k < count; k++) {
-    ring[k] = dilated[k] > 0 && !subject[k] ? 1 : 0;
+    ring[k] = (dilated[k] > 0 && !subject[k]) || (dilatedFront[k] > 0 && !front[k]) ? 1 : 0;
     plateWeight[k] = dilated[k] > 0 ? 0 : 1;
     plateSource[4 * k] = color[3 * k];
     plateSource[4 * k + 1] = color[3 * k + 1];
@@ -424,6 +538,16 @@ export function depthLayers(
     plateSource[4 * k + 3] = z[k];
   }
   const plate = pushPull(plateSource, plateWeight, width, height, 4);
+  if (person) {
+    const uncovered = dilatedFront.map(value => 1 - value);
+    const backdropColor = pushPull(color, uncovered, width, height, 3, PERSON_BACKDROP_COVERAGE);
+    const backdropZ = pushPull(z, uncovered, width, height, 1);
+    for (let k = 0; k < count; k++) {
+      if (uncovered[k]) continue;
+      for (let c = 0; c < 3; c++) plate[4 * k + c] = backdropColor[3 * k + c];
+      plate[4 * k + 3] = backdropZ[k];
+    }
+  }
   const subjectCore = rangeFilter(subject, width, height, 1).min;
   const subjectWeight = new Float32Array(count);
   const backgroundWeight = new Float32Array(count);
@@ -464,6 +588,7 @@ export function depthLayers(
     ring,
     plate,
     color: layerColor,
+    fill: person ? fillColor(layerColor, person, width, height, reach(PERSON_FILL_BLUR)) : layerColor,
     detail: detailField(color, subject, width, height),
     mask,
     maskWidth,

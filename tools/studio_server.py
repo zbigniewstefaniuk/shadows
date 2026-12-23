@@ -125,7 +125,7 @@ def flat_depth_png(path: str, v: int = 128) -> None:
 
 
 MADE_FROM = (
-    r"(_depth\.png|_depthL\.png|_geo\.json|_rgbd\.mp4|_rgbd\.json|_rgbdp\.mp4|_rgbdp\.json"
+    r"(_depth\.png|_depthL\.png|_geo\.json|_person\.png|_rgbd\.mp4|_rgbd\.json|_rgbdp\.mp4|_rgbdp\.json"
     r"|_fgL\.png|_bgL\.png|_fg\.jpg|_plate\.jpg|\.[A-Za-z0-9]+)$"
 )
 

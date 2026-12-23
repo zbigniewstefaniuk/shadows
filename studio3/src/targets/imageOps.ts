@@ -49,12 +49,18 @@ export function boxBlur(source: Float32Array, width: number, height: number, rad
       sum += source[row + Math.min(width - 1, x + radius + 1)] - source[row + Math.max(0, x - radius)];
     }
   }
-  for (let x = 0; x < width; x++) {
-    let sum = 0;
-    for (let y = -radius; y <= radius; y++) sum += temp[clamp(y, 0, height - 1) * width + x];
-    for (let y = 0; y < height; y++) {
-      out[y * width + x] = sum / span;
-      sum += temp[Math.min(height - 1, y + radius + 1) * width + x] - temp[Math.max(0, y - radius) * width + x];
+  const sums = new Float64Array(width);
+  for (let y = -radius; y <= radius; y++) {
+    const row = clamp(y, 0, height - 1) * width;
+    for (let x = 0; x < width; x++) sums[x] += temp[row + x];
+  }
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    const entering = Math.min(height - 1, y + radius + 1) * width;
+    const leaving = Math.max(0, y - radius) * width;
+    for (let x = 0; x < width; x++) {
+      out[row + x] = sums[x] / span;
+      sums[x] += temp[entering + x] - temp[leaving + x];
     }
   }
   return out;
@@ -101,6 +107,7 @@ function directionalMin(
   const out = new Float32Array(width * height);
   for (let y = 0; y < height; y++)
     for (let x = 0; x < width; x++) {
+      if (source[y * width + x] > 5) continue;
       let minimum = 9;
       for (let step = 1; step <= radius; step++) {
         const xx = x + dx * step;
@@ -154,8 +161,8 @@ export function rangeFilter(source: Float32Array, width: number, height: number,
   const count = width * height;
   const rowMin = new Float32Array(count);
   const rowMax = new Float32Array(count);
-  const min = new Float32Array(count);
-  const max = new Float32Array(count);
+  const min = new Float32Array(count).fill(2);
+  const max = new Float32Array(count).fill(-2);
   for (let y = 0; y < height; y++)
     for (let x = 0; x < width; x++) {
       let low = 2;
@@ -168,18 +175,16 @@ export function rangeFilter(source: Float32Array, width: number, height: number,
       rowMin[y * width + x] = low;
       rowMax[y * width + x] = high;
     }
-  for (let y = 0; y < height; y++)
-    for (let x = 0; x < width; x++) {
-      let low = 2;
-      let high = -2;
-      for (let j = Math.max(0, y - radius), end = Math.min(height - 1, y + radius); j <= end; j++) {
-        const k = j * width + x;
-        if (rowMin[k] < low) low = rowMin[k];
-        if (rowMax[k] > high) high = rowMax[k];
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    for (let j = Math.max(0, y - radius), end = Math.min(height - 1, y + radius); j <= end; j++) {
+      const near = j * width;
+      for (let x = 0; x < width; x++) {
+        if (rowMin[near + x] < min[row + x]) min[row + x] = rowMin[near + x];
+        if (rowMax[near + x] > max[row + x]) max[row + x] = rowMax[near + x];
       }
-      min[y * width + x] = low;
-      max[y * width + x] = high;
     }
+  }
   return { min, max };
 }
 
@@ -196,6 +201,7 @@ export function pushPull(
   width: number,
   height: number,
   channels: number,
+  fullCoverage = 1,
 ): Float32Array {
   const levels: PyramidLevel[] = [
     { values: Float32Array.from(source), weights: Float32Array.from(weight), width, height },
@@ -223,7 +229,7 @@ export function pushPull(
           }
         if (weightSum > 0) {
           for (let c = 0; c < channels; c++) values[q * channels + c] /= weightSum;
-          weights[q] = Math.min(1, weightSum);
+          weights[q] = Math.min(1, weightSum / fullCoverage);
         }
       }
     top = { values, weights, width: nextWidth, height: nextHeight };

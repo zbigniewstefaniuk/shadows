@@ -231,7 +231,7 @@ def main(argv):
             hi = getattr(_net, "hi_used", None)
             bl, layers = _layers() if want_layers else (None, None)
             info = bl.bake(img, d, _net, out_dir, pid, layers, _check_dir(out_dir)) if layers else None
-        geo = None
+        geo, person = None, None
         if want_geo:   # optional: without it the studio uses typical lens / distance values for this photo
             try:
                 del _net
@@ -241,8 +241,14 @@ def main(argv):
                 geo = make_geo.bake(img, d, make_geo.Metric(), out_dir, pid)
             except Exception as e:  # noqa: BLE001
                 geo = {"ok": False, "why": "%s: %s" % (type(e).__name__, e)}
+            try:
+                torch.cuda.empty_cache()
+                import make_person
+                person = make_person.bake(img, make_person.Cutout(), out_dir, pid)
+            except Exception as error:
+                person = {"ok": False, "why": f"{type(error).__name__}: {error}"}
         print(json.dumps({"ok": True, "depth": p8, "depthL": pL, "model": "small" + ("+large" if want_large else ""), "w": img.size[0], "h": img.size[1],
-                          "hi": hi, "layers": info, "geo": geo, "seconds": round(time.time() - t0, 1)}))
+                          "hi": hi, "layers": info, "geo": geo, "person": person, "seconds": round(time.time() - t0, 1)}))
         return 0
     except Exception as e:  # noqa: BLE001 - report any failure to the server as JSON
         print(json.dumps({"ok": False, "error": "%s: %s" % (type(e).__name__, e)}))

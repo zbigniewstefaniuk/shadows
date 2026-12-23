@@ -18,35 +18,15 @@ Models (ONNX, run by ONNX Runtime - no downloaded Python code):
 import os
 
 import numpy as np
-import torch  # noqa: F401 - must be imported before onnxruntime so ORT uses torch's CUDA 12 / cuDNN 9 DLLs
-import onnxruntime as ort
-from huggingface_hub import hf_hub_download
 from PIL import Image, ImageFilter
 
-PROVIDERS = ["CUDAExecutionProvider", "CPUExecutionProvider"]
-ort.set_default_logger_severity(3)   # errors only (graph-optimiser notices are noise)
-
-
-def _session(repo, f):
-    so = ort.SessionOptions()
-    so.log_severity_level = 3
-    return ort.InferenceSession(hf_hub_download(repo, f), sess_options=so, providers=PROVIDERS)
+from make_person import Cutout, open_session
 
 
 class Layers:
     def __init__(self):
-        self.matte_net = _session("onnx-community/BiRefNet-ONNX", "onnx/model_fp16.onnx")
-        self.lama = _session("Carve/LaMa-ONNX", "lama_fp32.onnx")
-
-    def matte(self, img):
-        """Artist alpha 0..1 at the image's size (BiRefNet at 1024 x 1024)."""
-        W, H = img.size
-        x = np.asarray(img.resize((1024, 1024), Image.BICUBIC), np.float32) / 255.0
-        x = ((x - [0.485, 0.456, 0.406]) / [0.229, 0.224, 0.225]).astype(np.float32).transpose(2, 0, 1)[None]
-        y = self.matte_net.run(None, {self.matte_net.get_inputs()[0].name: x})[0][0, 0].astype(np.float32)
-        if y.min() < 0 or y.max() > 1:   # logits -> probability
-            y = 1 / (1 + np.exp(-y))
-        return np.asarray(Image.fromarray(y).resize((W, H), Image.BILINEAR), np.float32).clip(0, 1)
+        self.matte = Cutout()
+        self.lama = open_session("Carve/LaMa-ONNX", "lama_fp32.onnx")
 
     def inpaint(self, img, hole):
         """LaMa fill of hole (bool HxW) at 512 x 512, upscaled and pasted into the hole with a soft edge."""

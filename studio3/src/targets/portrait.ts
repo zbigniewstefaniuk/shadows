@@ -62,6 +62,7 @@ export function portrait(image: PixelSource, depth: LoadedDepth, focusX?: number
     height,
     frameGeo(depth),
     height / DEPTH_LAYERS_TUNED_HEIGHT,
+    depth.person && coverDepth({ bitmap: depth.person, packed: false }, width, height, focusX, focusY),
   );
   const target = newTarget();
   const marginX = Math.round(PORTRAIT_OVERSCAN * width);
@@ -137,7 +138,7 @@ export function portrait(image: PixelSource, depth: LoadedDepth, focusX?: number
     const onPlate = front > 0.5 && pick < BACKGROUND_DENSITY;
     const inVolume = !onPlate && volume > 0 && pick < BACKGROUND_DENSITY + volume;
     const usePlate = onPlate || layers.ring[k] === 1;
-    const source = usePlate ? plate : layers.color;
+    const source = usePlate ? plate : inVolume ? layers.fill : layers.color;
     const sourceIndex = usePlate ? 4 * k : 3 * k;
     const depthIntoBody = inVolume ? hash01(i * 1.618 + 4.2) : 0;
     const shade = 1 - 0.15 * depthIntoBody;
