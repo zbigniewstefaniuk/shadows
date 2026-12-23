@@ -28,6 +28,8 @@ import {
   PRORES_BYTES_PER_PHONE_FRAME,
   REFINE_MS,
   SERVER,
+  VIDEO_SEEK_TIMEOUT_MS,
+  VIDEO_SEEK_TOLERANCE,
 } from './constants.ts';
 
 export interface RenderState {
@@ -103,16 +105,19 @@ export const runtime: Runtime = {
   async still(t, n, { w, h, ...opts } = {}) {
     const engine = runtime.engine;
     const canvas = runtime.canvas;
-    if (!engine || !canvas) return 0;
+    if (!engine || !canvas || runtime.rendering) return 0;
     const half = halfSize(currentFormat());
     const giveBack = borrowEngine(engine, w ?? half[0], h ?? half[1]);
-    await seekVideos(t);
-    runtime.drawAt(t, opts);
-    engine.sync();
-    const blob = await jpegOf(canvas, 0.92);
-    const r = await fetch(framePath(n), { method: 'PUT', body: blob });
-    giveBack();
-    return r.status;
+    try {
+      await seekVideos(t);
+      runtime.drawAt(t, opts);
+      engine.sync();
+      const blob = await jpegOf(canvas, 0.92);
+      const r = await fetch(framePath(n), { method: 'PUT', body: blob });
+      return r.status;
+    } finally {
+      giveBack();
+    }
   },
   store: useStudio,
   play: usePlay,
@@ -244,7 +249,7 @@ function drawPreview(interacting: boolean) {
   const t = play.t;
   const full = PARTICLES_PER_QUALITY[useStudio.getState().view.quality] || BASE_PARTICLES / 4;
   const final = renderPresets(currentFormat()).final;
-  previewVideos(t, engine, targets, compiled);
+  const seeking = previewVideos(t, engine, targets, compiled);
   try {
     drawFrame(
       engine,
@@ -253,11 +258,11 @@ function drawPreview(interacting: boolean) {
       t,
       interacting
         ? { count: Math.min(full, DRAFT_PARTICLES), sub: 1, fps: 60, still: true }
-        : play.playing
+        : play.playing || seeking
           ? { count: full, sub: 1, fps: 60 }
           : { count: final.count, sub: final.sub, fps: final.fps, passes: final.passes },
     );
-    runtime.draftShown = interacting;
+    runtime.draftShown = interacting || seeking;
   } catch (e) {
     useStudio.getState().setError(errMsg(e));
   }
@@ -315,7 +320,8 @@ function pauseAllVideos(targets: Targets) {
     if (g.video) g.video.el.pause();
   }
 }
-function previewVideos(t: number, engine: Engine, targets: Targets, compiled: Compiled) {
+function previewVideos(t: number, engine: Engine, targets: Targets, compiled: Compiled): boolean {
+  let seeking = false;
   const on = shownSubjects(compiled, t);
   const media = useStudio.getState().media;
   const playing = usePlay.getState().playing;
@@ -329,9 +335,10 @@ function previewVideos(t: number, engine: Engine, targets: Targets, compiled: Co
     }
     const vt = videoTime(compiled, media, id, t);
     if (playing) playVideoAlong(el, vt, videoRate(compiled, media, id, t));
-    else holdVideoAt(el, vt);
+    else if (holdVideoAt(el, vt)) seeking = true;
     engine.updateVideo(g);
   }
+  return seeking;
 }
 function playVideoAlong(el: HTMLVideoElement, vt: number, rate: number) {
   if (rate > 0.05) {
@@ -343,29 +350,49 @@ function playVideoAlong(el: HTMLVideoElement, vt: number, rate: number) {
     if (!el.seeking) el.currentTime = vt;
   }
 }
-function holdVideoAt(el: HTMLVideoElement, vt: number) {
+function holdVideoAt(el: HTMLVideoElement, vt: number): boolean {
   if (!el.paused) el.pause();
-  if (Math.abs(el.currentTime - vt) > 0.02 && !el.seeking) el.currentTime = vt;
+  const target = Math.min(vt, el.duration || vt);
+  if (Math.abs(el.currentTime - target) > 0.02 && !el.seeking) el.currentTime = target;
+  return el.seeking;
 }
 async function seekVideos(t: number) {
   const { engine, targets, compiled } = runtime;
   if (!engine || !targets || !compiled) return;
   const media = useStudio.getState().media;
-  for (const id of shownSubjects(compiled, t)) {
-    const g = targets.gpuTargets[id];
-    if (!g || !g.video) continue;
-    const el = g.video.el;
+  const showFrame = async (id: string) => {
+    const el = targets.gpuTargets[id]?.video?.el;
+    if (!el) return;
     const vt = videoTime(compiled, media, id, t);
-    if (Math.abs(el.currentTime - vt) > 1 / 240 || el.readyState < 2) await seekVideoTo(el, vt);
-    engine.updateVideo(g);
-  }
+    if (!isVideoAt(el, vt)) await seekVideoTo(el, vt);
+    engine.updateVideo(targets.gpuTargets[id]);
+  };
+  await Promise.all([...shownSubjects(compiled, t)].map(showFrame));
 }
+const missingSubjects = (t: number): string[] => {
+  const { targets, compiled } = runtime;
+  return targets && compiled ? [...shownSubjects(compiled, t)].filter(id => !targets.gpuTargets[id]) : [];
+};
+async function prepareFrame(t: number) {
+  const missing = missingSubjects(t);
+  if (missing.length) await runtime.targets?.ensureAll(missing);
+  await seekVideos(t);
+}
+const isVideoAt = (el: HTMLVideoElement, vt: number) =>
+  !el.seeking && el.readyState >= 2 && Math.abs(el.currentTime - vt) <= VIDEO_SEEK_TOLERANCE;
 const seekVideoTo = (el: HTMLVideoElement, vt: number) =>
-  new Promise<void>(res => {
-    const done = () => res();
-    el.addEventListener('seeked', done, { once: true });
+  new Promise<void>(resolve => {
+    const finish = () => {
+      clearTimeout(timer);
+      el.removeEventListener('seeked', landed);
+      resolve();
+    };
+    const landed = () => {
+      if (!el.seeking) finish();
+    };
+    const timer = setTimeout(finish, VIDEO_SEEK_TIMEOUT_MS);
+    el.addEventListener('seeked', landed);
     el.currentTime = vt;
-    setTimeout(done, 4000);
   });
 
 export function renderPresets(f: Format) {
@@ -480,8 +507,8 @@ export async function renderRange(
     for (let f = 0; f < total; f++) {
       if (render.stop) throw new Error('stopped');
       const t = t0 + f / fps;
+      await prepareFrame(t);
       const compiled = runtime.compiled ?? C0;
-      await seekVideos(t);
       drawFrame(engine, compiled, targets.gpuTargets, t, { sub, count, fps, passes });
       if (engine.gl.isContextLost())
         throw new Error('the GPU reset (WebGL context lost): reload the studio and render again');

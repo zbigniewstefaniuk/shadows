@@ -104,6 +104,8 @@ export const COMPILE_EVERY_MS = 90;
 export const DRAFT_PARTICLES = BASE_PARTICLES / 16;
 export const QUICK_CHECK_PARTICLES = BASE_PARTICLES / 4;
 export const REFINE_MS = 150;
+export const VIDEO_SEEK_TIMEOUT_MS = 4000;
+export const VIDEO_SEEK_TOLERANCE = 1 / 240;
 export const FORMAT_DESTINATIONS: Record<string, string> = {
   phone: 'Reels, TikTok, Shorts',
   phone4k: 'Reels, TikTok, Shorts',
