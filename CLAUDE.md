@@ -46,6 +46,7 @@ It began as a fan motion-graphics film for John Summit's "Where Your Heart Is"; 
 | Reusable controls (Slider, NumField, ParamRow, Popup, ContextMenu) | `src/ui/controls/` |
 | Render dialog / output formats | `src/ui/RenderSheet.tsx`, `src/ui/FormatPicker.tsx` |
 | Boot, depth-job polling, shortcuts | `src/app/*.ts` |
+| Picture width of a clip: every picture is cropped to an upright 3:4 window (`PLANE_HALF_WIDTH`); the per-clip **Whole picture** option (`clip.wholePicture`, wide videos in wide formats only) widens it to the video's own shape | `wholeA`/`wholeB` in `src/model/derive.ts` → `widestHalf` in `engine.ts` → `videoPoint` in `glsl.ts`; checkbox in `src/ui/inspector/VideoTrim.tsx` |
 | Photo/video → particle targets (depth layers, real-scale depth, portrait sampling, logo/titles, video planes) | `src/targets/*.ts` (`index.ts` buildTarget), used by `src/engine/bridge.ts` |
 | Text / Logo / Logo over photo elements (a clip's `subject` is the element's JSON, which is also the target-cache key; old ids `title`/`js`/`eo`/`logo`/`combo` migrate at load) | `src/model/elements.ts`, fields `src/ui/inspector/ElementFields.tsx`, sampling `maskTarget` in `src/targets/shapes.ts` (bright pixels = particles, red = accent, black = photo window). The Experts logo is the library image `experts_only_logo` (source `assets/logos/experts_only_logo.png`) |
 | HTTP API, encode, ProRes master, media library, depth jobs, project store (`/api/projects`) | `tools/studio_server.py` (every route is in the `ROUTES` table at the bottom) |
@@ -96,7 +97,7 @@ In the snippets below, `const studio = window.__studio3`.
 4. If the user says it is worse: revert first (`git diff`/`git checkout -- file`), ask what to keep, then iterate.
 
 ## Renders
-- Draft (half res, 30 fps) is fast, about 50 fps. Final (1080×1920, 60 fps, 4 passes, 2M particles, about 0.18–0.24 s/frame, about 40 min for the song) and Master (ProRes 10-bit, 8 passes, 2M, about 0.48 s/frame, about 90 min) must run in the **background**. Measure the first frames before you give an ETA.
+- Draft (half res, 30 fps) is fast, about 50 fps. Final (60 fps, 4 passes × 1 sub-step, 2M particles, about 0.21 s/frame of wall time, about 42 min for the WYHI film plus the encode) and Master (ProRes 10-bit, 8 passes × 3 sub-steps, 2M; full-film wall time not measured, well over 90 min) must run in the **background**. Measure the first frames before you give an ETA.
 - Output goes to `renders/<name>.mp4|.mov`. Frames go to `frames/` (git-ignored). Media goes to `assets/media/` (git-ignored, large).
 
 ## Data rules

@@ -1470,6 +1470,7 @@ export function sanitize(p: unknown, mediaIds: string[] = []): Project | null {
       const videoTrim = readVideoTrim(c.videoTrim);
       return {
         ...(videoTrim ? { videoTrim } : {}),
+        ...(c.wholePicture === true ? { wholePicture: true } : {}),
         id: str(c.id, uid('c')),
         start: Number(c.start),
         end: Number(c.end),

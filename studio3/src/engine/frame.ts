@@ -170,6 +170,8 @@ export function drawFrame(
       : e.type === 'logo'
         ? gpuTargets[LOGO_EMITTER_SUBJECT] || null
         : null;
+  const wholeFor = (e: CompiledEmitter, frameState: FrameState) =>
+    e.type === 'layer' && (frameState.mix > 0.5 ? frameState.wholeB : frameState.wholeA);
   const np = Math.max(1, Math.round(passes));
   const pdt = dt / np;
   for (let pass = 0; pass < np; pass++) {
@@ -198,7 +200,7 @@ export function drawFrame(
       const emOK = ems.map(e => {
         const src = srcFor(e, frameState);
         if ((e.type === 'layer' || e.type === 'logo') && !src) return false;
-        return engine.evalEmitter(e, slot, compiled, tt, src);
+        return engine.evalEmitter(e, slot, compiled, tt, src, wholeFor(e, frameState));
       });
       const drawPair = (
         cur: number,

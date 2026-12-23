@@ -21,6 +21,7 @@ import {
   MAX_PARTICLES,
   MPH,
   OCCLUSION_EPSILON,
+  PLANE_HALF_WIDTH,
   TARGET_HEIGHT,
   TARGET_WIDTH,
   Z_FAR,
@@ -140,7 +141,14 @@ export interface Engine {
     t: number,
     eyeLocal: number[],
   ): void;
-  evalEmitter(e: CompiledEmitter, slot: number, compiled: Compiled, t: number, src: GpuTarget | null): boolean;
+  evalEmitter(
+    e: CompiledEmitter,
+    slot: number,
+    compiled: Compiled,
+    t: number,
+    src: GpuTarget | null,
+    wholePicture: boolean,
+  ): boolean;
   frontDepth(slot: number, compiled: Compiled, c1: CamMats, count: number, t: number, hasForm: boolean): void;
   beginDraw(): void;
   camU(pr: Program, c1: CamMats, c0: CamMats, sc: Scene, aper: number): void;
@@ -340,6 +348,8 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       ['uWindAff', o.windAff ?? 1],
     ]);
   };
+  const widestHalf = (wholePicture: boolean) =>
+    wholePicture ? Math.max(PLANE_HALF_WIDTH, width / height) : PLANE_HALF_WIDTH;
   const engine: Engine = {
     gl,
     get size(): [number, number] {
@@ -503,7 +513,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       const gripMin = val('grip') * (1 - sc.gripVar / 100);
       const calm = gripMin > 0 && compiled.airBoundMax(t - 2 * lifeMax - 0.05, t) < gripMin;
       f1(pr, [
-        ['uSame', targetA === targetB ? 1 : 0],
+        ['uSame', targetA === targetB && frameState.wholeA === frameState.wholeB ? 1 : 0],
         ['uCalm', calm ? 1 : 0],
       ]);
       const fallOff = compiled.fallOff;
@@ -575,6 +585,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       );
       gl.uniform3f(pr.u('uGlintColor'), ...hexToLinear(sc.glintColor));
       gl.uniform2f(pr.u('uEdge'), edge(targetA), edge(targetB));
+      gl.uniform2f(pr.u('uWidest'), widestHalf(frameState.wholeA), widestHalf(frameState.wholeB));
       gl.uniform4f(pr.u('uSw'), sw[0], sw[1], sw[2], sw[3]);
       gl.uniform4f(pr.u('uFl'), fl[0], fl[1], fl[2], fl[3]);
       gl.uniform3f(pr.u('uTint'), frameState.tint[0], frameState.tint[1], frameState.tint[2]);
@@ -585,7 +596,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       gl.uniform3f(pr.u('uFxCol'), ...transitionColour(compiled.accent, frameState.fxAccent));
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
-    evalEmitter(e, slot, compiled, t, src) {
+    evalEmitter(e, slot, compiled, t, src, wholePicture) {
       const s = emitterBuffers.get(e.id);
       if (!s) return false;
       const set = s.sets[slot];
@@ -610,6 +621,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       gl.uniform1i(pr.u('uColorMode'), COLOR_MODE_CODE[e.colorMode] ?? 1);
       gl.uniform1i(pr.u('uOpLife'), OPACITY_LIFE_CODE[e.opLife] ?? 0);
       gl.uniform1i(pr.u('uSrcN'), src ? MAX_PARTICLES : 1);
+      gl.uniform1f(pr.u('uSrcWidest'), widestHalf(wholePicture));
       gl.uniform1i(pr.u('uEmN'), compiled.tableLength);
       f1(pr, [
         ['uT', t],

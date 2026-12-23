@@ -5,14 +5,16 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { useStudio, usePlay, playState, currentProject } from '../../store.ts';
+import { Checkbox } from '@base-ui/react/checkbox';
+import { useStudio, useProject, usePlay, playState, currentProject } from '../../store.ts';
 import { runtime, seek, setPlaying } from '../../runtime.ts';
 import { videoTime } from '../../engine/bridge.ts';
 import { BAR, barT, tBar } from '../../model/song.ts';
 import { fitTrim, playedSpan, videoDuration } from '../../model/videoTrim.ts';
 import type { Clip, MediaItem, VideoTrim as Trim } from '../../model/types.ts';
-import { VIDEO_STRIP_FRAMES, VIDEO_TRIM_STEP } from '../../constants.ts';
+import { PLANE_HALF_WIDTH, VIDEO_STRIP_FRAMES, VIDEO_TRIM_STEP } from '../../constants.ts';
 import { Section } from '../controls/Section.tsx';
+import { Check } from '../controls/icons.tsx';
 import { NumRow } from './NumRow.tsx';
 
 type DragPart = 'start' | 'end' | 'slip';
@@ -110,6 +112,8 @@ function NowMarker({ clip, item, duration }: { clip: Clip; item: MediaItem; dura
 
 export function VideoTrimSection({ clip, item }: { clip: Clip; item: MediaItem }) {
   const setClip = useStudio(s => s.setClip);
+  const format = useProject(p => p.format);
+  const [sourceAspect, setSourceAspect] = useState(PLANE_HALF_WIDTH);
   const stripCanvasRef = useRef<HTMLCanvasElement>(null);
   const loupeCanvasRef = useRef<HTMLCanvasElement>(null);
   const stripRef = useRef<HTMLDivElement>(null);
@@ -123,6 +127,7 @@ export function VideoTrimSection({ clip, item }: { clip: Clip; item: MediaItem }
   const span = playedSpan(duration, clip.videoTrim);
   const endTime = span.skip + span.length;
   const percent = (value: number) => `${(100 * value) / duration}%`;
+  const canWiden = Math.min(sourceAspect, format.w / format.h) > PLANE_HALF_WIDTH;
 
   useEffect(() => {
     let cancelled = false;
@@ -130,6 +135,7 @@ export function VideoTrimSection({ clip, item }: { clip: Clip; item: MediaItem }
       const strip = stripCanvasRef.current;
       const loupeCanvas = loupeCanvasRef.current;
       if (cancelled || !strip || !loupeCanvas) return;
+      setSourceAspect(video.videoWidth / video.videoHeight);
       await drawFilmstrip(strip, video, () => cancelled);
       if (cancelled) return;
       const showFrame = createFramePainter(video, loupeCanvas);
@@ -227,13 +233,33 @@ export function VideoTrimSection({ clip, item }: { clip: Clip; item: MediaItem }
 
   return (
     <Section
-      title="Video trim"
+      title="Video"
       right={
         <span className="sh-meta" title="Plays one bar early, so it is already moving during the transition">
           {seconds(span.length)} of {seconds(duration)}
         </span>
       }
     >
+      {canWiden && (
+        <div className="row">
+          <div className="lab static" title="Shows the full width of this video instead of the upright 3:4 crop">
+            Whole picture
+          </div>
+          <div className="ctl">
+            <Checkbox.Root
+              className="bcheck"
+              aria-label="Whole picture"
+              checked={clip.wholePicture === true}
+              onCheckedChange={checked => setClip(clip.id, { wholePicture: checked || undefined })}
+            >
+              <Checkbox.Indicator className="bcheck-ind">
+                <Check />
+              </Checkbox.Indicator>
+            </Checkbox.Root>
+          </div>
+          <span />
+        </div>
+      )}
       <div className="vtrim-wrap">
         <div
           className={'vtrim' + (dragging ? ' dragging' : '')}

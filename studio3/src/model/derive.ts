@@ -32,6 +32,8 @@ export interface TransitionSpan {
   t1: number;
   a: string;
   b: string;
+  wholeA: boolean;
+  wholeB: boolean;
   kind: TransKind;
   debris: number;
   clip: string;
@@ -50,6 +52,8 @@ export interface Shaft {
 export interface FrameState {
   a: string;
   b: string;
+  wholeA: boolean;
+  wholeB: boolean;
   mix: number;
   stagger: number;
   burst: number;
@@ -244,6 +248,8 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
       t1: tb + len,
       a: from,
       b: c.subject,
+      wholeA: k > 0 && clips[k - 1].wholePicture === true,
+      wholeB: c.wholePicture === true,
       kind,
       debris: c.trans.debris ?? sc.debris,
       clip: c.id,
@@ -293,6 +299,8 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
     const frameState: FrameState = {
       a: c.subject,
       b: c.subject,
+      wholeA: c.wholePicture === true,
+      wholeB: c.wholePicture === true,
       mix: 0,
       stagger: 0.45,
       burst: 0,
@@ -359,6 +367,8 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
     if (r) {
       frameState.a = r.a;
       frameState.b = r.b;
+      frameState.wholeA = r.wholeA;
+      frameState.wholeB = r.wholeB;
       frameState.debris = r.debris;
       const s = clamp((t - r.tb) / (r.t1 - r.tb), 0, 1);
       const bell = Math.sin(Math.PI * s);

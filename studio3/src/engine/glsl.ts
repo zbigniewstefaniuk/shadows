@@ -2,6 +2,7 @@ import {
   FRONT_DEPTH_KERNEL_RADIUS,
   LIFE_CURVE_SAMPLES,
   MAX_SHAFTS,
+  PLANE_HALF_WIDTH,
   TABLE_HZ,
   TARGET_WIDTH,
   TORNADO_TUNING,
@@ -76,14 +77,14 @@ float snappedDepth(sampler2D vid,vec2 at,vec2 band){
   float a=panelDepth(vid,at+vec2(t.x,0.0),band), b=panelDepth(vid,at-vec2(t.x,0.0),band), d=panelDepth(vid,at+vec2(0.0,t.y),band), e=panelDepth(vid,at-vec2(0.0,t.y),band);
   float lo=min(min(a,b),min(d,e)), hi=max(max(a,b),max(d,e));
   return hi-lo>${VIDEO_DEPTH_SNAP_STEP.toFixed(3)}?(c-lo<hi-c?lo:hi):c; }
-vec3 videoPoint(inout vec4 P,sampler2D vid,out vec2 vu){
-  float kind=P.w>19.5?20.0:P.w>9.5?10.0:2.0, asp=P.w-kind; vec2 uv=P.xy; vu=uv;
-  if(asp>0.75) vu.x=0.5+(uv.x-0.5)*0.75/asp; else vu.y=0.5+(uv.y-0.5)*asp/0.75;
+vec3 videoPoint(inout vec4 P,sampler2D vid,float widest,out vec2 vu,out float halfWidth){
+  float kind=P.w>19.5?20.0:P.w>9.5?10.0:2.0, asp=P.w-kind; vec2 uv=P.xy; vu=uv; halfWidth=clamp(asp,${PLANE_HALF_WIDTH.toFixed(2)},widest);
+  if(asp>halfWidth) vu.x=0.5+(uv.x-0.5)*halfWidth/asp; else vu.y=0.5+(uv.y-0.5)*asp/halfWidth;
   vu=mirror01(vu); vec3 c; float z;
   if(kind>19.5){ float y=clamp(vu.y,0.004,0.996); c=texture(vid,vec2(vu.x,y*0.4)).rgb; z=(snappedDepth(vid,vec2(vu.x,0.4+y*0.4),vec2(0.4016,0.7984))-0.45)*0.6; }
   else if(kind>9.5){ float y=clamp(vu.y,0.004,0.996)*0.5; c=texture(vid,vec2(vu.x,y)).rgb; z=(snappedDepth(vid,vec2(vu.x,0.5+y),vec2(0.502,0.998))-0.45)*0.6; }
   else { c=texture(vid,vu).rgb; z=(dot(c,vec3(0.3,0.59,0.11))-0.4)*0.3; }
-  P=vec4((uv.x*2.0-1.0)*0.75,1.0-2.0*uv.y,z,1.0);
+  P=vec4((uv.x*2.0-1.0)*halfWidth,1.0-2.0*uv.y,z,1.0);
   return c; }`;
 export const VS_TRI = `#version 300 es
 out vec2 vUv; void main(){ vec2 p=vec2((gl_VertexID<<1)&2, gl_VertexID&2); vUv=p; gl_Position=vec4(p*2.0-1.0,0.0,1.0); }`;
@@ -101,7 +102,7 @@ uniform float uPush,uPushSwirl,uPushFade;
 uniform float uSpray,uSprayLength,uSprayFrom,uSprayLife;
 uniform float uSubjectHold,uBgDissolve,uBgDrift,uGlint,uGlintSharp; uniform vec3 uGlintLight,uGlintColor;
 uniform float uBreathe,uTwinkle;
-uniform float uFeather; uniform vec2 uEdge;
+uniform float uFeather; uniform vec2 uEdge,uWidest;
 uniform float uMaskOcc;
 uniform vec2 uHasMask;
 
@@ -131,10 +132,10 @@ vec3 fallCurvesAt(float age,out vec3 otherStops){
   float position=clamp(age,0.0,1.0)*float(FALL_SAMPLES-1); int index=min(int(position),FALL_SAMPLES-2); float blend=position-float(index);
   otherStops=mix(uFallOtherStops[index],uFallOtherStops[index+1],blend);
   return mix(uFallCurves[index],uFallCurves[index+1],blend); }
-void unpack(inout vec4 P,inout vec3 c,sampler2D vid,out vec2 push){
- push=vec2(0.0);
+void unpack(inout vec4 P,inout vec3 c,sampler2D vid,float widest,out vec2 push,out float halfWidth){
+ push=vec2(0.0); halfWidth=${PLANE_HALF_WIDTH.toFixed(2)};
  if(P.w<=1.5) return;
- bool pushStack=P.w>19.5; vec2 vu; c=videoPoint(P,vid,vu);
+ bool pushStack=P.w>19.5; vec2 vu; c=videoPoint(P,vid,widest,vu,halfWidth);
  if(pushStack&&(uPush>0.001||uSpray>0.0)){ float py=0.8+clamp(vu.y,0.01,0.99)*0.2, px=clamp(vu.x,0.004,0.996)*0.5;
   push=vec2(pushDec(texture(vid,vec2(px,py)).r),pushDec(texture(vid,vec2(0.5+px,py)).r)); } }
 float airspeedAt(float tb,vec3 rest){ vec3 a=motApply(tb,rest),b=motApply(tb-1.0/30.0,rest); vec3 v=(a-b)*30.0; return length(v-windField(a,motRow(3,tb).xyz,windCentreAt(tb))); }
@@ -156,9 +157,9 @@ vec3 relief(vec3 q,float sm,float fl,float r,float body,float kind){
   vec3 dir=mix(ray/rz,vec3(0.0,0.0,1.0),VOL_PARALLAX);
   return q+dir*off; }
 
-float edgeF(vec4 P,float kind){
+float edgeF(vec4 P,float kind,float halfWidth){
   if(kind<0.5) return 1.0;
-  vec2 xy=kind<1.5?P.xy*uDref/(uDref-P.z):P.xy, d=vec2(0.75,1.0)-abs(xy);
+  vec2 xy=kind<1.5?P.xy*uDref/(uDref-P.z):P.xy, d=vec2(halfWidth,1.0)-abs(xy);
   vec2 f=min(vec2(uFeather,uFeather*1.15),vec2(0.105,0.14));
   if(f.x<=0.0) return kind<1.5?1.0:step(0.0,min(d.x,d.y));
   return smoothstep(-f.x,0.0,d.x)*smoothstep(-f.y,0.0,d.y); }
@@ -213,9 +214,10 @@ void main(){
   ivec2 tc=ivec2(gl_FragCoord.xy); int i=tc.y*TARGET_W+tc.x;
   bool same=uSame>0.5;
   vec4 A=texelFetch(uPA,tc,0),CA=texelFetch(uCA,tc,0),B,CB;
-  vec3 ca=CA.rgb,cb; vec2 puA,puB; unpack(A,ca,uVA,puA);
-  if(same){ B=A; CB=CA; cb=ca; puB=puA; }
-  else { B=texelFetch(uPB,tc,0); CB=texelFetch(uCB,tc,0); cb=CB.rgb; unpack(B,cb,uVB,puB); }
+  vec3 ca=CA.rgb,cb; vec2 puA,puB; float halfA,halfB; unpack(A,ca,uVA,uWidest.x,puA,halfA);
+  if(same){ B=A; CB=CA; cb=ca; puB=puA; halfB=halfA; }
+  else { B=texelFetch(uPB,tc,0); CB=texelFetch(uCB,tc,0); cb=CB.rgb; unpack(B,cb,uVB,uWidest.y,puB,halfB); }
+  float spreadA=sqrt(halfA/${PLANE_HALF_WIDTH.toFixed(2)}),spreadB=sqrt(halfB/${PLANE_HALF_WIDTH.toFixed(2)});
   float fa=clamp((A.w-0.25)/0.75,0.0,1.0),fb=clamp((B.w-0.25)/0.75,0.0,1.0);
   float va=fa<0.98&&uMaskOcc>0.5?mix(occl(A.xyz,uMaskA,uZsA),1.0,fa):1.0, vb=same?va:fb<0.98&&uMaskOcc>0.5?mix(occl(B.xyz,uMaskB,uZsB),1.0,fb):1.0;
   float fi=float(i),r1=hh(fi*0.1031+1.7),r2=hh(fi*0.1173+3.1),r3=hh(fi*0.1379+5.3),r4=hh(fi*0.1559+7.9),r5=hh(fi*0.1733+9.1),r6=hh(fi*0.1913+11.3),r7=hh(fi*0.2087+13.1),r8=hh(fi*0.2269+15.7),r9=hh(fi*0.2441+17.9);
@@ -224,8 +226,8 @@ void main(){
   vec3 qa=relief(A.xyz,smA,A.w,r9,bodyK(A.xyz,uMaskA,uHasMask.x),uEdge.x), qb=same?qa:relief(B.xyz,smB,B.w,r9,bodyK(B.xyz,uMaskB,uHasMask.y),uEdge.y);
   if(uJit.x>0.0){
     vec2 jt=(vec2(hh(fi*0.0713+uJit.y*1.37),hh(fi*0.0917+uJit.y*2.11))-0.5)*uJit.x;
-    if(smoothstep(1.6,2.2,smA)*step(0.99,A.w)<0.5) qa.xy+=jt*smA;
-    if(same) qb=qa; else if(smoothstep(1.6,2.2,smB)*step(0.99,B.w)<0.5) qb.xy+=jt*smB; }
+    if(smoothstep(1.6,2.2,smA)*step(0.99,A.w)<0.5) qa.xy+=jt*smA*spreadA;
+    if(same) qb=qa; else if(smoothstep(1.6,2.2,smB)*step(0.99,B.w)<0.5) qb.xy+=jt*smB*spreadB; }
 
   bool needO=uMode==1||(uMix>0.0&&uMix<1.0), needLift=uLift!=0.0||uLiftA!=0.0;
   float nA=0.5,oA=0.0;
@@ -294,8 +296,9 @@ void main(){
   float dustW=smoothstep(1.6,2.2,smul)*step(0.99,flag), photoW=clamp((flag-0.25)/0.75,0.0,1.0);
   vec3 base=rest;
 
+  vec2 pushSpan=vec2(2.0*mix(halfA,halfB,gsel),-2.0);
   float pushed=0.0;
-  { vec2 D=mix(puA,puB,gsel)*vec2(1.5,-2.0); float dm=length(D)*uPush;
+  { vec2 D=mix(puA,puB,gsel)*pushSpan; float dm=length(D)*uPush;
     if(dm>0.0005&&dustW<0.5){
       float hold=1.0-fl, share=min(dm*5.0,0.45), loose=smoothstep(0.0,0.06,share-r7)*hold;
       pushed=loose;
@@ -305,7 +308,7 @@ void main(){
       if(uPushSwirl>0.001) p+=curl(base*2.2+vec3(0.0,0.0,uW*0.6),1)*dm*uPushSwirl*loose; } }
 
   float spray=0.0,sprayAge=0.0; vec3 sprayShift=vec3(0.0);
-  { vec2 D=mix(puA,puB,gsel)*vec2(1.5,-2.0); float motion=length(D);
+  { vec2 D=mix(puA,puB,gsel)*pushSpan; float motion=length(D);
     if(uSpray>0.0&&motion>uSprayFrom*0.5&&dustW<0.5){
       float drive=smoothstep(uSprayFrom*0.5,uSprayFrom*2.0,motion)*smoothstep(-0.02,0.12,mix(A.z,B.z,gsel));
       spray=smoothstep(0.0,0.05,drive*uSpray-hh(fi*0.4127+31.3))*(1.0-fl);
@@ -411,9 +414,9 @@ void main(){
   if(fxTint>0.001) lin=mix(lin,uFxCol*(l*1.3+0.25),clamp(fxTint,0.0,0.92));
   if(uFx==FX_SMOKE){ float haze=smoothstep(0.0,0.5,flightAge)*(1.0-dustW); lin=mix(lin,vec3(l)*vec3(0.85,0.9,1.0)*0.45,0.8*haze); smul*=1.0+1.6*haze; alpha*=1.0-0.45*haze; }
   lin=mix(lin,mix(vec3(1.0,0.95,0.9)*1.1,uAcc*1.2,step(0.6,r3)),ring);
-  float fth=mix(edgeF(A,uEdge.x),edgeF(B,uEdge.y),gsel);
+  float fth=mix(edgeF(A,uEdge.x,halfA),edgeF(B,uEdge.y,halfB),gsel);
   oC=vec4(lin*fth*mix(uBg,1.0,photoW)*vis*uGain*(1.0+1.3*glow*(1.0-0.8*ring))*(1.0+1.8*ig)*(1.0+1.1*crl)*(1.0+fxBoost),
-          smul*(1.0+0.7*glow*(1.0-ring))*(1.0-0.3*clamp(ig,0.0,1.0))*(1.0+uSizeVar*(2.0*r3-1.0))*(1.0+0.25*fxBoost));
+          smul*mix(spreadA,spreadB,gsel)*(1.0+0.7*glow*(1.0-ring))*(1.0-0.3*clamp(ig,0.0,1.0))*(1.0+uSizeVar*(2.0*r3-1.0))*(1.0+0.25*fxBoost));
 
   float solid=(settled&&mov<0.05&&torn<0.5&&spray<0.05&&dissolve<0.05&&dustW<0.5&&ring<0.002&&alpha>0.5)?1.0:0.0, test=(bd<0.05&&ring<0.002)?(photoW<0.5?2.0:1.0):0.0;
   oP=vec4(pw,clamp(alpha,0.0,3.9)+4.0*(solid+2.0*test));
@@ -421,7 +424,7 @@ void main(){
 
 export const FS_EMIT = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
-uniform sampler2D uEm,uSrcP,uSrcC,uSrcV;
+uniform sampler2D uEm,uSrcP,uSrcC,uSrcV; uniform float uSrcWidest;
 uniform int uType,uDir,uMode,uColorMode,uOpLife,uSrcN,uEmN;
 uniform float uT,uW,uT0,uT1,uTB,uRateMax,uLife,uLifeVar,uSizeVar,uSpread,uDirX,uDirY,uVelVar,uInheritE,uGain,uSeed;
 uniform vec3 uSizeXYZ,uColA,uFirstStopColor;
@@ -461,7 +464,7 @@ void main(){
     int idx=int(h3*float(uSrcN-1)); ivec2 st=ivec2(idx%TARGET_W,idx/TARGET_W); vec4 sp=texelFetch(uSrcP,st,0); vec4 sc=texelFetch(uSrcC,st,0);
     if(sc.a*4.0>1.6) return;
     vec3 srcColor=sc.rgb;
-    if(sp.w>1.5){ vec2 vu; srcColor=videoPoint(sp,uSrcV,vu); if(abs(sp.x)>0.75||abs(sp.y)>1.0) return; }
+    if(sp.w>1.5){ vec2 vu; float halfWidth; srcColor=videoPoint(sp,uSrcV,uSrcWidest,vu,halfWidth); if(abs(sp.x)>halfWidth||abs(sp.y)>1.0) return; }
     src=sp.xyz; birth=motApply(tb,src)+epos; if(uColorMode==2||uColorMode==3) col=pow(srcColor,vec3(2.2));
   }
   vec3 rnd=sph(h6,h7),dir;

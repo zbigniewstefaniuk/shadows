@@ -88,6 +88,7 @@ export interface Clip {
   look: LookKind;
   trans: Transition;
   videoTrim?: VideoTrim;
+  wholePicture?: boolean;
 }
 
 export interface Scene {

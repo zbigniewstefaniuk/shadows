@@ -385,7 +385,7 @@ export function renderPresets(f: Format) {
     final: {
       label: `For ${dest} · ${full} · 60 fps MP4`,
       fps: 60,
-      sub: 3,
+      sub: 1,
       w: f.w,
       h: f.h,
       count: MAX_PARTICLES,
