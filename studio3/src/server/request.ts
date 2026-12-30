@@ -6,7 +6,7 @@ export class ServerError extends Error {
   }
 }
 
-const NOT_ANSWERING = 0;
+export const NOT_ANSWERING = 0;
 
 export async function send(url: string, init?: RequestInit): Promise<Response> {
   const response = await fetch(url, init).catch(() => {

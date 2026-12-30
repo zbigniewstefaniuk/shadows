@@ -86,6 +86,7 @@ export interface FrameState {
   fx: number;
   fxP: number[];
   fxAccent: number;
+  ownColour: [leaving: number, arriving: number];
   shafts: Shaft[];
   rays: number;
   veil: number;
@@ -349,6 +350,7 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
       fx: 0,
       fxP: [0, 0, 0, 0, 0, 0, 0, 0],
       fxAccent: 0,
+      ownColour: [0, 0],
       shafts: [],
       rays: 0,
       veil: 0,

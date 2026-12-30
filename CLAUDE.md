@@ -49,6 +49,8 @@ It began as a fan motion-graphics film for John Summit's "Where Your Heart Is"; 
 | The two films as data (seeded once, when the server has never had them) | `src/model/films/*.json`, `src/model/films.ts` |
 | Import of old browser autosaves (`wyhi-studio3-<film>`, `wyhi-studio3-<film>@<song>`, `wyhi-studio2-<film>`) and of project files | `src/app/importSaves.ts`, run once per page load by `src/app/browserSaves.ts`; never deletes or rewrites those keys |
 | Render presets (draft/final/master), render loop, `window.__studio3` | `src/runtime.ts` (`renderPresets`, `renderRange`) |
+| One render on the server: `POST /api/renders` checks the range and the song's audio before the first frame and gives the render its own folder `frames/movie-<id>/`, so two windows can render at once; frames go to `/api/renders/<id>/frames/<n>`, then `/finish`, or `DELETE` to stop. A finished movie never replaces another one: it becomes `name (2).mp4` | `Render`, `MovieRender`, `MasterRender` in `tools/studio_server.py`, dialog `src/ui/RenderSheet.tsx` |
+| Transitions: timing in `src/model/transitions.ts`, particles in `FS_FORM` (`src/engine/glsl.ts`), numbers in the `*_TUNING` constants. Kinds in `KEEPS_PHOTO_COLOUR` paint photo particles in their own colour (`ownColour` per picture, 0 for text and emblems and when the accent is on) | compare on photos and on text |
 | Timeline lanes (air speed, emitters, audio, graph, keyframes) | `src/ui/timeline/*Lane.tsx`, shell `src/ui/Timeline.tsx`. Lanes take no axis props: read them with `useTimeline()` (`TimelineContext.ts`), selection / graph / folding with `useTimelineState.ts` |
 | Clips lane: drag to swap or move, cut handles, transitions, drop from the library, clip menu | `src/ui/timeline/clips/*`; what the pointer is doing is one union, `LaneGesture` in `ClipsLaneContext.ts`; where a drop lands `clipDrop.ts` |
 | Moving around the timeline: zoom keeps the bar under the pointer (slider: the playhead), the playhead is scrolled into view on every seek, ruler and clips lane are pinned | `useAnchoredZoom.ts`, `usePlayhead.ts` in `src/ui/timeline/`, `.lane.clips` in `src/styles.css` |
@@ -57,7 +59,7 @@ It began as a fan motion-graphics film for John Summit's "Where Your Heart Is"; 
 | Rearranging clips (swap, move, insert, duplicate, paste, delete) | pure functions in `src/model/arrange.ts`: clips stay contiguous and the song length never changes; `motion.*` keys travel with their clip, `wind` and emitter keys stay with the song. Actions in `src/store/slices/clips.ts` |
 | Inspector panels | `src/ui/inspector/*.tsx` (ClipPanel, EmitterPanel, EmitterExtras, KeyPanel, ParamGroups) |
 | Library (media, songs, emitters, elements) | `src/ui/library/*.tsx` |
-| Changing the song of the open project: keeps a version first, then fits the edit (`kept` = same bars, `squeezed` = every cut, key and emitter moves with its clip when the new song is too short) | `changeSong` in `src/app/openProject.ts` (use it through `useChangeSong`), rules in `src/model/songFit.ts` |
+| Changing the song of the open project: keeps a version first, then fits the edit (`kept` = same bars, `squeezed` = every cut, key and emitter moves with its clip when the new song is too short; a cut goes to the nearest bar or beat only if that moves it by at most `CUT_SHIFT_SHARE` of the shorter clip beside it) | `changeSong` in `src/app/openProject.ts` (use it through `useChangeSong`), rules in `src/model/songFit.ts` |
 | Selecting several pictures in Media (drag box, Ctrl-click, Delete). It runs on HTML5 drag events, so the same drag becomes carrying one picture when it leaves the library | `src/ui/library/useMediaPicking.ts` |
 | Importing photos, videos and songs (buttons and dropping anywhere in the window) | one importer, `src/app/importFiles.ts`, checks that the browser can read the file before it uploads; window drop `src/app/FileDrop.tsx`; messages `src/app/notices.ts` + `Notices.tsx` |
 | What happens when something breaks: a panel crash shows in its own panel, a project that will not open shows the recovery screen, an unreadable picture draws the nebula and is marked | `src/app/CrashGuard.tsx`, `PanelGuard.tsx`, `RecoveryScreen.tsx`, `onUnreadable` in `src/engine/bridge.ts`, `src/ui/useSubjectView.ts` |
@@ -116,10 +118,10 @@ In the snippets below, `const studio = window.__studio3`.
 
 ## Renders
 - Draft (half res, 30 fps) is fast, about 50 fps. Final (60 fps, 4 passes × 1 sub-step, 2M particles, about 0.21 s/frame of wall time, about 42 min for the WYHI film plus the encode) and Master (ProRes 10-bit, 8 passes × 3 sub-steps, 2M; full-film wall time not measured, well over 90 min) must run in the **background**. Measure the first frames before you give an ETA.
-- Output goes to `renders/<name>.mp4|.mov`. Frames go to `frames/` (git-ignored). Media goes to `assets/media/` (git-ignored, large).
+- Output goes to `renders/<name>.mp4|.mov`. Frames go to `frames/movie-<id>/` (git-ignored, removed when the render ends). Media goes to `assets/media/` (git-ignored, large).
 
 ## Data rules
-- `assets/media.json`, `assets/songs/<id>/` and `assets/projects/<id>.json` hold the user's library, songs and projects. Removing an item moves its files to `_removed/`. Never hard-delete.
+- `assets/media.json`, `assets/songs/<id>/` and `assets/projects/<id>.json` hold the user's library, songs and projects. Removing an item moves its files to `_removed/`, as `name (2)` when that name is already there (`move_to_trash`). Never hard-delete.
 - `assets/projects/_imports.json` records which browser saves (`browser:<sha256 of key + value>`) and films (`film:wyhi`, `film:experts`) already became projects, so a removed project never comes back. The browser's own `localStorage` keeps only the recent projects (`particle-studio-recent-projects`), the remembered view and the last render settings; which project is open is in the address.
 - The user's own project saves (for example `Downloads\wyhi-project.json`) belong to the user. Read them, don't overwrite them.
 - Commit only when asked. The user usually says "commit" then "push main".

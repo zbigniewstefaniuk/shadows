@@ -32,6 +32,16 @@ export const TRANSITION_FX = {
 } as const;
 
 const REFINED: ReadonlySet<TransKind> = new Set<TransKind>(['focus', 'light', 'ripple', 'slide']);
+const KEEPS_PHOTO_COLOUR: ReadonlySet<TransKind> = new Set<TransKind>([
+  'supernova',
+  'beam',
+  'gust',
+  'tornado',
+  'co2',
+  'rack',
+  'push',
+]);
+const photoShare = (subject: string) => (isShapeSubject(subject) ? 0 : 1);
 
 export interface Variation {
   seed: number;
@@ -193,7 +203,7 @@ function tornado(frameState: FrameState, c: TransitionContext, r: TransitionSpan
     fo: 0,
     ign: 0,
     lo: 0.5,
-    hand: 0.26,
+    hand: 0.12,
     crest: 0.25,
     curl: 0,
   });
@@ -220,8 +230,8 @@ function co2Blast(frameState: FrameState, c: TransitionContext, r: TransitionSpa
     fl: [0, 1.5, 0, 1.2],
     fo: 0,
     ign: 0,
-    lo: 0.22,
-    hand: 0.4,
+    lo: 0.35,
+    hand: 0.12,
     crest: 0.8,
     curl: 0.45,
   });
@@ -254,7 +264,7 @@ function co2Blast(frameState: FrameState, c: TransitionContext, r: TransitionSpa
     0,
   ];
   frameState.shafts = shafts;
-  frameState.veil = c.t < r.tb ? 0 : 0.22 * smooth(c.s / 0.12) * (1 - smooth((c.s - 0.3) / 0.55));
+  frameState.veil = c.t < r.tb ? 0 : 0.1 * smooth(c.s / 0.12) * (1 - smooth((c.s - 0.3) / 0.55));
   frameState.turb = 0.3 * c.bell;
   frameState.shut = 1 + 0.6 * c.bell;
 }
@@ -289,7 +299,7 @@ function rackFocus(frameState: FrameState, c: TransitionContext, r: TransitionSp
     fl: [0, 0, 0, 1],
     fo: 0,
     ign: 0,
-    lo: 0.1,
+    lo: 0.35,
     hand: 0.02,
     crest: 0,
     curl: 0,
@@ -400,6 +410,7 @@ export function applyTransition(frameState: FrameState, r: TransitionSpan, c: Tr
   const photo = !(isShapeSubject(r.a) && isShapeSubject(r.b)) || REFINED.has(r.kind);
   const pre = (t - r.t0) / Math.max(0.01, r.tb - r.t0);
   frameState.seed = v.seed;
+  if (KEEPS_PHOTO_COLOUR.has(r.kind) && !r.accent) frameState.ownColour = [photoShare(r.a), photoShare(r.b)];
   if (r.intro) {
     frameState.dustK = t < r.tb ? 0.25 : 0.25 + 0.75 * smooth(s);
     if (t >= r.tb) frameState.flash = Math.max(frameState.flash, 0.75 * Math.exp(-(t - r.tb) * 5));

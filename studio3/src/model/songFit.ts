@@ -1,6 +1,6 @@
-import { CLIP_MIN_BARS, LAST_CLIP_KEPT_SHARE } from '../constants.ts';
+import { CLIP_MIN_BARS, CUT_SHIFT_SHARE, LAST_CLIP_KEPT_SHARE } from '../constants.ts';
 import { barWithin, fitKey, lengthOf, type Span } from './arrange.ts';
-import { songSections, type SongMap } from './song.ts';
+import { clamp, songSections, type SongMap } from './song.ts';
 import type { Key, Project } from './types.ts';
 
 export type SongFit = 'kept' | 'squeezed';
@@ -10,21 +10,23 @@ function songSpan(map: SongMap, seconds: number): Span {
   return { start: sections[0][0], end: sections[sections.length - 1][1] };
 }
 
-function squeezedCuts(cuts: number[], from: Span, to: Span, beatsPerBar: number): number[] {
-  let previous = to.start;
-  return cuts.map(cut => {
-    const bar = barWithin(cut, from, to);
-    const fits = (at: number) => at - previous >= CLIP_MIN_BARS && to.end - at >= CLIP_MIN_BARS;
-    const onGrid = [Math.round(bar), Math.round(bar * beatsPerBar) / beatsPerBar].find(fits);
-    previous = onGrid ?? previous + CLIP_MIN_BARS;
-    return previous;
+function squeezedEdges(clips: Span[], from: Span, to: Span, beatsPerBar: number): number[] {
+  const share = lengthOf(to) / lengthOf(from);
+  const edges = [to.start];
+  clips.slice(1).forEach((clip, index) => {
+    const shorter = Math.min(lengthOf(clips[index]), lengthOf(clip)) * share;
+    const grid = [1, 1 / beatsPerBar].find(step => step <= shorter * CUT_SHIFT_SHARE);
+    const bar = barWithin(clip.start, from, to);
+    const onGrid = grid ? Math.round(bar / grid) * grid : bar;
+    const latest = to.end - CLIP_MIN_BARS * (clips.length - 1 - index);
+    edges.push(clamp(onGrid, edges[index] + CLIP_MIN_BARS, latest));
   });
+  return [...edges, to.end];
 }
 
 function squeeze(p: Project, whole: Span, song: Span, beatsPerBar: number) {
   const before = p.clips.map(({ start, end }): Span => ({ start, end }));
-  const cuts = before.slice(1).map(({ start }) => start);
-  const edges = [song.start, ...squeezedCuts(cuts, whole, song, beatsPerBar), song.end];
+  const edges = squeezedEdges(before, whole, song, beatsPerBar);
   const after = before.map((_span, index): Span => ({ start: edges[index], end: edges[index + 1] }));
   const slotAt = (bar: number) => {
     const index = before.findIndex(span => bar < span.end);

@@ -183,13 +183,9 @@ export const SERVER = {
   songs: '/api/songs',
   songUpload: '/api/songs/upload',
   frames: '/frames',
-  clearFrames: '/clear',
-  encode: '/encode',
-  masterStart: '/master/start',
-  masterFrame: '/master/frame',
-  masterFinish: '/master/finish',
-  masterAbort: '/master/abort',
+  renders: '/api/renders',
 } as const;
+export const FRAME_UPLOAD = { tries: 5, retryMs: 300, jpegQuality: 0.94 } as const;
 export const MAX_BEATS_PER_BAR = 12;
 export const NEUTRAL_SONG = { bpm: 120, beatsPerBar: 4, firstDownbeat: 0, seconds: 64 } as const;
 export const PRORES_BYTES_PER_PHONE_FRAME = 0.95e6;
@@ -247,6 +243,7 @@ export const VIDEO_STRIP_FRAMES = 8;
 export const DUPLICATE_GAP_BARS = 0.25;
 export const CLIP_MIN_BARS = 0.25;
 export const LAST_CLIP_KEPT_SHARE = 0.5;
+export const CUT_SHIFT_SHARE = 0.4;
 export const SAME_BAR = 1e-3;
 export const SPLICE_EDGE_SHARE = 0.25;
 export const SUBJECT_DRAG_TYPE = 'text/x-subject';
@@ -342,6 +339,9 @@ export const TORNADO_TUNING = {
   rise: 1.6,
   spin: 8,
   debrisOpacity: 0.3,
+  photoOpacity: 0.2,
+  photoLayering: 0.9,
+  photoVividness: 2,
 } as const;
 export const CO2_TUNING = {
   jets: 5,
@@ -353,6 +353,9 @@ export const CO2_TUNING = {
   shotSeconds: 0.3,
 } as const;
 export const TRANSITION_WHITE = [1, 0.97, 0.94] as const;
+export const FLIGHT_VIVIDNESS = 0.8;
+export const BURST_PHOTO_OPACITY = 0.35;
+export const BACKGROUND_FLIGHT_OPACITY = 0.25;
 export interface FlowTuning {
   largeScale: number;
   largeSpeed: number;
@@ -371,6 +374,8 @@ export const RACK_TUNING = {
   breath: 0.035,
   bokehShare: 0.004,
   nearLens: 0.5,
+  swapFrom: 0.18,
+  swapSpread: 0.62,
 } as const;
 export const RACK_FLOW = {
   largeScale: 0.9,

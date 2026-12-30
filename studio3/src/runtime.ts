@@ -18,7 +18,7 @@ import { formatPreset } from './model/project.ts';
 import { isElementSubject, LOGO_EMITTER_SUBJECT, usesMedia } from './model/elements.ts';
 import { queryClient } from './server/client.ts';
 import { mediaNow, mediaQuery } from './server/media.ts';
-import { request, withJson } from './server/request.ts';
+import { NOT_ANSWERING, request, send, ServerError, withJson } from './server/request.ts';
 import { errMsg } from './util.ts';
 import { followDepthJobs } from './app/depthJobs.ts';
 import { notices, reportProblem } from './app/notices.ts';
@@ -27,6 +27,7 @@ import {
   COMPILE_EVERY_MS,
   DRAFT_PARTICLES,
   FORMAT_DESTINATIONS,
+  FRAME_UPLOAD,
   MAX_PARTICLES,
   PARTICLES_PER_QUALITY,
   PHONE_FORMAT,
@@ -45,6 +46,11 @@ export interface RenderState {
   stop: boolean;
   file?: string;
   delivery?: string;
+}
+interface FinishedMovie {
+  path: string;
+  delivery?: string;
+  delivery_error?: string;
 }
 export interface RenderProgress {
   done: number;
@@ -499,16 +505,17 @@ export const masterBytes = (frames: number, w: number, h: number) =>
 const framePath = (n: number) => `${SERVER.frames}/${String(n).padStart(5, '0')}.jpg`;
 const jpegOf = async (canvas: HTMLCanvasElement, quality: number) =>
   (await fetch(canvas.toDataURL('image/jpeg', quality))).blob();
-async function uploadJpegFrame(f: number, blob: Blob) {
-  let res: Response | null = null;
-  for (let n = 0; n < 5 && !(res && res.status === 201); n++) {
+async function sendFrame(url: string, frame: Blob, tries: number) {
+  for (let attempt = 1; ; attempt++) {
     try {
-      res = await fetch(framePath(f), { method: 'PUT', body: blob });
-    } catch {
-      await new Promise(r => setTimeout(r, 300 * (n + 1)));
+      await send(url, { method: 'PUT', body: frame });
+      return;
+    } catch (e) {
+      const mayAnswerLater = e instanceof ServerError && e.status === NOT_ANSWERING;
+      if (!mayAnswerLater || attempt >= tries) throw e;
+      await new Promise(resolve => setTimeout(resolve, FRAME_UPLOAD.retryMs * attempt));
     }
   }
-  if (!res || res.status !== 201) throw new Error('frame upload failed — is Start studio.cmd still running?');
 }
 
 export async function measureRender(opts: RenderOptions, t: number): Promise<number | null> {
@@ -553,14 +560,15 @@ export async function renderRange(
   runtime.render = render;
   const giveBack = borrowEngine(engine, w, h);
   if (master) engine.setOutput16(true);
-  let streaming = false;
+  let address: string | null = null;
   const fade = fadeOutSpan(C0.project.scene.fadeStart, C0.project.scene.fadeLen) ?? undefined;
   try {
+    const { id } = await request<{ id: string }>(
+      SERVER.renders,
+      withJson('POST', { output, w, h, fps, t0, t1, name, fade, song: SONG.id }),
+    );
+    address = `${SERVER.renders}/${id}`;
     await targets.ensureAll([...new Set(clipSubjects(C0.project))]);
-    if (master) {
-      await request(SERVER.masterStart, withJson('POST', { w, h, fps, t0, t1, name, fade, song: SONG.id }));
-      streaming = true;
-    } else await request(SERVER.clearFrames, { method: 'POST' });
     for (let f = 0; f < total; f++) {
       if (render.stop) throw new Error('stopped');
       const t = t0 + f / fps;
@@ -569,33 +577,20 @@ export async function renderRange(
       drawFrame(engine, compiled, targets.gpuTargets, t, { sub, count, fps, passes });
       if (engine.gl.isContextLost())
         throw new Error('the GPU reset (WebGL context lost): reload the studio and render again');
-      if (master) {
-        await request(SERVER.masterFrame, { method: 'PUT', body: new Blob([engine.readFrame16()]) });
-      } else await uploadJpegFrame(f, await jpegOf(canvas, 0.94));
+      const frame = master ? new Blob([engine.readFrame16()]) : await jpegOf(canvas, FRAME_UPLOAD.jpegQuality);
+      await sendFrame(`${address}/frames/${f}`, frame, master ? 1 : FRAME_UPLOAD.tries);
       render.done = f + 1;
       onProgress?.(progressAfter(f + 1, total, started));
     }
     onProgress?.({ done: total, total, encoding: true });
-    if (master) {
-      streaming = false;
-      const r = await request<{ path?: string; delivery?: string; delivery_error?: string }>(
-        SERVER.masterFinish,
-        withJson('POST', { delivery: true }),
-      );
-      render.file = r.path;
-      render.delivery = r.delivery;
-      if (r.delivery_error) throw new Error('the master is done, but the MP4 copy failed: ' + r.delivery_error);
-    } else {
-      const r = await request<{ path?: string }>(
-        SERVER.encode,
-        withJson('POST', { t0, t1, fps, name, fade, song: SONG.id }),
-      );
-      render.file = r.path;
-    }
+    const movie = await request<FinishedMovie>(`${address}/finish`, { method: 'POST' });
+    render.file = movie.path;
+    render.delivery = movie.delivery;
+    if (movie.delivery_error) throw new Error('the master is done, but the MP4 copy failed: ' + movie.delivery_error);
     render.status = 'done';
   } catch (e) {
     render.status = 'error: ' + errMsg(e);
-    if (streaming) await fetch(SERVER.masterAbort, { method: 'POST' }).catch(() => {});
+    if (address) await fetch(address, { method: 'DELETE' }).catch(() => {});
   }
   if (master) engine.setOutput16(false);
   giveBack();

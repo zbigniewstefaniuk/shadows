@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query';
 import { useEffect, useEffectEvent, useState } from 'react';
 import { useStudio, useProject } from '../store.ts';
 import { Dialog } from '@base-ui/react/dialog';
@@ -12,10 +13,12 @@ import {
   type RenderProgress,
   type RenderState,
 } from '../runtime.ts';
-import { barT, tBar, DUR, fmt, SECTIONS } from '../model/song.ts';
+import { barT, tBar, DUR, fmt, SECTIONS, SONG } from '../model/song.ts';
 import type { Clip } from '../model/types.ts';
 import { ratioLabel } from '../model/project.ts';
 import { LEGACY_STORAGE, RENDER_SETTINGS_KEY } from '../constants.ts';
+import { showSongs } from '../app/showSongs.ts';
+import { songLengthQuery } from '../server/songs.ts';
 
 const fmtDur = (s: number) => {
   if (s >= 3600) return `${Math.floor(s / 3600)} h ${String(Math.round((s % 3600) / 60)).padStart(2, '0')} min`;
@@ -70,6 +73,8 @@ export function RenderSheet({ onClose }: { onClose: () => void }) {
   const frames = Math.round((t1 - t0) * preset.fps);
   const isMaster = 'output' in preset && preset.output === 'prores';
   const secondsPerFrame = perFrame[quality];
+  const { data: audioSeconds } = useQuery(songLengthQuery(SONG.audio));
+  const isSilent = audioSeconds === null;
   const measure = async (q: RenderPresetName) => {
     setMeasuring(true);
     const seconds = await measureRender(presets[q], (t0 + t1) / 2);
@@ -93,8 +98,7 @@ export function RenderSheet({ onClose }: { onClose: () => void }) {
   const start = async () => {
     setResult(null);
     setProgress({ done: 0, total: frames });
-    const fileName = `${name} ${quality}`.replace(/[^A-Za-z0-9 _.-]/g, '');
-    const state = await renderRange(t0, t1, { ...preset, name: fileName }, setProgress);
+    const state = await renderRange(t0, t1, { ...preset, name: `${name} ${quality}` }, setProgress);
     setResult(state);
     setProgress(null);
   };
@@ -172,6 +176,20 @@ export function RenderSheet({ onClose }: { onClose: () => void }) {
               )}
             </b>
           </div>
+          {isSilent && (
+            <div className="render-silent">
+              <span>“{SONG.name}” has no audio file, so this movie cannot be made yet.</span>
+              <button
+                className="tb"
+                onClick={() => {
+                  showSongs();
+                  onClose();
+                }}
+              >
+                Choose another song
+              </button>
+            </div>
+          )}
           {progress && (
             <>
               <div className="progress">
@@ -213,7 +231,7 @@ export function RenderSheet({ onClose }: { onClose: () => void }) {
                 Close
               </button>
             )}
-            <button className="tb prominent" disabled={busy} onClick={start}>
+            <button className="tb prominent" disabled={busy || isSilent} onClick={start}>
               Render
             </button>
           </div>

@@ -2,16 +2,14 @@ import { Toast } from '@base-ui/react/toast';
 import { Link, useParams } from '@tanstack/react-router';
 import { NOTICE_MS } from '../constants.ts';
 import type { SongMap } from '../model/song.ts';
-import { studio } from '../store.ts';
 import { notices, type NoticeData } from './notices.ts';
+import { showSongs } from './showSongs.ts';
 import { useChangeSong } from './useChangeSong.ts';
 
 interface NoticeActionsProps {
   data: NoticeData;
   onDone: () => void;
 }
-
-const showSongs = () => studio().setView({ library: 'song', showLibrary: true, cinema: false });
 
 function NoticeActions({ data, onDone }: NoticeActionsProps) {
   if (data.kind === 'song-imported') return <ImportedSongActions song={data.song} onDone={onDone} />;

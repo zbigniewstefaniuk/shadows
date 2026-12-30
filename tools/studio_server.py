@@ -1,10 +1,12 @@
 import contextlib
 import http.server
+import itertools
 import json
 import math
 import os
 import queue
 import re
+import secrets
 import shutil
 import socket
 import struct
@@ -14,6 +16,7 @@ import tempfile
 import threading
 import time
 import traceback
+import typing
 import urllib.parse
 import zlib
 
@@ -34,7 +37,9 @@ KINDS = {"intro", "section", "build", "gap", "drop", "breakdown", "outro"}
 LIBRARY_ID = re.compile(r"^[a-z0-9][a-z0-9_\-]{0,40}$")
 DEFAULT_BEATS_PER_BAR = 4
 MAX_BEATS_PER_BAR = 12
-FRAME_FILE = re.compile(r"^\d{5}\.jpg$")
+RENDER_FOLDER = "movie-"
+RENDER_IDLE_S = 600
+MAX_FRAME_BYTES = 30_000_000
 CHUNK = 1 << 20
 MAX_JSON = 4 << 20
 SLUG_LENGTH = 32
@@ -75,7 +80,18 @@ def configure(argv: list[str]) -> int:
 
 
 def safe_name(s: object, default: str) -> str:
-    return re.sub(r"[^A-Za-z0-9 _.\-]", "", str(s))[:80].strip(" .") or default
+    return re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", str(s or ""))[:80].strip(" .") or default
+
+
+def free_name(folder: str, name: str, endings: tuple[str, ...]) -> str:
+    names = itertools.chain([name], (f"{name} ({number})" for number in itertools.count(2)))
+    return next(n for n in names if not any(os.path.exists(os.path.join(folder, n + e)) for e in endings))
+
+
+def move_to_trash(path: str, trash: str) -> None:
+    os.makedirs(trash, exist_ok=True)
+    name, ending = os.path.splitext(os.path.basename(path))
+    shutil.move(path, os.path.join(trash, free_name(trash, name, (ending,)) + ending))
 
 
 def slug(text: object, default: str) -> str:
@@ -140,11 +156,10 @@ MADE_FROM = (
 
 def trash_files(mid: str) -> None:
     trash = os.path.join(MEDIA_DIR, "_removed")
-    os.makedirs(trash, exist_ok=True)
     made_from = re.compile(re.escape(mid) + MADE_FROM)
     for f in os.listdir(MEDIA_DIR):
         if made_from.match(f):
-            shutil.move(os.path.join(MEDIA_DIR, f), os.path.join(trash, f))
+            move_to_trash(os.path.join(MEDIA_DIR, f), trash)
 
 
 def rgbd_base(e: dict) -> str:
@@ -486,214 +501,245 @@ def render_range(body: dict) -> tuple[float, float, int]:
     return t0, t1, fps
 
 
-def encode(body: dict) -> dict:
-    t0, t1, fps = render_range(body)
-    if not os.path.isfile(os.path.join(FRAMES, "00000.jpg")):
-        raise HttpError(409, "there are no rendered frames to encode")
-    name = safe_name(body.get("name", "render"), "render")
-    out = os.path.join(RENDERS, name + ".mp4")
-    r = run(
-        ffmpeg(
-            "-framerate",
-            str(fps),
-            "-i",
-            os.path.join(FRAMES, "%05d.jpg"),
-            "-ss",
-            f"{t0:.3f}",
-            "-t",
-            f"{t1 - t0:.3f}",
-            "-i",
-            song_audio(body.get("song")),
-            "-map",
-            "0:v",
-            "-map",
-            "1:a",
-            "-vf",
-            TO709,
-            "-c:v",
-            "libx264",
-            "-preset",
-            "medium",
-            "-crf",
-            "16",
-            "-pix_fmt",
-            "yuv420p",
-            *fade_args(body, t0),
-            "-c:a",
-            "aac",
-            "-b:a",
-            "256k",
-            "-shortest",
-            "-movflags",
-            "+faststart",
-            out,
-        )
-    )
-    if r.returncode != 0:
-        raise RuntimeError(r.stderr[-800:] or "ffmpeg failed")
-    return {"file": "renders/" + name + ".mp4", "path": out, "bytes": os.path.getsize(out)}
-
-
-class Master:
-    def __init__(self):
+class Render:
+    def __init__(self, body: dict):
+        self.t0, self.t1, self.fps = render_range(body)
+        self.audio = song_audio(body.get("song"))
+        self.fade = fade_args(body, self.t0)
+        self.name = safe_name(body.get("name"), "render")
+        self.id = secrets.token_hex(8)
+        self.folder = os.path.join(FRAMES, RENDER_FOLDER + self.id)
         self.lock = threading.Lock()
-        self.proc: subprocess.Popen | None = None
-        self.log = None
-        self.w = self.h = self.frames = self.total = 0
-        self.out = self.name = ""
+        self.used = time.monotonic()
+        os.makedirs(self.folder)
 
-    def _error(self) -> str:
-        if not self.log:
-            return "ffmpeg stopped"
-        self.log.seek(0)
-        return self.log.read().decode(errors="replace")[-800:] or "ffmpeg stopped"
+    def file(self, name: str) -> str:
+        return os.path.join(self.folder, name)
 
-    def _kill(self, keep: bool = False) -> None:
-        p = self.proc
-        if p and p.poll() is None:
-            if p.stdin:
-                with contextlib.suppress(OSError):
-                    p.stdin.close()
-            p.kill()
-            p.wait()
-        if self.log:
-            self.log.close()
-        if not keep and self.out:
-            remove_quietly(self.out)
-        self.proc, self.log, self.out, self.name = None, None, "", ""
+    def sound(self) -> list[str]:
+        cut = ["-ss", f"{self.t0:.3f}", "-t", f"{self.t1 - self.t0:.3f}"]
+        return [*cut, "-i", self.audio, "-map", "0:v", "-map", "1:a"]
 
-    def abort(self) -> dict:
-        with self.lock:
-            self._kill()
-        return {"ok": True}
+    def publish(self, *endings: str) -> list[str]:
+        with LOCK:
+            name = free_name(RENDERS, self.name, endings)
+            finished = [os.path.join(RENDERS, name + ending) for ending in endings]
+            for ending, path in zip(endings, finished, strict=True):
+                shutil.move(self.file("movie" + ending), path)
+        return finished
 
-    def start(self, body: dict) -> dict:
-        t0, t1, fps = render_range(body)
+    def receive(self, h: "Handler", number: int) -> None:
+        raise NotImplementedError
+
+    def finish(self) -> dict:
+        raise NotImplementedError
+
+    def close(self) -> None:
+        shutil.rmtree(self.folder, ignore_errors=True)
+
+
+class MovieRender(Render):
+    def receive(self, h: "Handler", number: int) -> None:
+        n = h.length()
+        if not 0 < n <= MAX_FRAME_BYTES:
+            raise HttpError(400, "bad frame")
+        frame = self.file(f"{number:05d}.jpg")
+        h.receive_file(frame + ".part", n)
+        os.replace(frame + ".part", frame)
+
+    def finish(self) -> dict:
+        r = run(
+            ffmpeg(
+                "-framerate",
+                str(self.fps),
+                "-i",
+                self.file("%05d.jpg"),
+                *self.sound(),
+                "-vf",
+                TO709,
+                "-c:v",
+                "libx264",
+                "-preset",
+                "medium",
+                "-crf",
+                "16",
+                "-pix_fmt",
+                "yuv420p",
+                *self.fade,
+                "-c:a",
+                "aac",
+                "-b:a",
+                "256k",
+                "-shortest",
+                "-movflags",
+                "+faststart",
+                self.file("movie.mp4"),
+            )
+        )
+        if r.returncode != 0:
+            raise RuntimeError(r.stderr[-800:] or "ffmpeg failed")
+        return {"path": self.publish(".mp4")[0]}
+
+
+class MasterRender(Render):
+    def __init__(self, body: dict):
+        super().__init__(body)
+        try:
+            self.start(body)
+        except BaseException:
+            super().close()
+            raise
+
+    def start(self, body: dict) -> None:
         try:
             w, h = int(body["w"]), int(body["h"])
         except (KeyError, TypeError, ValueError) as e:
             raise HttpError(400, f"a master needs w and h ({e})") from e
         if not (16 <= w <= 8192 and 16 <= h <= 8192 and w % 2 == 0 and h % 2 == 0):
             raise HttpError(400, "w and h must be even and 16-8192")
-        name = safe_name(body.get("name", "master"), "master")
-        total = max(1, round((t1 - t0) * fps))
+        total = max(1, round((self.t1 - self.t0) * self.fps))
         need = total * 0.95e6 * (w * h) / (1080 * 1920) + 2e9
         free = shutil.disk_usage(RENDERS).free
         if free < need:
             raise HttpError(
                 507, f"not enough disk space: the master needs about {need / 1e9:.1f} GB, {free / 1e9:.1f} GB is free"
             )
-        out = os.path.join(RENDERS, name + ".mov")
-        with self.lock:
-            self._kill()
-            self.log = tempfile.TemporaryFile()
-            self.proc = subprocess.Popen(
-                ffmpeg(
-                    "-f",
-                    "rawvideo",
-                    "-pix_fmt",
-                    "rgb48le",
-                    "-s",
-                    f"{w}x{h}",
-                    "-r",
-                    str(fps),
-                    "-i",
-                    "-",
-                    "-ss",
-                    f"{t0:.3f}",
-                    "-t",
-                    f"{t1 - t0:.3f}",
-                    "-i",
-                    song_audio(body.get("song")),
-                    "-map",
-                    "0:v",
-                    "-map",
-                    "1:a",
-                    "-vf",
-                    TO709,
-                    "-c:v",
-                    "prores_ks",
-                    "-profile:v",
-                    "3",
-                    "-pix_fmt",
-                    "yuv422p10le",
-                    "-vendor",
-                    "apl0",
-                    *fade_args(body, t0),
-                    "-c:a",
-                    "pcm_s16le",
-                    "-shortest",
-                    out,
-                ),
-                stdin=subprocess.PIPE,
-                stdout=subprocess.DEVNULL,
-                stderr=self.log,
+        self.frame_bytes = w * h * 6
+        self.frames = 0
+        self.log = tempfile.TemporaryFile()
+        self.proc = subprocess.Popen(
+            ffmpeg(
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "rgb48le",
+                "-s",
+                f"{w}x{h}",
+                "-r",
+                str(self.fps),
+                "-i",
+                "-",
+                *self.sound(),
+                "-vf",
+                TO709,
+                "-c:v",
+                "prores_ks",
+                "-profile:v",
+                "3",
+                "-pix_fmt",
+                "yuv422p10le",
+                "-vendor",
+                "apl0",
+                *self.fade,
+                "-c:a",
+                "pcm_s16le",
+                "-shortest",
+                self.file("movie.mov"),
+            ),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=self.log,
+        )
+        self.pipe = typing.cast(typing.IO[bytes], self.proc.stdin)
+
+    def problem(self) -> str:
+        self.log.seek(0)
+        return self.log.read().decode(errors="replace")[-800:] or "ffmpeg stopped"
+
+    def receive(self, h: "Handler", number: int) -> None:
+        n = h.length()
+        if n != self.frame_bytes:
+            raise HttpError(400, f"a master frame must be {self.frame_bytes} bytes")
+        if number != self.frames:
+            raise HttpError(409, f"frame {self.frames} is next, not {number}")
+        try:
+            h.stream_body(self.pipe, n)
+        except (OSError, ConnectionError, HttpError) as e:
+            reason = self.problem() if self.proc.poll() is not None else str(e)
+            self.proc.kill()
+            raise HttpError(500, reason) from e
+        self.frames += 1
+
+    def finish(self) -> dict:
+        self.pipe.close()
+        if self.proc.wait() != 0:
+            raise RuntimeError(self.problem())
+        r = run(
+            ffmpeg(
+                "-i",
+                self.file("movie.mov"),
+                "-vf",
+                "scale=out_color_matrix=bt709:out_range=tv:in_color_matrix=bt709:in_range=tv," + TAG709,
+                "-c:v",
+                "libx264",
+                "-preset",
+                "slow",
+                "-crf",
+                "14",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "320k",
+                "-movflags",
+                "+faststart",
+                self.file("movie.mp4"),
             )
-            self.w, self.h, self.frames, self.total, self.out, self.name = w, h, 0, total, out, name
-        return {"ok": True, "out": out, "frames": total, "estimate_gb": round(need / 1e9, 1)}
+        )
+        if r.returncode != 0:
+            return {"path": self.publish(".mov")[0], "delivery_error": r.stderr[-500:] or "ffmpeg failed"}
+        master, delivery = self.publish(".mov", ".mp4")
+        return {"path": master, "delivery": delivery}
 
-    def frame(self, h: "Handler", n: int) -> dict:
-        with self.lock:
-            p = self.proc
-            if not p or p.stdin is None:
-                raise HttpError(409, "no master render is running")
-            if n != self.w * self.h * 6:
-                raise HttpError(400, f"a frame must be {self.w}x{self.h} rgb48 ({self.w * self.h * 6} bytes)")
-            try:
-                h.stream_body(p.stdin, n)
-            except (OSError, ConnectionError, HttpError) as e:
-                err = self._error() if p.poll() is not None else str(e)
-                self._kill()
-                raise HttpError(500, err) from e
-            self.frames += 1
-            return {"frames": self.frames}
-
-    def finish(self, body: dict) -> dict:
-        with self.lock:
-            p = self.proc
-            if not p or p.stdin is None:
-                raise HttpError(409, "no master render is running")
-            p.stdin.close()
-            if p.wait() != 0:
-                err = self._error()
-                self._kill()
-                raise RuntimeError(err)
-            out, name = self.out, self.name
-            self._kill(keep=True)
-        res: dict = {"path": out, "bytes": os.path.getsize(out)}
-        if body.get("delivery", True):
-            mp4 = os.path.join(RENDERS, name + ".mp4")
-            r = run(
-                ffmpeg(
-                    "-i",
-                    out,
-                    "-vf",
-                    "scale=out_color_matrix=bt709:out_range=tv:in_color_matrix=bt709:in_range=tv," + TAG709,
-                    "-c:v",
-                    "libx264",
-                    "-preset",
-                    "slow",
-                    "-crf",
-                    "14",
-                    "-pix_fmt",
-                    "yuv420p",
-                    "-c:a",
-                    "aac",
-                    "-b:a",
-                    "320k",
-                    "-movflags",
-                    "+faststart",
-                    mp4,
-                )
-            )
-            if r.returncode != 0:
-                res["delivery_error"] = r.stderr[-500:] or "ffmpeg failed"
-            else:
-                res["delivery"] = mp4
-        return res
+    def close(self) -> None:
+        if self.proc.poll() is None:
+            with contextlib.suppress(OSError):
+                self.pipe.close()
+            self.proc.kill()
+            self.proc.wait()
+        self.log.close()
+        super().close()
 
 
-MASTER = Master()
+RENDER_KINDS = {"h264": MovieRender, "prores": MasterRender}
+OPEN_RENDERS: dict[str, Render] = {}
+
+
+def open_render(body: dict) -> str:
+    kind = RENDER_KINDS.get(body.get("output"))
+    if not kind:
+        raise HttpError(400, "a render's output is h264 or prores")
+    with LOCK:
+        idle = [r.id for r in OPEN_RENDERS.values() if time.monotonic() - r.used > RENDER_IDLE_S]
+    for rid in idle:
+        close_render(rid)
+    render = kind(body)
+    with LOCK:
+        OPEN_RENDERS[render.id] = render
+    return render.id
+
+
+def close_render(rid: str) -> None:
+    with LOCK:
+        render = OPEN_RENDERS.pop(rid, None)
+    if render:
+        with render.lock:
+            render.close()
+
+
+@contextlib.contextmanager
+def using_render(rid: str):
+    with LOCK:
+        render = OPEN_RENDERS.get(rid)
+    if not render:
+        raise HttpError(404, "this render is closed: start it again")
+    with render.lock:
+        render.used = math.inf
+        try:
+            yield render
+        finally:
+            render.used = time.monotonic()
 
 
 def host_of(value: str) -> str:
@@ -922,7 +968,7 @@ def get_songs(h: Handler):
 
 def put_frame(h: Handler, num: str):
     n = h.length()
-    if not 0 < n <= 30_000_000:
+    if not 0 < n <= MAX_FRAME_BYTES:
         raise HttpError(400, "bad frame")
     final = os.path.join(FRAMES, num + ".jpg")
     tmp = final + ".part"
@@ -931,33 +977,26 @@ def put_frame(h: Handler, num: str):
     return 201, {"ok": True}
 
 
-def post_clear(h: Handler):
-    k = 0
-    for f in os.listdir(FRAMES):
-        if FRAME_FILE.match(f) or f.endswith(".jpg.part"):
-            os.remove(os.path.join(FRAMES, f))
-            k += 1
-    return 200, {"removed": k}
+def post_render(h: Handler):
+    return 201, {"id": open_render(h.read_json())}
 
 
-def post_encode(h: Handler):
-    return 200, encode(h.read_json())
+def put_render_frame(h: Handler, rid: str, number: str):
+    with using_render(rid) as render:
+        render.receive(h, int(number))
+    return 201, {"ok": True}
 
 
-def post_master_start(h: Handler):
-    return 200, MASTER.start(h.read_json())
+def post_render_finish(h: Handler, rid: str):
+    with using_render(rid) as render:
+        movie = render.finish()
+    close_render(rid)
+    return 200, movie
 
 
-def put_master_frame(h: Handler):
-    return 201, MASTER.frame(h, h.length())
-
-
-def post_master_finish(h: Handler):
-    return 200, MASTER.finish(h.read_json())
-
-
-def post_master_abort(h: Handler):
-    return 200, MASTER.abort()
+def delete_render(h: Handler, rid: str):
+    close_render(rid)
+    return 200, {"ok": True}
 
 
 def post_media_upload(h: Handler):
@@ -1125,10 +1164,7 @@ def delete_song(h: Handler, sid: str):
     with LOCK:
         if not os.path.isdir(folder):
             raise HttpError(404, "no such song")
-        dst = os.path.join(SONGS_DIR, "_removed", sid)
-        shutil.rmtree(dst, ignore_errors=True)
-        os.makedirs(os.path.dirname(dst), exist_ok=True)
-        shutil.move(folder, dst)
+        move_to_trash(folder, os.path.join(SONGS_DIR, "_removed"))
         return 200, list_songs()
 
 
@@ -1232,6 +1268,7 @@ def post_version_restore(h: Handler, pid: str, vid: str):
 
 
 MEDIA_ID = r"([A-Za-z0-9_\-]+)"
+RENDER_ID = r"([0-9a-f]{16})"
 LIBRARY_SLUG = r"([a-z0-9][a-z0-9_\-]{0,40})"
 VERSION_ID = r"(\d{1,16})"
 ROUTES = [
@@ -1241,12 +1278,10 @@ ROUTES = [
         ("GET", r"/api/jobs", get_jobs),
         ("GET", r"/api/songs", get_songs),
         ("PUT", r"/frames/(\d{5})\.jpg", put_frame),
-        ("POST", r"/clear", post_clear),
-        ("POST", r"/encode", post_encode),
-        ("POST", r"/master/start", post_master_start),
-        ("PUT", r"/master/frame", put_master_frame),
-        ("POST", r"/master/finish", post_master_finish),
-        ("POST", r"/master/abort", post_master_abort),
+        ("POST", r"/api/renders", post_render),
+        ("PUT", rf"/api/renders/{RENDER_ID}/frames/(\d+)", put_render_frame),
+        ("POST", rf"/api/renders/{RENDER_ID}/finish", post_render_finish),
+        ("DELETE", rf"/api/renders/{RENDER_ID}", delete_render),
         ("POST", r"/api/media/upload", post_media_upload),
         ("PATCH", rf"/api/media/{MEDIA_ID}", patch_media),
         ("DELETE", rf"/api/media/{MEDIA_ID}", delete_media),
@@ -1295,6 +1330,9 @@ def main() -> None:
             if attempt == 19:
                 sys.exit(f"port {port} is in use: is the studio already running? ({e})")
             time.sleep(0.5)
+    for left in os.scandir(FRAMES):
+        if left.is_dir() and left.name.startswith(RENDER_FOLDER):
+            shutil.rmtree(left.path, ignore_errors=True)
     threading.Thread(target=depth_worker, daemon=True).start()
     print(f"studio server on http://127.0.0.1:{port}/", flush=True)
     httpd.serve_forever()

@@ -657,6 +657,21 @@ select {
   font-family: var(--mono);
 }
 
+.render-silent {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  color: var(--orange);
+  font-size: 11.5px;
+}
+.render-silent span {
+  flex: 1;
+}
+.render-silent .tb {
+  flex: none;
+}
+
 .media-tab {
   position: relative;
   min-height: calc(100% - 37px);

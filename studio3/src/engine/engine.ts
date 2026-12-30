@@ -594,6 +594,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       gl.uniform4fv(pr.u('uFxP'), frameState.fxP);
       gl.uniform4fv(pr.u('uFlow'), frameState.flow);
       gl.uniform3f(pr.u('uFxCol'), ...transitionColour(compiled.accent, frameState.fxAccent));
+      gl.uniform2f(pr.u('uOwnColour'), frameState.ownColour[0], frameState.ownColour[1]);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
     evalEmitter(e, slot, compiled, t, src, wholePicture) {

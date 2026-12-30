@@ -1,8 +1,12 @@
 import {
+  BACKGROUND_FLIGHT_OPACITY,
+  BURST_PHOTO_OPACITY,
+  FLIGHT_VIVIDNESS,
   FRONT_DEPTH_KERNEL_RADIUS,
   LIFE_CURVE_SAMPLES,
   MAX_SHAFTS,
   PLANE_HALF_WIDTH,
+  RACK_TUNING,
   TABLE_HZ,
   TARGET_WIDTH,
   TORNADO_TUNING,
@@ -107,7 +111,7 @@ uniform float uMaskOcc;
 uniform vec2 uHasMask;
 
 uniform float uSame,uCalm;
-uniform int uFx; uniform vec4 uFxP[2],uFlow[3]; uniform vec3 uFxCol;
+uniform int uFx; uniform vec4 uFxP[2],uFlow[3]; uniform vec3 uFxCol; uniform vec2 uOwnColour;
 const int FX_BEAM=${TRANSITION_FX.beam},FX_GUST=${TRANSITION_FX.gust},FX_TORNADO=${TRANSITION_FX.tornado},FX_CO2=${TRANSITION_FX.co2};
 const int FX_PUSH=${TRANSITION_FX.push},FX_SMOKE=${TRANSITION_FX.smoke},FX_INK=${TRANSITION_FX.ink},FX_EMBER=${TRANSITION_FX.filmburn},FX_RACK=${TRANSITION_FX.rack};
 const int FALL_SAMPLES=${LIFE_CURVE_SAMPLES};
@@ -168,6 +172,7 @@ float beamAngle(vec3 q){ vec2 s=onPlane(q,uFxP[1].w); return atan(s.x-uFxP[0].x,
 float jetGap(vec3 q){ q.xy=onPlane(q,uFxP[1].z); float u=q.x/(1.0+uFxP[0].z*max(q.y-uFxP[1].x,0.0));
   float k=clamp(floor((u-uFxP[0].x)/uFxP[0].y+0.5),0.0,uFxP[0].w-1.0); return abs(u-uFxP[0].x-k*uFxP[0].y)/uFxP[0].y; }
 vec3 funnel(vec3 q,float k,float spread,float lift,float sense){
+  lift=mix(lift,clamp(0.5*(q.y+1.0),0.0,1.0),${TORNADO_TUNING.photoLayering.toFixed(3)}*(sense>0.0?uOwnColour.x:uOwnColour.y));
   vec2 rel=vec2(q.x-uFxP[0].x,q.z-uFxP[0].y);
   float pull=smoothstep(0.0,0.4,k), ride=mix(uFxP[1].x,uFxP[1].y,sqrt(lift));
   float h=mix(q.y,ride,pull)+0.2*k+uFxP[0].w*smoothstep(0.65,1.0,k)*(0.6+0.8*lift), hn=clamp((h-uFxP[1].x)/(uFxP[1].y-uFxP[1].x),0.0,1.0);
@@ -239,7 +244,7 @@ void main(){
     if(uFx==FX_INK) oA=structureOrder(qa,ca,1.0);
     else if(uFx==FX_EMBER) oA=burnFront(qa);
     else if(uFx==FX_PUSH) oA=0.6*oA+0.4*structureOrder(qa,ca,1.0);
-    else if(uFx==FX_RACK) oA=0.45+0.1*oA; }
+    else if(uFx==FX_RACK) oA=${RACK_TUNING.swapFrom.toFixed(3)}+${RACK_TUNING.swapSpread.toFixed(3)}*oA; }
   float deb=step(r8,uDebris), m, fl, ign, side=1.0, gsel, vis, flag, smul, cr=0.0, flightAge=0.0, flightWeight=0.0, flightColorWeight=0.0, flowSpeed=0.0, flowSwirl=0.0, fxRim=0.0, fxBokeh=0.0;
   vec3 p, col, rest;
   if(uMode==0){
@@ -255,7 +260,7 @@ void main(){
     if(uFx==FX_INK) oB=structureOrder(qb,cb,0.0);
     else if(uFx==FX_EMBER) oB=burnFront(qb);
     else if(uFx==FX_PUSH) oB=0.6*oB+0.4*structureOrder(qb,cb,0.0);
-    else if(uFx==FX_RACK) oB=0.45+0.1*oB;
+    else if(uFx==FX_RACK) oB=${RACK_TUNING.swapFrom.toFixed(3)}+${RACK_TUNING.swapSpread.toFixed(3)}*oB;
 
     float Lo=uLo, sO=max(1.0-Lo-uHand-0.02,0.05), aO=oA*sO, mo=clamp((uMix-aO)/Lo,0.0,1.0);
     float aIn=oB*sO+uHand, aG=aO+0.6*Lo; bool onTime=hh(fi*0.2617+19.3)<0.5;
@@ -394,11 +399,14 @@ void main(){
   float ig=clamp(ign*uIgn,0.0,1.5)*(1.0-dustW);
   if(ig>0.001) lin=mix(lin,mix(uAcc*1.3,vec3(1.0,0.93,0.86),step(0.7,r3)*deb)*(l*1.6+0.02),clamp(ig*0.8,0.0,0.85));
   float crl=clamp(cr*uCrest,0.0,1.5)*(1.0-dustW);
-  if(crl>0.001) lin=mix(lin,uFxCol*(l*1.3+0.04),clamp(crl*0.6,0.0,0.7));
-  float fxTint=0.0, fxBoost=0.0;
-  if(uFx==FX_BEAM){ float off=(beamAngle(rest)-uFxP[1].x)/uFxP[1].y, hit=exp(-off*off)*uFxP[1].z*(1.0-dustW); fxTint=0.85*hit; fxBoost=2.2*hit; }
-  else if(uFx==FX_GUST) fxTint=0.5*smoothstep(0.0,0.3,flightAge)*(1.0-dustW);
-  else if(uFx==FX_TORNADO){ float inFunnel=smoothstep(0.0,0.4,flightAge)*(1.0-dustW); fxTint=0.6*inFunnel; alpha*=mix(1.0,mix(${TORNADO_TUNING.debrisOpacity.toFixed(3)},1.0,deb),inFunnel); }
+  float own=mix(uOwnColour.x,uOwnColour.y,gsel)*(1.0-dustW); vec3 fxCol=mix(uFxCol,lin/max(l,0.02),own);
+  if(crl>0.001) lin=mix(lin,fxCol*(l*1.3+0.04),clamp(crl*0.6,0.0,0.7));
+  float fxTint=0.0, fxBoost=0.0, inAir=(1.0-dustW)*smoothstep(0.0,0.3,flightAge), blown=min(uBurst,1.0)*own, vivid=blown;
+  float landing=smoothstep(0.0,0.12,flightAge)*(uFx==FX_TORNADO?1.0-smoothstep(0.15,0.4,flightAge):1.0);
+  alpha*=mix(1.0,${BURST_PHOTO_OPACITY.toFixed(3)},blown)*mix(1.0,${BACKGROUND_FLIGHT_OPACITY.toFixed(3)},own*float(uFx!=0)*(1.0-subjectW)*landing);
+  if(uFx==FX_BEAM){ float off=(beamAngle(rest)-uFxP[1].x)/uFxP[1].y, hit=exp(-off*off)*uFxP[1].z*(1.0-dustW); lin=mix(lin,uFxCol*(l*1.3+0.25),0.85*hit); fxBoost=2.2*hit; vivid=inAir*(1.0-hit)*own; }
+  else if(uFx==FX_GUST){ fxTint=0.5*inAir; vivid=inAir*own; alpha*=1.0-0.4*vivid; }
+  else if(uFx==FX_TORNADO){ float inFunnel=smoothstep(0.0,mix(0.4,0.15,own),flightAge)*(1.0-dustW); fxTint=0.6*inFunnel; vivid=${TORNADO_TUNING.photoVividness.toFixed(3)}*inFunnel*own; alpha*=mix(1.0,mix(${TORNADO_TUNING.debrisOpacity.toFixed(3)},1.0,deb)*mix(1.0,${TORNADO_TUNING.photoOpacity.toFixed(3)},own),inFunnel); }
   else if(uFx==FX_INK){ float inFlow=(1.0-dustW)*smoothstep(0.0,0.2,flightAge);
     vec3 own=pow(max(mix(ca,cb,gsel),vec3(0.0)),vec3(2.2)); alpha*=mix(1.0,smoothstep(0.015,0.12,dot(own,vec3(0.2126,0.7152,0.0722))),inFlow); smul*=1.0-0.35*inFlow; fxBoost=inFlow*(0.6+1.2*flowSpeed+0.06*min(flowSwirl,12.0));
     lin+=vec3(1.0,0.97,0.94)*step(0.985,r9)*smoothstep(3.0,9.0,flowSwirl)*inFlow*(0.4+l); }
@@ -408,10 +416,11 @@ void main(){
     lin=mix(lin,hot*(0.3+1.0*heat),smoothstep(0.0,0.3,heat)); fxBoost=heat*heat*mix(0.3,2.2,ember); smul*=1.0+0.6*ember*released;
     alpha*=mix(1.0,mix(0.12,1.0,ember),released*smoothstep(0.15,0.5,flightAge));
     if(gsel>0.5) lin=mix(lin,vec3(1.0,0.8,0.6)*(l*2.0+0.1),0.3*smoothstep(0.6,1.0,flightAge)); }
-  else if(uFx==FX_PUSH){ float cloud=(1.0-dustW)*smoothstep(0.0,0.25,flightAge); lin=mix(lin,vec3(l)*vec3(1.0,0.98,0.96)*1.3+0.02,0.55*cloud); smul*=1.0+0.8*cloud; alpha*=1.0-0.35*cloud; fxBoost=cloud*0.4*flowSpeed; }
-  else if(uFx==FX_RACK){ fxBoost=3.5*fxBokeh*(1.0-dustW); smul*=1.0+1.5*fxBokeh; }
-  else if(uFx==FX_CO2){ fxTint=0.8*(1.0-smoothstep(0.0,0.3,jetGap(rest)))*smoothstep(0.0,0.4,flightAge)*(1.0-dustW); fxBoost=0.6*fxTint; }
-  if(fxTint>0.001) lin=mix(lin,uFxCol*(l*1.3+0.25),clamp(fxTint,0.0,0.92));
+  else if(uFx==FX_PUSH){ lin=mix(lin,fxCol*(l*1.3+0.02),0.55*inAir); vivid=inAir*own; smul*=1.0+0.8*inAir; alpha*=1.0-mix(0.35,0.65,own)*inAir; fxBoost=inAir*0.4*flowSpeed; }
+  else if(uFx==FX_RACK){ fxBoost=mix(3.5,1.5,own)*fxBokeh*(1.0-dustW); vivid=fxBokeh*own; smul*=1.0+1.5*fxBokeh; }
+  else if(uFx==FX_CO2){ fxTint=0.8*(1.0-smoothstep(0.0,0.3,jetGap(rest)))*smoothstep(0.0,0.4,flightAge)*(1.0-dustW); fxBoost=0.6*fxTint; vivid=inAir*own; alpha*=1.0-0.4*vivid; }
+  if(fxTint>0.001) lin=mix(lin,fxCol*(l*1.3+0.25*(1.0-own)),clamp(fxTint,0.0,0.92));
+  if(vivid>0.001) lin=max(mix(vec3(dot(lin,vec3(0.2126,0.7152,0.0722))),lin,1.0+${FLIGHT_VIVIDNESS.toFixed(3)}*vivid),vec3(0.0));
   if(uFx==FX_SMOKE){ float haze=smoothstep(0.0,0.5,flightAge)*(1.0-dustW); lin=mix(lin,vec3(l)*vec3(0.85,0.9,1.0)*0.45,0.8*haze); smul*=1.0+1.6*haze; alpha*=1.0-0.45*haze; }
   lin=mix(lin,mix(vec3(1.0,0.95,0.9)*1.1,uAcc*1.2,step(0.6,r3)),ring);
   float fth=mix(edgeF(A,uEdge.x,halfA),edgeF(B,uEdge.y,halfB),gsel);

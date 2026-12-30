@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 
 const logDiagnostics = process.env.REACT_COMPILER_LOG === '1';
-const serverPaths = ['/api', '/assets', '/frames', '/renders', '/clear', '/encode', '/master'];
+const serverPaths = ['/api', '/assets', '/frames', '/renders'];
 
 export default defineConfig({
   plugins: [
