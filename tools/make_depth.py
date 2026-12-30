@@ -54,10 +54,12 @@ def bake_person(photo: Image.Image, out_dir: str, photo_id: str) -> tuple[np.nda
     except Exception as error:
         return everything, {"ok": False, "why": f"{type(error).__name__}: {error}"}
     subject = alpha > SUBJECT_ALPHA
-    return subject if subject.mean() > SUBJECT_SHARE_MIN else everything, {"ok": True, "share": round(float(alpha.mean()), 3)}
+    person = {"ok": True, "share": round(float(alpha.mean()), 3)}
+    return subject if subject.mean() > SUBJECT_SHARE_MIN else everything, person
 
 
 def bake_geometry(photo: Image.Image, subject: np.ndarray, out_dir: str, photo_id: str) -> dict:
+    from face_shape import shape_faces
     from surface_relief import ReliefModel, sculpt
 
     closeness = run_alone(ReliefModel, photo)
@@ -65,7 +67,9 @@ def bake_geometry(photo: Image.Image, subject: np.ndarray, out_dir: str, photo_i
     from scene_geometry import GeometryModel
 
     scene = run_alone(GeometryModel, photo)
-    inverse = 1 / sculpt(scene.metres, scene.normal, scene.focal_pixels, closeness, subject)
+    sculpted = sculpt(scene.metres, scene.normal, scene.focal_pixels, closeness, subject)
+    metres = shape_faces(sculpted, scene.focal_pixels, np.asarray(photo), subject)
+    inverse = 1 / metres
     farthest, nearest = np.percentile(inverse, INVERSE_DEPTH_PERCENTILES)
     save_depth(np.clip((inverse - farthest) / (nearest - farthest), 0, 1), out_dir, photo_id)
     geometry = {"a": float(nearest - farthest), "b": float(farthest), "fpx": scene.focal_pixels}
