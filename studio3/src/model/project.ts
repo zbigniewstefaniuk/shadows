@@ -28,7 +28,7 @@ import {
   readColorStops,
   readFallOff,
   readSizeCurve,
-} from './lifeCurves.ts';
+} from './life-curves.ts';
 import { defaultElement, elementSubject, readSubject } from './elements.ts';
 import { clamp, dropStarts, type Section } from './song.ts';
 import type {

@@ -1,10 +1,10 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { useLayoutEffect } from 'react';
-import { enterProject } from '../app/openProject.ts';
+import { enterProject } from '../app/open-project.ts';
 import { useStudio } from '../store.ts';
-import { Editor } from '../ui/Editor.tsx';
+import { Editor } from '../ui/editor.tsx';
 
-const openProjectCode = () => import('../app/openProject.ts');
+const openProjectCode = () => import('../app/open-project.ts');
 
 export const Route = createFileRoute('/projects/$projectId')({
   loader: {

@@ -1,10 +1,10 @@
 import { DEFAULT_ACCENT, NEBULA_SUBJECT } from '../constants.ts';
 import type { TargetData } from '../engine/engine.ts';
 import { elementOf, missingMedia } from '../model/elements.ts';
-import { hexToRgb } from '../model/lifeCurves.ts';
+import { hexToRgb } from '../model/life-curves.ts';
 import type { ClipElement, MediaItem, Rgb } from '../model/types.ts';
-import { buildInWorker } from './targetPool.ts';
-import type { TargetRecipe } from './targetWorker.ts';
+import { buildInWorker } from './target-pool.ts';
+import type { TargetRecipe } from './target-worker.ts';
 import { getVideo } from './video.ts';
 
 export { forgetVideo } from './video.ts';

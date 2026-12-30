@@ -1,6 +1,6 @@
 import { ensureKeyIds } from '../helpers.ts';
 import { TIMELINE_HEIGHT } from '../../constants.ts';
-import { rememberedLayout } from '../viewMemory.ts';
+import { rememberedLayout } from '../view-memory.ts';
 import type { EditorSlice, StudioSlice } from '../types.ts';
 
 export const editorSlice: StudioSlice<EditorSlice> = set => ({

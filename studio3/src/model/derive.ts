@@ -4,7 +4,7 @@ import { evalKeys, trackFrom, type Lerpable } from './ease.ts';
 import { LOOKS } from './project.ts';
 import type { Clip, Emitter, Project, Rgb, TransKind, Vec3 } from './types.ts';
 import { applyTransition, variationFor, type Variation } from './transitions.ts';
-import { bakeColors, compileFallOff, type BakedColors, type CompiledFallOff } from './lifeCurves.ts';
+import { bakeColors, compileFallOff, type BakedColors, type CompiledFallOff } from './life-curves.ts';
 import { buildCameraPath, buildTargetFlight, cameraInImage, type CameraPose } from './camera.ts';
 import {
   AIR_RADIUS,

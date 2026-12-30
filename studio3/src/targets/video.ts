@@ -1,6 +1,6 @@
 import type { TargetVideo } from '../engine/engine.ts';
 import type { MediaItem } from '../model/types.ts';
-import type { RgbdInfo } from './videoPlane.ts';
+import type { RgbdInfo } from './video-plane.ts';
 
 interface LoadedVideo extends TargetVideo {
   rgbd: RgbdInfo | null;

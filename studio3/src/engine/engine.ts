@@ -16,7 +16,7 @@ import { TRANSITION_FX } from '../model/transitions.ts';
 import { clamp } from '../model/song.ts';
 import type { Compiled, CompiledEmitter, FrameState } from '../model/derive.ts';
 import type { EmitterType, Emitter, Scene } from '../model/types.ts';
-import { hexToLinear } from '../model/lifeCurves.ts';
+import { hexToLinear } from '../model/life-curves.ts';
 import type { CamMats } from './frame.ts';
 import {
   COVERAGE_EVENING,

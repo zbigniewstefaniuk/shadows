@@ -18,10 +18,10 @@ import { formatPreset } from './model/project.ts';
 import { isElementSubject, LOGO_EMITTER_SUBJECT, usesMedia } from './model/elements.ts';
 import { queryClient } from './server/client.ts';
 import { mediaNow, mediaQuery } from './server/media.ts';
-import { startFrameUploads } from './server/frameUploads.ts';
+import { startFrameUploads } from './server/frame-uploads.ts';
 import { request, send, withJson } from './server/request.ts';
 import { errMsg } from './util.ts';
-import { followDepthJobs } from './app/depthJobs.ts';
+import { followDepthJobs } from './app/depth-jobs.ts';
 import { notices, reportProblem } from './app/notices.ts';
 import {
   BASE_PARTICLES,

@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { NewProjectPage } from '../ui/projects/NewProjectPage.tsx';
+import { NewProjectPage } from '../ui/projects/new-project-page.tsx';
 
 interface NewProjectSearch {
   song?: string;

@@ -2,7 +2,7 @@ import type { StateCreator } from 'zustand';
 import type { ClipSpot, CopiedClip } from '../model/arrange.ts';
 import type { EmitterPreset } from '../model/project.ts';
 import type { EasePreset } from '../model/ease.ts';
-import type { ProjectOrder } from '../model/projectList.ts';
+import type { ProjectOrder } from '../model/project-list.ts';
 import type { SnapTarget } from '../model/snapping.ts';
 import type {
   Clip,
@@ -19,7 +19,7 @@ import type {
   Transition,
 } from '../model/types.ts';
 import type { SaveStatus } from './persistence.ts';
-import type { Place } from './viewMemory.ts';
+import type { Place } from './view-memory.ts';
 
 export type Quality = 1 | 2 | 4;
 export type InspectorTab = 'selection' | 'physics' | 'look';

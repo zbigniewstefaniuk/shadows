@@ -11,7 +11,7 @@ import {
   SHAPE_CANVAS_SIZE,
 } from '../constants.ts';
 import type { Rgb } from '../model/types.ts';
-import type { DepthLayers } from './depthLayers.ts';
+import type { DepthLayers } from './depth-layers.ts';
 import { buildInverseCdf, dust, hash01, newTarget, sampleInverseCdf, setParticle } from './sampling.ts';
 
 const GLYPH = 2;

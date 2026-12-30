@@ -10,7 +10,7 @@ measures metres and the field of view, but its maps are less dependable (on p6 i
 used only for the SCALE: inverse depth 1/Z (1/m) is fitted as an affine function of the Large model's map,
     1/Z = a * dL + b          dL = <id>_depthL.png (16-bit, near = 1)
 robustly (outliers trimmed by 3 MAD, three rounds). The Large map keeps the shape; a, b and the focal length give the
-real distances. studio3/src/targets/depthLayers.ts (loadDepth, geoDepth) reads the json and the 16-bit map.
+real distances. studio3/src/targets/depth-layers.ts (loadDepth, geoDepth) reads the json and the 16-bit map.
 fpx = focal length in source pixels (Depth Pro's horizontal field of view over the photo's width).
 A photo without <id>_depthL.png gets one first (make_depth.Depth; its 8-bit <id>_depth.png is left alone).
 """

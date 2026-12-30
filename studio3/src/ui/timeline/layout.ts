@@ -1,6 +1,6 @@
 import { TIMELINE_LEFT, TIMELINE_PADDING } from '../../constants.ts';
 import { BAR_START, BAR_END } from '../../model/song.ts';
-import type { MenuEntry } from '../controls/ContextMenu.tsx';
+import type { MenuEntry } from '../controls/context-menu.tsx';
 
 export type NumFn = (v: number) => number;
 export interface ClientPoint {

@@ -3,7 +3,7 @@ import { BAR, BEAT } from '../model/song.ts';
 import type { Engine, GpuTarget } from './engine.ts';
 import type { Compiled } from '../model/derive.ts';
 import type { MediaItem, Rgb } from '../model/types.ts';
-import { playedSpan, videoDuration } from '../model/videoTrim.ts';
+import { playedSpan, videoDuration } from '../model/video-trim.ts';
 import { NEBULA_SUBJECT } from '../constants.ts';
 import { errMsg } from '../util.ts';
 import { buildTarget, forgetVideo, isMissing, setTargetAccent as setAccent, setTargetMedia } from '../targets/index.ts';

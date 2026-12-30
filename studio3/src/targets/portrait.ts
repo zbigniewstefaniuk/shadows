@@ -18,7 +18,7 @@ import {
   PORTRAIT_OVERSCAN,
   VOLUME_DENSITY,
 } from '../constants.ts';
-import { coverDepth, depthLayers, type FrameGeo, type LoadedDepth } from './depthLayers.ts';
+import { coverDepth, depthLayers, type FrameGeo, type LoadedDepth } from './depth-layers.ts';
 import { buildInverseCdf, coverPixels, hash01, newTarget, sampleInverseCdf, setParticle } from './sampling.ts';
 
 const mirrorIndex = (q: number, size: number): number => {

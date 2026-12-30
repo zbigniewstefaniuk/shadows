@@ -9,7 +9,7 @@ import { editorSlice } from './store/slices/editor.ts';
 import { emittersSlice } from './store/slices/emitters.ts';
 import { historySlice } from './store/slices/history.ts';
 import { keyframesSlice } from './store/slices/keyframes.ts';
-import { motionPresetsSlice } from './store/slices/motionPresets.ts';
+import { motionPresetsSlice } from './store/slices/motion-presets.ts';
 import { paramsSlice } from './store/slices/params.ts';
 import type { StudioState } from './store/types.ts';
 
