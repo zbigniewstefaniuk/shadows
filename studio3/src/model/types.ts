@@ -19,7 +19,9 @@ export type TransKind =
   | 'filmburn'
   | 'push'
   | 'smoke'
-  | 'ink';
+  | 'ink'
+  | 'crumble'
+  | 'whirl';
 export type CameraMove =
   | 'drift'
   | 'push'

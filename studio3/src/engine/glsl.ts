@@ -3,6 +3,7 @@ import {
   BURST_PHOTO_OPACITY,
   COVERAGE_EVENING,
   COVERAGE_HEALING,
+  CRUMBLE_TUNING,
   FLIGHT_VIVIDNESS,
   FRONT_DEPTH_KERNEL_RADIUS,
   GOLDEN_ANGLE_RADIANS,
@@ -12,13 +13,21 @@ import {
   PICTURE_SHARPENING,
   PLANE_HALF_WIDTH,
   RACK_TUNING,
+  STRAND_COLORS,
   TABLE_HZ,
   TARGET_WIDTH,
   TORNADO_TUNING,
   VIDEO_DEPTH_SNAP_STEP,
   VIDEO_DEPTH_SNAP_TEXELS,
+  WHIRL_TUNING,
 } from '../constants.ts';
+import { hexToLinear } from '../model/life-curves.ts';
 import { TRANSITION_FX } from '../model/transitions.ts';
+
+const glslColour = (hex: string) =>
+  `vec3(${hexToLinear(hex)
+    .map(channel => channel.toFixed(4))
+    .join(',')})`;
 
 const NOISE = `
 vec3 mod289(vec3 x){return x-floor(x*(1.0/289.0))*289.0;}
@@ -115,9 +124,9 @@ uniform float uMaskOcc;
 uniform vec2 uHasMask;
 
 uniform float uSame,uCalm;
-${effect} uniform vec4 uFxP[2],uFlow[3]; uniform vec3 uFxCol; uniform vec2 uOwnColour;
+${effect} uniform vec4 uFxP[2],uFlow[3]; uniform vec3 uFxCol; uniform vec2 uOwnColour; uniform float uFxAccent;
 const int FX_BEAM=${TRANSITION_FX.beam},FX_GUST=${TRANSITION_FX.gust},FX_TORNADO=${TRANSITION_FX.tornado},FX_CO2=${TRANSITION_FX.co2};
-const int FX_PUSH=${TRANSITION_FX.push},FX_SMOKE=${TRANSITION_FX.smoke},FX_INK=${TRANSITION_FX.ink},FX_EMBER=${TRANSITION_FX.filmburn},FX_RACK=${TRANSITION_FX.rack};
+const int FX_PUSH=${TRANSITION_FX.push},FX_SMOKE=${TRANSITION_FX.smoke},FX_INK=${TRANSITION_FX.ink},FX_EMBER=${TRANSITION_FX.filmburn},FX_RACK=${TRANSITION_FX.rack},FX_CRUMBLE=${TRANSITION_FX.crumble},FX_WHIRL=${TRANSITION_FX.whirl};
 const int FALL_SAMPLES=${LIFE_CURVE_SAMPLES};
 uniform vec3 uFallCurves[FALL_SAMPLES],uFallOtherStops[FALL_SAMPLES],uFallFirstColor;
 uniform int uFallColor; uniform float uFallColorShare;
@@ -199,6 +208,25 @@ vec3 flowIn(vec3 q,float remain,float tau,float pace,out vec3 vel){
   float span=abs(remain), dir=sign(remain), h=max(uFlow[2].z,span/8.0), t=0.0; vec3 p=q, u=vec3(0.0);
   for(int j=0;j<8;j++){ if(t>=span) break; float dt=min(h,span-t); u=flowAt(p,tau-dir*t)*pace; p-=dir*u*dt; t+=dt; }
   vel=u; return p; }
+float evenRoll(int particle,uint stream){
+  uint state=(uint(particle)+stream*2654435769u)*747796405u+2891336453u, word=((state>>((state>>28u)+4u))^state)*277803737u;
+  return float(((word>>22u)^word)>>8u)/16777216.0; }
+float strandOf(vec3 q,out vec3 root){
+  vec3 cell=floor(q*${CRUMBLE_TUNING.strandsPerUnit.toFixed(2)}); float id=dot(cell,vec3(1.0,57.0,113.0))+uSeed;
+  root=(cell+vec3(hh(id*0.731+1.3),hh(id*0.817+4.7),hh(id*0.913+8.1)))/${CRUMBLE_TUNING.strandsPerUnit.toFixed(2)};
+  return hh(id*0.619+2.9); }
+vec3 strandColour(float tone){
+  return uFxAccent>0.5?uFxCol:tone<0.35?${glslColour(STRAND_COLORS.gold)}:tone<0.75?${glslColour(STRAND_COLORS.teal)}:${glslColour(STRAND_COLORS.ice)}; }
+vec3 whirl(vec3 q,float k,float anchor,vec3 dice){
+  float id=floor(dice.x*${WHIRL_TUNING.ribbons.toFixed(1)})+uSeed, slot=pow(dice.y,1.4), fibre=(floor(dice.z*${WHIRL_TUNING.fibres.toFixed(1)})+0.5)/${WHIRL_TUNING.fibres.toFixed(1)}-0.5, stray=fract(dice.z*${WHIRL_TUNING.fibres.toFixed(1)})-0.5;
+  vec2 lean=(vec2(hh(id*1.37+2.1),hh(id*2.11+5.7))*2.0-1.0)*${WHIRL_TUNING.lean.toFixed(2)};
+  vec3 axis=normalize(vec3(lean.x,1.0,lean.y)), right=normalize(cross(axis,vec3(0.0,0.0,1.0))), ahead=cross(right,axis), arm=q-uC;
+  float width=${WHIRL_TUNING.width.toFixed(2)}*(0.2+0.8*slot), spin=uFxP[0].y*(0.75+0.5*hh(id*4.3+7.7)), from=atan(dot(arm,ahead),dot(arm,right));
+  float orbit=mix(${WHIRL_TUNING.nearestOrbit.toFixed(2)},${WHIRL_TUNING.farthestOrbit.toFixed(2)},hh(id*3.71+9.3))+(fibre+0.05*stray)*width;
+  float meets=6.2831853*hh(id*5.9+3.3)-sign(spin)*slot*${WHIRL_TUNING.arc.toFixed(2)}+spin*anchor, turn=mod(meets-from+3.1415927,6.2831853)-3.1415927;
+  float angle=from+(turn+spin*(uMix-anchor))*k, reach=mix(length(vec2(dot(arm,right),dot(arm,ahead))),orbit,k);
+  float height=mix(dot(arm,axis),(hh(id*6.7+1.9)-0.5)*${WHIRL_TUNING.heightSpread.toFixed(2)}+0.05*sin(2.0*angle+id)+0.6*fibre*fibre*width+0.05*stray*width,k);
+  return uC+(right*cos(angle)+ahead*sin(angle))*reach+axis*height; }
 float settle(float x){ const float zeta=0.45, omega=6.5; float wd=omega*sqrt(1.0-zeta*zeta);
   return 1.0-exp(-zeta*omega*x)*(cos(wd*x)+zeta/sqrt(1.0-zeta*zeta)*sin(wd*x)); }
 float structureOrder(vec3 q,vec3 c,float backFirst){
@@ -232,7 +260,8 @@ void main(){
   float fi=float(i),r1=hh(fi*0.1031+1.7),r2=hh(fi*0.1173+3.1),r3=hh(fi*0.1379+5.3),r4=hh(fi*0.1559+7.9),r5=hh(fi*0.1733+9.1),r6=hh(fi*0.1913+11.3),r7=hh(fi*0.2087+13.1),r8=hh(fi*0.2269+15.7),r9=hh(fi*0.2441+17.9);
 
   float smA=CA.a*4.0, smB=CB.a*4.0;
-  vec3 qa=relief(A.xyz,smA,A.w,r9,bodyK(A.xyz,uMaskA,uHasMask.x),uEdge.x,uThick.x), qb=same?qa:relief(B.xyz,smB,B.w,r9,bodyK(B.xyz,uMaskB,uHasMask.y),uEdge.y,uThick.y);
+  float bodyA=bodyK(A.xyz,uMaskA,uHasMask.x);
+  vec3 qa=relief(A.xyz,smA,A.w,r9,bodyA,uEdge.x,uThick.x), qb=same?qa:relief(B.xyz,smB,B.w,r9,bodyK(B.xyz,uMaskB,uHasMask.y),uEdge.y,uThick.y);
 
   bool needO=uMode==1||(uMix>0.0&&uMix<1.0), needLift=uLift!=0.0||uLiftA!=0.0;
   float nA=0.5,oA=0.0;
@@ -241,10 +270,11 @@ void main(){
     float nAs=uSeed==0.0?nA:clamp(0.5+0.9*snoiseGrad(A.xyz*1.1+vec3(3.1,1.7,uSeed)).w,0.0,1.0);
     oA=clamp(mix(0.9*nAs+0.1*r1,sweepK(A.xyz),uSw.w),0.0,1.0);
     if(uDepthOrder>0.0) oA=mix(oA,0.3*oA+0.7*clamp((qa.z+1.0)/1.6,0.0,1.0),uDepthOrder);
-    if(uFx==FX_INK||uFx==FX_PUSH) oA=mix(oA,structureOrder(qa,ca,1.0),uFx==FX_INK?1.0:0.4);
+    if(uFx==FX_INK||uFx==FX_PUSH||uFx==FX_CRUMBLE) oA=mix(oA,structureOrder(qa,ca,1.0),uFx==FX_INK?1.0:uFx==FX_PUSH?0.4:${CRUMBLE_TUNING.raggedness.toFixed(2)});
     else if(uFx==FX_EMBER) oA=burnFront(qa);
-    else if(uFx==FX_RACK) oA=${RACK_TUNING.swapFrom.toFixed(3)}+${RACK_TUNING.swapSpread.toFixed(3)}*oA; }
-  float deb=step(r8,uDebris), m, fl, ign, side=1.0, gsel, vis, flag, smul, cr=0.0, flightAge=0.0, flightWeight=0.0, flightColorWeight=0.0, flowSpeed=0.0, flowSwirl=0.0, fxRim=0.0, fxBokeh=0.0;
+    else if(uFx==FX_RACK) oA=${RACK_TUNING.swapFrom.toFixed(3)}+${RACK_TUNING.swapSpread.toFixed(3)}*oA;
+    if(uFx==FX_CRUMBLE) oA*=mix(${(1 - CRUMBLE_TUNING.outlineLead).toFixed(2)},1.0,bodyA); }
+  float deb=step(r8,uDebris), m, fl, ign, side=1.0, gsel, vis, flag, smul, cr=0.0, flightAge=0.0, flightWeight=0.0, flightColorWeight=0.0, flowSpeed=0.0, flowSwirl=0.0, fxRim=0.0, fxBokeh=0.0, strandTone=0.0, inStrand=0.0;
   vec3 p, col, rest;
   if(uMode==0){
     m=clamp((uMix-oA*uStagger)/max(1.0-uStagger,0.001),0.0,1.0); m=m*m*(3.0-2.0*m);
@@ -256,46 +286,53 @@ void main(){
     float sB=sweepK(B.xyz); if(uFx==FX_CO2) sB=1.0-sB;
     float oB=clamp(mix(0.9*nBo+0.1*r1,sB,uSw.w),0.0,1.0);
     if(uDepthOrder>0.0) oB=mix(oB,0.3*oB+0.7*(1.0-clamp((qb.z+1.0)/1.6,0.0,1.0)),uDepthOrder);
-    if(uFx==FX_INK||uFx==FX_PUSH) oB=mix(oB,structureOrder(qb,cb,0.0),uFx==FX_INK?1.0:0.4);
+    if(uFx==FX_INK||uFx==FX_PUSH||uFx==FX_CRUMBLE) oB=mix(oB,structureOrder(qb,cb,0.0),uFx==FX_INK?1.0:uFx==FX_PUSH?0.4:${CRUMBLE_TUNING.raggedness.toFixed(2)});
     else if(uFx==FX_EMBER) oB=burnFront(qb);
     else if(uFx==FX_RACK) oB=${RACK_TUNING.swapFrom.toFixed(3)}+${RACK_TUNING.swapSpread.toFixed(3)}*oB;
 
+    bool gathers=(uFx==FX_CRUMBLE||uFx==FX_WHIRL)&&r7<uFxP[0].x;
+    if(gathers&&uFx==FX_WHIRL){ oA*=${WHIRL_TUNING.leavesWithin.toFixed(2)}; oB=mix(${WHIRL_TUNING.landsAfter.toFixed(2)},1.0,oB); }
     float Lo=uLo, sO=max(1.0-Lo-uHand-0.02,0.05), aO=oA*sO, mo=clamp((uMix-aO)/Lo,0.0,1.0);
-    float aIn=oB*sO+uHand, aG=aO+0.6*Lo; bool onTime=hh(fi*0.2617+19.3)<0.5;
+    float aIn=oB*sO+uHand, aG=aO+0.6*Lo; bool onTime=hh(fi*0.2617+19.3)<0.5&&!gathers;
     float aI=onTime?aIn:max(aIn,aG), Li=max(min(Lo,1.0-aI),0.05), mi=clamp((uMix-aI)/Li,0.0,1.0);
     if(mi<=0.0){
       rest=qa; p=qa;
-      bool flows=true; float leaves=aO, flown=mo*Lo, drag=0.06, pace=1.0;
+      bool flows=true; float leaves=aO, flown=mo*Lo, drag=0.06, pace=1.0; vec3 root=qa;
       if(uFx==FX_EMBER){ float ember=step(r7,uFxP[0].w); drag=mix(0.3,0.08,ember); pace=mix(0.5,1.2,ember); fxRim=mo>0.0?0.0:smoothstep(aO-uFxP[1].x,aO,uMix); }
       else if(uFx==FX_RACK&&r7<uFxP[0].x&&dot(ca,vec3(0.3,0.59,0.11))>0.45){ leaves=0.05+0.25*r6; flown=max(uMix-leaves,0.0); drag=uFlow[2].w; pace=0.6+0.8*r5; fxBokeh=smoothstep(leaves,leaves+0.12,uMix); }
       else if(uFx==FX_INK){ float stray=step(1.0-uFxP[0].x,r7); drag=mix(0.06,uFlow[2].w*(0.5+1.5*r6),stray); pace=mix(1.0,0.5+1.0*r5,stray); }
+      else if(uFx==FX_CRUMBLE){ drag=uFlow[2].w; pace=gathers?0.35+1.3*r5:0.2+0.7*r5; if(gathers) strandTone=strandOf(qa,root); }
       else flows=uFx==FX_PUSH;
-      if(flows){ vec3 v; p=flowOut(qa,flown*uFlow[2].y,uFlow[2].x+leaves*uFlow[2].y,drag,pace,v,flowSwirl); flowSpeed=length(v); if(uFx==FX_PUSH) p+=pushAxis()*uFxP[0].x*mo*mo; }
+      if(flows){ vec3 v; p=flowOut(root,flown*uFlow[2].y,uFlow[2].x+leaves*uFlow[2].y,drag,pace,v,flowSwirl); flowSpeed=length(v); if(uFx==FX_PUSH) p+=pushAxis()*uFxP[0].x*mo*mo; p+=(qa-root)*mix(1.0,${CRUMBLE_TUNING.tightness.toFixed(2)},smoothstep(0.0,0.45,mo)); }
       else if(uFx==FX_TORNADO) p=funnel(qa,mo,r2,r6,1.0);
       else if(uFx==FX_SMOKE) p=smokeDrift(qa,mo);
-      else if(mo>0.0&&uFl.w>0.0005) p+=flowD(qa,r4,deb)*(mo*mo)*fxOutGain(qa);
+      else if(uFx!=FX_WHIRL&&mo>0.0&&uFl.w>0.0005) p+=flowD(qa,r4,deb)*(mo*mo)*fxOutGain(qa);
       col=ca; vis=va; flag=A.w; smul=smA; gsel=0.0;
       side=uFx==FX_INK?1.0-smoothstep(0.45,1.0,mo):1.0-smoothstep(0.12,0.7,mo); fl=smoothstep(0.0,0.2,mo); flightAge=mo; flightWeight=smoothstep(0.0,0.1,mo); flightColorWeight=flightWeight;
       if(aI<aG) side*=1.0-smoothstep(max(aI-0.06,0.0),aI,uMix);
       if(fxBokeh>0.0) side=1.0-smoothstep(aI-0.12,aI,uMix);
+      if(gathers){ flightWeight=0.0; flightColorWeight=0.0; if(uFx==FX_CRUMBLE){ inStrand=smoothstep(0.0,0.3,mo); side=1.0-smoothstep(0.4,1.0,mo); } else side=1.0; }
       ign=smoothstep(0.0,0.08,mo)*(1.0-smoothstep(0.2,0.6,mo)); cr=smoothstep(0.05,0.55,mo)*side;
     } else {
-      float e=1.0-mi; rest=qb; p=qb;
-      bool flows=uFx==FX_PUSH||uFx==FX_INK; float left=1.0-mix(settle(mi),1.0,smoothstep(0.85,1.0,mi)), lands=aI+Li, ahead=left*Li, pace=1.0;
+      float e=1.0-mi; rest=qb; p=qb; if(uFx==FX_CRUMBLE) gathers=r7<uFxP[0].y;
+      bool flows=uFx==FX_PUSH||uFx==FX_INK; float left=1.0-mix(settle(mi),1.0,smoothstep(0.85,1.0,mi)), lands=aI+Li, ahead=left*Li, pace=1.0; vec3 root=qb;
       if(uFx==FX_INK) pace=mix(1.0,0.5+1.0*r5,step(1.0-uFxP[0].x,r7));
       else if(uFx==FX_RACK&&r7<uFxP[0].x&&dot(cb,vec3(0.3,0.59,0.11))>0.45){ flows=true; lands=0.75+0.2*r6; ahead=max(lands-uMix,0.0); pace=0.6+0.8*r5; fxBokeh=1.0-smoothstep(lands-0.1,lands,uMix); }
-      if(flows){ vec3 v; p=flowIn(qb,ahead*uFlow[2].y,uFlow[2].x+lands*uFlow[2].y,pace,v); flowSpeed=length(v); if(uFx==FX_PUSH){ vec3 core=uC-pushAxis()*uFxP[0].y; p=mix(p,core+(p-core)*0.25,left*left); } }
+      else if(uFx==FX_CRUMBLE){ flows=true; ahead=e*e*Li; pace=gathers?0.35+1.3*r5:0.2+0.7*r5; if(gathers) strandTone=strandOf(qb,root); }
+      if(flows){ vec3 v; p=flowIn(root,ahead*uFlow[2].y,uFlow[2].x+lands*uFlow[2].y,pace,v); flowSpeed=length(v); if(uFx==FX_PUSH){ vec3 core=uC-pushAxis()*uFxP[0].y; p=mix(p,core+(p-core)*0.25,left*left); } p+=(qb-root)*mix(1.0,${CRUMBLE_TUNING.tightness.toFixed(2)},smoothstep(0.05,0.6,e)); }
       else if(uFx==FX_TORNADO) p=funnel(qb,e,r2,r6,-1.0);
       else if(uFx==FX_SMOKE) p=smokeDrift(qb,e);
-      else if(e>0.0&&uFl.w>0.0005) p+=flowD(qb,r4,deb)*(e*e)*fxInGain();
+      else if(uFx!=FX_WHIRL&&e>0.0&&uFl.w>0.0005) p+=flowD(qb,r4,deb)*(e*e)*fxInGain();
       col=cb; vis=vb; flag=B.w; smul=smB; gsel=1.0;
       side=uFx==FX_INK?smoothstep(0.0,0.2,mi):smoothstep(0.05,0.6,mi); fl=1.0-smoothstep(0.7,1.0,mi); flightAge=e; flightColorWeight=smoothstep(0.0,0.1,e);
       if(uFx==FX_INK) col=mix(ca,cb,smoothstep(0.05,0.6,mi));
       if(uFx==FX_RACK) side=smoothstep(0.0,0.15,mi);
       else if(uFx==FX_EMBER) side=smoothstep(0.1,0.8,mi);
+      if(gathers){ flightColorWeight=0.0; if(uFx==FX_CRUMBLE){ inStrand=smoothstep(0.0,0.4,e); side=smoothstep(0.0,0.4,mi); } else side=1.0; }
       ign=0.4*smoothstep(0.35,0.6,mi)*(1.0-smoothstep(0.65,1.0,mi)); cr=(1.0-smoothstep(0.1,0.65,mi))*side;
     }
 
+    if(uFx==FX_WHIRL){ float turned=mi<=0.0?smoothstep(0.0,0.6,mo):smoothstep(0.0,0.65,1.0-mi); strandTone=hh(floor(r2*${WHIRL_TUNING.ribbons.toFixed(1)})*7.3+uSeed); p=whirl(rest,gathers?turned:turned*${WHIRL_TUNING.loosePull.toFixed(2)},mi<=0.0?aO:aI+Li,vec3(r2,evenRoll(i,1u),evenRoll(i,2u))); if(gathers) inStrand=turned; }
     if(uFx==FX_RACK){ p+=(uEye-p)*uFxP[0].z*fxBokeh*(0.6+0.4*r4); p=uC+(p-uC)*(1.0+uFxP[0].y); }
     if(uWave>0.0005&&cr>0.001){ p.z+=uWave*cr; p.xy+=normalize(p.xy-uSwC+vec2(0.0001))*uWave*0.25*cr*abs(uSw.z); }
   }
@@ -419,6 +456,8 @@ void main(){
     if(gsel>0.5) lin=mix(lin,vec3(1.0,0.8,0.6)*(l*2.0+0.1),0.3*smoothstep(0.6,1.0,flightAge)); }
   else if(uFx==FX_PUSH){ lin=mix(lin,fxCol*(l*1.3+0.02),0.55*inAir); vivid=inAir*own; smul*=1.0+0.8*inAir; alpha*=1.0-mix(0.35,0.65,own)*inAir; fxBoost=inAir*0.4*flowSpeed; }
   else if(uFx==FX_RACK){ fxBoost=mix(3.5,1.5,own)*fxBokeh*(1.0-dustW); vivid=fxBokeh*own; smul*=1.0+1.5*fxBokeh; }
+  else if(uFx==FX_CRUMBLE){ float gathered=inStrand*(1.0-dustW); lin=mix(lin,strandColour(strandTone)*(l*1.2+0.05),${CRUMBLE_TUNING.tint.toFixed(2)}*gathered); vivid=inAir*own*(1.0-gathered); smul*=mix(1.0,${CRUMBLE_TUNING.size.toFixed(2)},inAir); fxBoost=inAir*(${CRUMBLE_TUNING.lift.toFixed(2)}+${CRUMBLE_TUNING.spark.toFixed(1)}*step(${(1 - CRUMBLE_TUNING.sparkShare).toFixed(3)},r9)); }
+  else if(uFx==FX_WHIRL){ float gathered=inStrand*(1.0-dustW); lin=mix(lin,strandColour(strandTone)*(l*0.6+0.35),${WHIRL_TUNING.tint.toFixed(2)}*gathered); vivid=inAir*own*(1.0-gathered); alpha*=mix(1.0,${WHIRL_TUNING.opacity.toFixed(2)}*(1.0-0.75*r4),gathered); smul*=mix(1.0,${WHIRL_TUNING.size.toFixed(2)},gathered); fxBoost=${WHIRL_TUNING.lift.toFixed(2)}*gathered; }
   else if(uFx==FX_CO2){ fxTint=0.8*(1.0-smoothstep(0.0,0.3,jetGap(rest)))*smoothstep(0.0,0.4,flightAge)*(1.0-dustW); fxBoost=0.6*fxTint; vivid=inAir*own; alpha*=1.0-0.4*vivid; }
   if(fxTint>0.001) lin=mix(lin,fxCol*(l*1.3+0.25*(1.0-own)),clamp(fxTint,0.0,0.92));
   if(vivid>0.001) lin=max(mix(vec3(dot(lin,vec3(0.2126,0.7152,0.0722))),lin,1.0+${FLIGHT_VIVIDNESS.toFixed(3)}*vivid),vec3(0.0));

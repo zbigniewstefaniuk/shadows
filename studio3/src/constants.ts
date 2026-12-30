@@ -381,6 +381,41 @@ export const TORNADO_TUNING = {
   photoLayering: 0.9,
   photoVividness: 2,
 } as const;
+export const STRAND_COLORS = { gold: '#f2b36b', ice: '#e4f3ff', teal: '#4fc3cf' } as const;
+export const CRUMBLE_TUNING = {
+  strandShare: 0.36,
+  arrivingStrandShare: 0.16,
+  strandsPerUnit: 6,
+  tightness: 0.08,
+  outlineLead: 0.3,
+  raggedness: 0.3,
+  driftX: 0.75,
+  driftY: 0.14,
+  tint: 0.75,
+  size: 0.55,
+  lift: 0.9,
+  sparkShare: 0.03,
+  spark: 4,
+} as const;
+export const WHIRL_TUNING = {
+  ribbonShare: 0.34,
+  leavesWithin: 0.3,
+  landsAfter: 0.7,
+  ribbons: 11,
+  fibres: 9,
+  lean: 0.62,
+  nearestOrbit: 0.6,
+  farthestOrbit: 1.25,
+  heightSpread: 1.5,
+  width: 0.34,
+  arc: 4.6,
+  spin: 5.5,
+  loosePull: 0.1,
+  opacity: 0.6,
+  size: 0.36,
+  lift: 1.8,
+  tint: 0.85,
+} as const;
 export const CO2_TUNING = {
   jets: 5,
   spacing: 0.2,
@@ -457,6 +492,17 @@ export const CLOUD_FLOW = {
   drift: [0, 0],
   depthShare: 0.8,
   evolve: 0.2,
+  stepSeconds: 0.12,
+  inertiaSeconds: 0.3,
+} as const satisfies FlowTuning;
+export const CRUMBLE_FLOW = {
+  largeScale: 0.9,
+  largeSpeed: 0.75,
+  smallScale: 2.6,
+  smallSpeed: 0.2,
+  drift: [0, 0],
+  depthShare: 0.5,
+  evolve: 0.12,
   stepSeconds: 0.12,
   inertiaSeconds: 0.3,
 } as const satisfies FlowTuning;

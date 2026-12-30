@@ -6,6 +6,8 @@ import {
   BEAM_TUNING,
   CLOUD_FLOW,
   CO2_TUNING,
+  CRUMBLE_FLOW,
+  CRUMBLE_TUNING,
   EMBER_FLOW,
   FILM_BURN_TUNING,
   INK_FLOW,
@@ -16,6 +18,7 @@ import {
   RACK_TUNING,
   SMOKE_TUNING,
   TORNADO_TUNING,
+  WHIRL_TUNING,
 } from '../constants.ts';
 
 export const TRANSITION_FX = {
@@ -29,6 +32,8 @@ export const TRANSITION_FX = {
   ink: 7,
   filmburn: 8,
   rack: 9,
+  crumble: 10,
+  whirl: 11,
 } as const;
 
 const REFINED: ReadonlySet<TransKind> = new Set<TransKind>(['focus', 'light', 'ripple', 'slide']);
@@ -40,6 +45,8 @@ const KEEPS_PHOTO_COLOUR: ReadonlySet<TransKind> = new Set<TransKind>([
   'co2',
   'rack',
   'push',
+  'crumble',
+  'whirl',
 ]);
 const photoShare = (subject: string) => (isShapeSubject(subject) ? 0 : 1);
 
@@ -403,6 +410,47 @@ function ink(frameState: FrameState, c: TransitionContext, r: TransitionSpan) {
   frameState.glow = 0;
 }
 
+function crumble(frameState: FrameState, c: TransitionContext, r: TransitionSpan) {
+  const [dx, dy] = rot(r.v.mirror, 0, r.v.angle * 0.3);
+  burn(frameState, c, {
+    sw: [-dx, -dy, 0, 0.7],
+    fl: [0, 0, 0, 1],
+    fo: 0,
+    ign: 0,
+    lo: 0.36,
+    hand: 0.12,
+    crest: 0,
+    curl: 0,
+  });
+  frameState.fx = TRANSITION_FX.crumble;
+  frameState.fxAccent = r.accent ? 1 : 0;
+  frameState.fxP = [CRUMBLE_TUNING.strandShare, CRUMBLE_TUNING.arrivingStrandShare, 0, 0, 0, 0, 0, 0];
+  frameState.flow = flowParams(
+    { ...CRUMBLE_FLOW, drift: [CRUMBLE_TUNING.driftX * dx, CRUMBLE_TUNING.driftY + CRUMBLE_TUNING.driftX * dy] },
+    r,
+  );
+  frameState.turb = 0;
+  frameState.glow = 0;
+}
+
+function whirl(frameState: FrameState, c: TransitionContext, r: TransitionSpan) {
+  burn(frameState, c, {
+    sw: [0, 1, 0, 0.65],
+    fl: [0, 0, 0, 1],
+    fo: 0,
+    ign: 0,
+    lo: 0.3,
+    hand: 0.12,
+    crest: 0,
+    curl: 0,
+  });
+  frameState.fx = TRANSITION_FX.whirl;
+  frameState.fxAccent = r.accent ? 1 : 0;
+  frameState.fxP = [WHIRL_TUNING.ribbonShare, WHIRL_TUNING.spin * r.v.mirror, 0, 0, 0, 0, 0, 0];
+  frameState.turb = 0;
+  frameState.glow = 0;
+}
+
 export function applyTransition(frameState: FrameState, r: TransitionSpan, c: TransitionContext): void {
   const { t, s, bell } = c;
   const v = r.v;
@@ -618,6 +666,12 @@ export function applyTransition(frameState: FrameState, r: TransitionSpan, c: Tr
       break;
     case 'ink':
       ink(frameState, c, r);
+      break;
+    case 'crumble':
+      crumble(frameState, c, r);
+      break;
+    case 'whirl':
+      whirl(frameState, c, r);
       break;
   }
 }

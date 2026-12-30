@@ -80,9 +80,18 @@ export const TRANS: Record<TransKind, string> = {
   push: 'Push-through',
   smoke: 'Smoke',
   ink: 'Ink',
+  crumble: 'Disintegration',
+  whirl: 'Particle whirl',
 };
 const RETIRED_TRANS: ReadonlySet<TransKind> = new Set<TransKind>(['vortex', 'ripple', 'smoke']);
-export const ACCENT_TRANS: ReadonlySet<TransKind> = new Set<TransKind>(['beam', 'gust', 'tornado', 'co2']);
+export const ACCENT_TRANS: ReadonlySet<TransKind> = new Set<TransKind>([
+  'beam',
+  'gust',
+  'tornado',
+  'co2',
+  'crumble',
+  'whirl',
+]);
 export const transPicker = (current: TransKind): Partial<Record<TransKind, string>> =>
   Object.fromEntries(
     Object.entries(TRANS).filter(([kind]) => kind === current || !RETIRED_TRANS.has(kind as TransKind)),
@@ -107,6 +116,8 @@ export const TRANS_LEN: Record<TransKind, number> = {
   push: 6,
   smoke: 8,
   ink: 12,
+  crumble: 8,
+  whirl: 8,
 };
 export const TRANS_LEAD: Record<TransKind, number> = {
   none: 0,
@@ -128,6 +139,8 @@ export const TRANS_LEAD: Record<TransKind, number> = {
   push: 0,
   smoke: 0,
   ink: 0,
+  crumble: 0,
+  whirl: 0,
 };
 export const LOOKS: Record<LookKind, { label: string; v: number[] }> = {
   mono: { label: 'Black & white + accent', v: [1, 1, 1, 1, 0] },
