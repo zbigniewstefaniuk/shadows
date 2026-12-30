@@ -29,7 +29,7 @@ const glslColour = (hex: string) =>
     .map(channel => channel.toFixed(4))
     .join(',')})`;
 
-const NOISE = `
+export const NOISE = `
 vec3 mod289(vec3 x){return x-floor(x*(1.0/289.0))*289.0;}
 vec4 mod289(vec4 x){return x-floor(x*(1.0/289.0))*289.0;}
 vec4 permute(vec4 x){return mod289(((x*34.0)+10.0)*x);}
@@ -58,8 +58,8 @@ vec3 curl(vec3 p,int oct){
   for(int o=0;o<4;o++){ if(o>=oct) break; g1+=a*snoiseGrad(p*f).xyz; g2+=a*snoiseGrad(p*f+vec3(19.1,-7.3,31.7)).xyz; a*=0.45; f*=2.03; }
   vec3 c=cross(g1,g2)*0.12; return c*(1.5/(1.0+length(c)));
 }`;
-const GRID = `const int TARGET_W=${TARGET_WIDTH};`;
-const PHYS = `
+export const GRID = `const int TARGET_W=${TARGET_WIDTH};`;
+export const MOTION = `
 const float TABLE_HZ=float(${TABLE_HZ});
 uniform sampler2D uMot; uniform int uMotN, uOct, uWMode;
 uniform float uAir,uGrav,uNT,uNS,uEvo,uWindAff;
@@ -72,7 +72,8 @@ vec3 windField(vec3 pw,vec3 wv,vec3 ctr){
   float s=length(wv); vec3 d=pw-ctr; vec2 r=d.xz; float l=max(length(r),0.2); vec2 tg=vec2(-r.y,r.x)/l;
   return s*normalize(vec3(tg.x,0.0,tg.y)+vec3(r.x/l*0.1,(d.y>0.0?1.0:-1.0)*0.38,r.y/l*0.1));
 }
-vec3 windCentreAt(float t){ return uWMode==0?vec3(0.0):centreAt(t); }
+vec3 windCentreAt(float t){ return uWMode==0?vec3(0.0):centreAt(t); }`;
+const FLIGHT = `
 vec3 fvel(vec3 q,vec3 v0,float e,float tn,vec3 wind,vec3 windCentre){
   float ek=exp(-uAir*e); vec3 w=windField(q,wind,windCentre);
   vec3 v=w+(v0-w)*ek;
@@ -87,7 +88,7 @@ vec3 flight(vec3 p0,vec3 v0,float ec,float tw0,float tb){
     float e=float(j)*h; vec3 v1=fvel(p0+off,v0,e,tw0+e,wind,windCentre); vec3 v2=fvel(p0+off+0.5*h*v1,v0,e+0.5*h,tw0+e+0.5*h,wind,windCentre); off+=h*v2; }
   return off;
 }`;
-const VIDEO = `
+export const VIDEO = `
 vec2 mirror01(vec2 x){ return clamp(1.0-abs(1.0-abs(x)),0.0,1.0); }
 float panelDepth(sampler2D vid,vec2 at,vec2 band){ return texture(vid,vec2(at.x,clamp(at.y,band.x,band.y))).r; }
 float snappedDepth(sampler2D vid,vec2 at,vec2 band){
@@ -134,7 +135,8 @@ uniform int uFallColor; uniform float uFallColorShare;
 layout(location=0) out vec4 oP; layout(location=1) out vec4 oC;
 ${GRID}
 ${NOISE}
-${PHYS}
+${MOTION}
+${FLIGHT}
 ${VIDEO}
 vec3 rotY(vec3 p,float a){ float c=cos(a),s=sin(a); return vec3(c*p.x+s*p.z,p.y,-s*p.x+c*p.z); }
 float occl(vec3 q,sampler2D M,vec2 zs){ float vis=1.0;
@@ -473,76 +475,7 @@ void main(){
 export const FS_FORM = formShader(`const int uFx=${TRANSITION_FX.none};`);
 export const FS_FORM_EFFECTS = formShader('uniform int uFx;');
 
-export const FS_EMIT = `#version 300 es
-precision highp float; precision highp int; precision highp sampler2D;
-uniform sampler2D uEm,uSrcP,uSrcC,uSrcV; uniform float uSrcWidest;
-uniform int uType,uDir,uMode,uColorMode,uOpLife,uSrcN,uEmN;
-uniform float uT,uW,uT0,uT1,uTB,uRateMax,uLife,uLifeVar,uSizeVar,uSpread,uDirX,uDirY,uVelVar,uInheritE,uGain,uSeed;
-uniform vec3 uSizeXYZ,uColA,uFirstStopColor;
-const int LIFE_SAMPLES=${LIFE_CURVE_SAMPLES};
-uniform float uSizeCurve[LIFE_SAMPLES],uFirstStopWeight[LIFE_SAMPLES];
-uniform vec3 uOtherStops[LIFE_SAMPLES];
-layout(location=0) out vec4 oP; layout(location=1) out vec4 oC;
-${GRID}
-${NOISE}
-${PHYS}
-${VIDEO}
-vec4 emRow(int r,float t){ float f=clamp(t*TABLE_HZ,0.0,float(uEmN)-1.001); int n=int(f); float u=f-float(n); return mix(texelFetch(uEm,ivec2(n,r),0),texelFetch(uEm,ivec2(n+1,r),0),u); }
-vec3 sph(float a,float b){ float z=2.0*a-1.0,r=sqrt(max(0.0,1.0-z*z)),ph=6.2831853*b; return vec3(r*cos(ph),z,r*sin(ph)); }
-float lifePosition(float age){ return clamp(age,0.0,1.0)*float(LIFE_SAMPLES-1); }
-int lifeIndex(float position){ return min(int(position),LIFE_SAMPLES-2); }
-float sizeOverLife(float age){ float position=lifePosition(age); int index=lifeIndex(position); return mix(uSizeCurve[index],uSizeCurve[index+1],position-float(index)); }
-vec3 colorOverLife(float age,vec3 firstColor){
-  float position=lifePosition(age); int index=lifeIndex(position); float blend=position-float(index);
-  float firstWeight=mix(uFirstStopWeight[index],uFirstStopWeight[index+1],blend);
-  return firstColor*firstWeight+mix(uOtherStops[index],uOtherStops[index+1],blend); }
-void main(){
-  ivec2 tc=ivec2(gl_FragCoord.xy); int j=tc.y*TARGET_W+tc.x; float fj=float(j)+uSeed;
-  float Pm=uLife*(1.0+uLifeVar),tb,k=0.0;
-  if(uMode==1){ tb=uTB+hh(fj*0.37+1.3)*0.05; } else { float ph=hh(fj*0.71+2.1)*Pm; k=floor((uT-ph)/Pm); tb=ph+k*Pm; }
-  float s=fj*1.6180339+k*7.13;
-  float h1=hh(s*0.113+0.7),h2=hh(s*0.171+1.9),h3=hh(s*0.229+3.1),h4=hh(s*0.293+4.3),h5=hh(s*0.347+5.9),h6=hh(s*0.419+6.7),h7=hh(s*0.487+8.3),h8=hh(s*0.557+9.1),h9=hh(s*0.613+10.7);
-  float life=uLife*(1.0+uLifeVar*(2.0*h1-1.0)), age=uT-tb;
-  vec4 e0=emRow(0,tb),e1=emRow(1,tb);
-  bool alive=age>=0.0&&age<life&&tb>=uT0&&tb<=uT1&&(uMode==1||h2<e0.w/uRateMax);
-  oP=vec4(0.0); oC=vec4(0.0);
-  if(!alive) return;
-  vec3 epos=e0.xyz,birth=epos,col=uColA,src=vec3(0.0); bool fromLayer=uType>=4;
-  if(uType==1) birth=epos+(vec3(h3,h4,h5)-0.5)*uSizeXYZ;
-  else if(uType==2) birth=epos+sph(h3,h4)*pow(h5,1.0/3.0)*0.5*uSizeXYZ;
-  else if(uType==3){ float a=6.2831853*h3; birth=epos+vec3(cos(a)*0.5*uSizeXYZ.x,(h4-0.5)*uSizeXYZ.y,sin(a)*0.5*uSizeXYZ.z); }
-  else if(fromLayer){
-    int idx=int(h3*float(uSrcN-1)); ivec2 st=ivec2(idx%TARGET_W,idx/TARGET_W); vec4 sp=texelFetch(uSrcP,st,0); vec4 sc=texelFetch(uSrcC,st,0);
-    if(sc.a*4.0>1.6) return;
-    vec3 srcColor=sc.rgb;
-    if(sp.w>1.5){ vec2 vu; float halfWidth; srcColor=videoPoint(sp,uSrcV,uSrcWidest,vu,halfWidth); if(abs(sp.x)>halfWidth||abs(sp.y)>1.0) return; }
-    src=sp.xyz; birth=motApply(tb,src)+epos; if(uColorMode==2||uColorMode==3) col=pow(srcColor,vec3(2.2));
-  }
-  vec3 rnd=sph(h6,h7),dir;
-  if(uDir==0) dir=(uType==0||length(birth-epos)<1e-4)?rnd:normalize(birth-epos);
-  else if(uDir==1) dir=rnd;
-  else if(uDir==2){ float p=radians(uDirX),hd=radians(uDirY); dir=vec3(cos(p)*sin(hd),sin(p),cos(p)*cos(hd)); }
-  else if(uDir==3){ float a=6.2831853*h6; dir=vec3(cos(a),0.0,sin(a)); }
-  else {
-    const float dt=1.0/TABLE_HZ;
-    vec3 mv=(emRow(0,tb).xyz-emRow(0,tb-dt).xyz)/dt;
-    mv+=fromLayer?(motApply(tb,src)-motApply(tb-dt,src))/dt:(centreAt(tb)-centreAt(tb-dt))/dt;
-    dir=length(mv)>1e-3?normalize(mv)*(uDir==5?-1.0:1.0):rnd;
-  }
-  if(uDir!=1) dir=normalize(mix(dir,rnd,clamp(uSpread,0.0,1.0))+vec3(0.0,1e-5,0.0));
-  vec3 v0=dir*e1.x*(1.0+uVelVar*(2.0*h8-1.0));
-  if(uInheritE>0.0){ vec3 ev=(emRow(0,tb).xyz-emRow(0,tb-1.0/30.0).xyz)*30.0; if(fromLayer) ev+=(motApply(tb,src)-motApply(tb-1.0/30.0,src))*30.0; v0+=ev*uInheritE; }
-  float wb=motRow(3,tb).w,e=max(uW-wb,0.0);
-  vec3 pw=birth+flight(birth,v0,e,wb,tb);
-  float a=clamp(age/life,0.0,1.0);
-  float sz=sizeOverLife(a);
-  float op=uOpLife==0?(1.0-a):uOpLife==1?smoothstep(0.0,0.12,a)*(1.0-smoothstep(0.6,1.0,a)):1.0;
-  if(uColorMode==1) col=colorOverLife(a,uFirstStopColor);
-  else if(uColorMode==3) col=colorOverLife(a,col);
-  oP=vec4(pw,clamp(op*e1.y,0.0,3.9)); oC=vec4(col*e1.z*uGain,sz*(1.0+uSizeVar*(2.0*h9-1.0)));
-}`;
-
-const EMIT = `
+export const SPLAT = `
 uniform mat4 uVP1,uVP0; uniform vec2 uRes; uniform float uPx,uFocus,uAper,uMaxLen,uFog,uSpark,uSegN;
 out vec2 vL; out float vHL; out float vR; out vec3 vCol; out float vK;
 out float vD; flat out float vOcc; out float vCover; out vec2 vFrontUv;
@@ -575,9 +508,9 @@ void emit(vec3 p1,vec3 p0,float rad,vec3 col,float tk){
 export const VS_DRAW = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
 uniform sampler2D uP1,uP0,uC1; uniform float uSize,uInvDt,uSpdLo,uSpdHi,uSpdAmt,uWt; uniform vec3 uSpdCol;
-uniform float uOccMode,uCovers; uniform vec2 uSlice,uJit; uniform vec3 uJitX,uJitY;
+uniform vec2 uSlice,uJit; uniform vec3 uJitX,uJitY;
 ${GRID}
-${EMIT}
+${SPLAT}
 float hh(float n){ return fract(sin(n)*43758.5453123); }
 vec3 passShift(float fi,float size,float flags){
   if(uJit.x<=0.0||(flags<4.0&&size>1.9)) return vec3(0.0);
@@ -588,8 +521,8 @@ void main(){
   vec4 P1=texelFetch(uP1,tc,0),P0=texelFetch(uP0,tc,0),C=texelFetch(uC1,tc,0);
   float f1=floor(P1.w*0.25),f0=floor(P0.w*0.25);
   float a=(P1.w-4.0*f1)*step(0.02,P0.w-4.0*f0); if(a<0.002){ hide(); return; }
-  gOcc=uOccMode>1.5?0.0:uOccMode>0.5?1.0:floor(f1*0.5);
-  gCover=uCovers*a*uWt;
+  gOcc=floor(f1*0.5);
+  gCover=a*uWt;
   float spd=length(P1.xyz-P0.xyz)*uInvDt;
   vec3 col=C.rgb; float l=dot(col,vec3(0.2126,0.7152,0.0722)), k=smoothstep(uSpdLo,uSpdHi,spd)*uSpdAmt;
   col=mix(col,uSpdCol*(l*1.7+0.05),k);

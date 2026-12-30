@@ -6,12 +6,10 @@ import { ParamRow } from '../controls/param-row.tsx';
 import { Popup } from '../controls/popup.tsx';
 import { Check } from '../controls/icons.tsx';
 import { transPicker, ACCENT_TRANS, CAMP, LOOKS, MOTION_PARAMS } from '../../model/project.ts';
-import { clipLabel, elementOf, missingMedia } from '../../model/elements.ts';
-import { ElementFields, particleOptions } from './element-fields.tsx';
 import { fmtBar, barT, BEAT } from '../../model/song.ts';
 import { setPlaying, seek } from '../../runtime.ts';
-import type { MediaItem } from '../../model/types.ts';
 import { NumRow } from './num-row.tsx';
+import { SubjectPicker } from './subject-picker.tsx';
 import { useCurrentClip } from './use-current-clip.ts';
 import { VideoTrimSection } from './video-trim.tsx';
 import { CameraTargets } from './camera-targets.tsx';
@@ -26,9 +24,6 @@ const MOTION_PRESETS: { preset: MotionPreset; label: string }[] = [
   { preset: 'reset', label: 'Clear' },
 ];
 
-const mediaOptions = (media: MediaItem[], type: MediaItem['type']) =>
-  Object.fromEntries(media.filter(m => m.type === type).map(m => [m.id, `${m.id} · ${m.label}`]));
-
 export function ClipPanel() {
   const clip = useCurrentClip();
   const media = useMedia();
@@ -42,8 +37,6 @@ export function ClipPanel() {
   const { id, trans } = clip;
   const length = clip.end - clip.start;
   const video = media.find(m => m.id === clip.subject && m.type === 'video');
-  const element = elementOf(clip.subject);
-  const pictureGone = !element && missingMedia(clip.subject, media) !== undefined;
   return (
     <>
       <Section
@@ -55,23 +48,13 @@ export function ClipPanel() {
           </span>
         }
       >
-        <div className="row">
-          <div className="lab static">On screen</div>
-          <div className="ctl">
-            <Popup
-              value={clip.subject}
-              groups={[
-                ...(pictureGone ? [['Missing', { [clip.subject]: clipLabel(clip.subject, media) }] as const] : []),
-                ['Particles', particleOptions(clip.subject, media)],
-                ['Photos', mediaOptions(media, 'photo')],
-                ['Videos', mediaOptions(media, 'video')],
-              ]}
-              onChange={v => setClip(id, { subject: v })}
-            />
-          </div>
-          <span />
-        </div>
-        {element && <ElementFields key={id} clipId={id} element={element} />}
+        <SubjectPicker
+          key={id}
+          label="On screen"
+          subject={clip.subject}
+          offers={['photo', 'video']}
+          onChange={subject => setClip(id, { subject })}
+        />
         {!flying && (
           <div className="row">
             <div className="lab static">Camera</div>

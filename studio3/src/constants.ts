@@ -194,9 +194,52 @@ export const RENDER_SETTINGS_KEY = `${STORAGE_PREFIX}render`;
 export const HISTORY_LIMIT = 120;
 export const HISTORY_COALESCE_MS = 700;
 
-export const EMITTER_POOL_MAX = BASE_PARTICLES / 4;
-export const EMITTER_POOL_HEADROOM = 1.05;
-export const EMITTER_FOLLOW = { startMph: 2, fullMph: 40 } as const;
+export const EMITTER_POOL_MAX = BASE_PARTICLES;
+export const EMITTER_BURST_MAX = 250_000;
+export const EMITTER_CHILDREN_MAX = 2000;
+export const EMITTER_BURST_SPREAD_S = 0.05;
+export const EMITTER_FLIGHT = { stepsPerSecond: 12, maxSteps: 48, restSpeed: 0.08 } as const;
+export const EMITTER_PICTURE_TRIES = 16;
+export const EMITTER_OUTLINE_TRIES = 64;
+export const EMITTER_STRANDS_MAX = 400;
+export const EMITTER_STRAND = {
+  fibres: 9,
+  softness: 0.12,
+  rootSeconds: 2.4,
+  rootWidthShare: 0.15,
+  slowestFan: 0.3,
+  sweepRadians: 0.35,
+  nearestOrbit: 0.6,
+  outlineReach: 0.05,
+  colourTurnShare: 0.45,
+} as const;
+export const STRAND_COLORS = { gold: '#f2b36b', ice: '#e4f3ff', teal: '#4fc3cf' } as const;
+export const EMITTER_GAIN = 0.5;
+export const EMITTER_TRAIL_GAIN = 0.45;
+export const EMITTER_SIZE_UNIT = 0.008;
+export const EMITTER_TABLE_ROWS = 6;
+export const EMITTER_TRAIL_SAMPLES = 32;
+export const EMITTER_LOOK_SCALE = { soft: 1, glow: 5, ring: 4, star: 9, cloud: 22, shard: 2.4 } as const;
+export const EMITTER_PULSE_DECAY = 0.28;
+export const EMITTER_TIME_LIMIT = 1e9;
+export const SWAP_SEARCH_STEPS = 14;
+export const CONFETTI_COLORS = ['#ffffff', '#ffc843', '#3df2ff', '#ff3df2'] as const;
+export const EMITTER_HANDLE_MARGIN = 0.04;
+export const EMITTER_LEAD_BARS = 0.25;
+export const EMITTER_NEW_BARS = { burst: 2, lasting: 8 } as const;
+export const KEPT_WHEN_RESTYLED = [
+  'id',
+  'name',
+  'enabled',
+  'start',
+  'end',
+  'burstAt',
+  'posX',
+  'posY',
+  'posZ',
+  'subject',
+] as const;
+export const EMITTER_FOLLOW = { startMph: 2, fullMph: 40, restPercent: 25 } as const;
 export const EMITTER_LEGACY_TRIGGER = { mph: 70, rampMph: 10 } as const;
 export const TIMELINE_PADDING = 12;
 export const TRACK_HEADER_WIDTH = 188;
@@ -381,7 +424,6 @@ export const TORNADO_TUNING = {
   photoLayering: 0.9,
   photoVividness: 2,
 } as const;
-export const STRAND_COLORS = { gold: '#f2b36b', ice: '#e4f3ff', teal: '#4fc3cf' } as const;
 export const CRUMBLE_TUNING = {
   strandShare: 0.36,
   arrivingStrandShare: 0.16,

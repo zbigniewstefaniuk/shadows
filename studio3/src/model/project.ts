@@ -1,9 +1,6 @@
 import {
   DEFAULT_ACCENT,
   DEFAULT_PALETTE,
-  EMITTER_FOLLOW,
-  EMITTER_LEGACY_TRIGGER,
-  EMITTER_POOL_MAX,
   FORMAT_MAX,
   FORMAT_MIN,
   FORMAT_PRESETS,
@@ -18,28 +15,19 @@ import {
   SPRAY_SHORTEST_LIFE,
   TARGET_CAMERA,
 } from '../constants.ts';
-import {
-  CONSTANT_SIZE_CURVE,
-  DEFAULT_SIZE_CURVE,
-  defaultColorStops,
-  defaultFallOff,
-  hexToRgb,
-  isHex,
-  readColorStops,
-  readFallOff,
-  readSizeCurve,
-} from './life-curves.ts';
+import { defaultFallOff, hexToRgb, isHex, readFallOff } from './life-curves.ts';
 import { defaultElement, elementSubject, readSubject } from './elements.ts';
+import { ALL_EMITTER_PARAMS } from './emitter-params.ts';
+import { EMITTER_PRESETS } from './emitter-presets.ts';
+import { colorParam, defaultsOf, numberParam, selectParam, toggleParam } from './param-specs.ts';
+import { readEmitter } from './read-emitter.ts';
 import { clamp, dropStarts, type Section } from './song.ts';
 import type {
   Anim,
-  BoolSpec,
   CameraMove,
   Clip,
   ClipPlace,
-  ColorSpec,
   Emitter,
-  EmitterType,
   Format,
   Key,
   LookKind,
@@ -52,9 +40,7 @@ import type {
   Project,
   ProjectAccent,
   ProjectMeta,
-  RateSource,
   Scene,
-  SelectSpec,
   TransKind,
   VideoTrim,
 } from './types.ts';
@@ -242,40 +228,6 @@ export const CAMP: Record<CameraMove, CameraPreset> = {
     label: 'Reveal · push through',
   },
 };
-
-const numberParam = (
-  key: string,
-  label: string,
-  min: number,
-  max: number,
-  step: number,
-  unit: string,
-  def: number,
-  anim = false,
-  help = '',
-): NumSpec => ({ key, label, type: 'num', min, max, step, unit, def, anim, help });
-const selectParam = (
-  key: string,
-  label: string,
-  options: Record<string, string>,
-  def: string,
-  help = '',
-): SelectSpec => ({
-  key,
-  label,
-  type: 'select',
-  options,
-  def,
-  help,
-});
-const colorParam = (key: string, label: string, def: string): ColorSpec => ({ key, label, type: 'color', def });
-const toggleParam = (key: string, label: string, def: boolean, help = ''): BoolSpec => ({
-  key,
-  label,
-  type: 'bool',
-  def,
-  help,
-});
 
 export const MOTION_PARAMS: NumSpec[] = [
   numberParam('motion.rotY', 'Rotate Y (spin)', -1440, 1440, 1, '°', 0, true),
@@ -872,237 +824,11 @@ export const LOOK_GROUPS: ParamGroup[] = [
     ],
   },
 ];
-export const RATE_SOURCE_LABELS: Record<RateSource, string> = {
-  manual: 'Manual',
-  layer: 'Layer speed',
-  camera: 'Camera speed',
-  path: 'Its own movement',
-};
-export const EMITTER_GROUPS: ParamGroup[] = [
-  {
-    title: 'Emission',
-    params: [
-      selectParam(
-        'type',
-        'Emit from',
-        {
-          point: 'Point',
-          box: 'Box',
-          sphere: 'Sphere',
-          disc: 'Disc / ring',
-          layer: 'Layer (current image)',
-          logo: 'Layer (logo outline)',
-        },
-        'point',
-        'Layer: particles are born on the picture itself and move with it. Point / box / sphere / disc: a shape you place in the scene (drag it in the viewer).',
-      ),
-      selectParam(
-        'mode',
-        'Emission',
-        { continuous: 'Continuous (particles/sec)', explode: 'Explode (one burst)' },
-        'continuous',
-      ),
-      numberParam('rate', 'Particles / second', 0, 60000, 10, '', 3000, true),
-      numberParam('burst', 'Burst particles', 1000, EMITTER_POOL_MAX, 1000, '', 40000),
-      numberParam('burstAt', 'Burst at bar', -1, 100, 0.25, 'bar', 22),
-    ],
-  },
-  {
-    title: 'Rate source',
-    params: [
-      selectParam(
-        'rateSource',
-        'Rate follows',
-        RATE_SOURCE_LABELS,
-        'path',
-        'Manual: always the particles/s you set (keyframe it to change it). The others scale it by a speed, like holding on to a moving car: nothing below "Starts at", the full rate from "Full rate at". Its own movement: how fast a shape moves along its keyframed position (layer emitters: the layer). Camera: orbits, dolly, crane, float.',
-      ),
-      numberParam(
-        'rateStartMph',
-        'Starts at',
-        0,
-        200,
-        1,
-        'mph',
-        EMITTER_FOLLOW.startMph,
-        false,
-        'Below this speed nothing is emitted. Explode bursts the first time the speed reaches it. The HUD shows the layer speed live.',
-      ),
-      numberParam(
-        'rateFullMph',
-        'Full rate at',
-        0,
-        300,
-        1,
-        'mph',
-        EMITTER_FOLLOW.fullMph,
-        false,
-        'From this speed up the emitter gives its full particles/s; between the two it ramps in smoothly. At or below "Starts at" it is a hard switch.',
-      ),
-    ],
-  },
-  {
-    title: 'Position & shape',
-    params: [
-      numberParam(
-        'posX',
-        'Position X',
-        -4,
-        4,
-        0.01,
-        '',
-        0,
-        true,
-        'Left / right. Easier: drag the emitter’s handle in the viewer.',
-      ),
-      numberParam(
-        'posY',
-        'Position Y',
-        -4,
-        4,
-        0.01,
-        '',
-        0,
-        true,
-        'Down / up. Easier: drag the emitter’s handle in the viewer.',
-      ),
-      numberParam(
-        'posZ',
-        'Position Z',
-        -6,
-        4,
-        0.01,
-        '',
-        0,
-        true,
-        'Away / toward the camera. Shift-drag the handle in the viewer.',
-      ),
-      numberParam('sizeX', 'Shape width', 0, 8, 0.05, '', 1),
-      numberParam('sizeY', 'Shape height', 0, 8, 0.05, '', 1),
-      numberParam('sizeZ', 'Shape depth', 0, 8, 0.05, '', 1),
-    ],
-  },
-  {
-    title: 'Direction & speed',
-    params: [
-      selectParam(
-        'dir',
-        'Direction',
-        {
-          outwards: 'Outwards',
-          uniform: 'Uniform',
-          directional: 'Directional',
-          disc: 'Disc',
-          motion: 'Along layer motion',
-          trail: 'Against motion (trail)',
-        },
-        'outwards',
-        'Along layer motion: each particle leaves the way the layer is moving where it is born (a spinning layer flings them off tangentially).',
-      ),
-      numberParam('dirX', 'Direction pitch', -90, 90, 1, '°', 90),
-      numberParam('dirY', 'Direction heading', -180, 180, 1, '°', 0),
-      numberParam(
-        'spread',
-        'Direction spread',
-        0,
-        100,
-        1,
-        '%',
-        20,
-        false,
-        '0 = all particles leave the same way, 100 = any way.',
-      ),
-      numberParam('vel', 'Speed', 0, 12, 0.05, 'u/s', 1.2, true, 'How fast particles leave (1 u/s = 20 mph).'),
-      numberParam('velVar', 'Speed random', 0, 100, 1, '%', 50),
-      numberParam(
-        'inherit',
-        'Carry layer motion',
-        0,
-        200,
-        1,
-        '%',
-        0,
-        false,
-        'Particles keep this share of the speed the emitter (or the layer, for layer emitters) had when they were born.',
-      ),
-    ],
-  },
-  {
-    title: 'Particle',
-    params: [
-      numberParam('life', 'Life', 0.2, 8, 0.05, 's', 2.5),
-      numberParam('lifeVar', 'Life random', 0, 100, 1, '%', 40),
-      numberParam('psize', 'Size', 0.2, 8, 0.05, '', 1.5),
-      numberParam('psizeVar', 'Size random', 0, 100, 1, '%', 50),
-      numberParam('opacity', 'Opacity', 0, 100, 1, '%', 80, true),
-      selectParam(
-        'opLife',
-        'Opacity over life',
-        { fade: 'Fade out', inout: 'Fade in & out', constant: 'Constant' },
-        'inout',
-      ),
-      numberParam('glow', 'Brightness', 0, 4, 0.05, '', 1, true),
-    ],
-  },
-  {
-    title: 'Size over life',
-    params: [],
-  },
-  {
-    title: 'Colour over life',
-    params: [
-      selectParam(
-        'colorMode',
-        'Colour',
-        {
-          single: 'Single colour',
-          gradient: 'Over life',
-          layer: 'From layer',
-          layerRamp: 'From layer → over life',
-        },
-        'gradient',
-        'From layer → over life: particles are born with the picture’s colour, which takes the place of the first stop.',
-      ),
-      colorParam('color', 'Colour', '#ffffff'),
-    ],
-  },
-  {
-    title: 'Physics',
-    params: [
-      numberParam(
-        'gravity',
-        'Gravity',
-        -5,
-        5,
-        0.05,
-        '',
-        0,
-        false,
-        'Negative pulls particles down (sparks), positive makes them rise (embers).',
-      ),
-      numberParam(
-        'airRes',
-        'Air resistance',
-        0,
-        10,
-        0.05,
-        '',
-        1,
-        false,
-        'How quickly particles slow down and drift with the air.',
-      ),
-      numberParam('windAffect', 'Wind affect', 0, 200, 1, '%', 100, false, 'How much the scene wind carries them.'),
-      numberParam('turb', 'Turbulence', 0, 3, 0.05, '', 0.6, false, 'Swirling, smoke-like wander.'),
-      numberParam('nscale', 'Turbulence scale', 0.2, 4, 0.05, '', 0.8, false, 'Larger = finer, busier swirls.'),
-    ],
-  },
-];
 const ALL_SCENE_PARAMS: ParamSpec[] = [
   ...MOTION_PARAMS,
   ...SCENE_GROUPS.flatMap(group => group.params),
   ...LOOK_GROUPS.flatMap(group => group.params),
 ];
-const ALL_EMITTER_PARAMS: ParamSpec[] = EMITTER_GROUPS.flatMap(group => group.params);
 export const paramSpec = (path: string): ParamSpec | undefined => {
   if (path.startsWith('em:')) {
     const k = path.split('.').slice(1).join('.');
@@ -1110,189 +836,11 @@ export const paramSpec = (path: string): ParamSpec | undefined => {
   }
   return ALL_SCENE_PARAMS.find(p => p.key === path);
 };
-const defaultsOf = (specs: ParamSpec[]) => {
-  const o: Record<string, ParamValue> = {};
-  for (const p of specs) o[p.key] = p.def;
-  return o;
-};
 export const sceneDefaults = (accent: string): Scene => {
   const o = defaultsOf(ALL_SCENE_PARAMS) as Scene;
   o.cvcol = accent;
   o.spdcol = accent;
   return o;
-};
-
-export type EmitterPreset = 'sparks' | 'dust' | 'embers' | 'ring' | 'logo' | 'shed' | 'flyoff';
-type EmitterDraft = Omit<Emitter, 'id' | 'enabled' | 'start' | 'end'> & Partial<Emitter>;
-const followFor = (type: EmitterType | undefined): RateSource =>
-  type === 'layer' || type === 'logo' ? 'layer' : 'path';
-const em = (name: string, o: Partial<Emitter>): EmitterDraft =>
-  Object.assign(
-    defaultsOf(ALL_EMITTER_PARAMS) as unknown as EmitterDraft,
-    {
-      name,
-      sizeCurve: DEFAULT_SIZE_CURVE,
-      colorStops: defaultColorStops(DEFAULT_ACCENT),
-      rateSource: followFor(o.type),
-    },
-    o,
-  );
-export const EMITTER_PRESETS: Record<EmitterPreset, (accent: string) => EmitterDraft> = {
-  sparks: accent =>
-    em('Sparks burst', {
-      type: 'point',
-      mode: 'explode',
-      burst: 14000,
-      dir: 'outwards',
-      vel: 4.5,
-      velVar: 70,
-      life: 1.3,
-      lifeVar: 50,
-      psize: 1.1,
-      opLife: 'fade',
-      colorMode: 'gradient',
-      colorStops: defaultColorStops(accent),
-      airRes: 2.4,
-      gravity: -1.2,
-      turb: 0.5,
-      glow: 1,
-    }),
-  dust: _accent =>
-    em('Dust drift', {
-      type: 'box',
-      rate: 1200,
-      sizeX: 7,
-      sizeY: 9,
-      sizeZ: 5,
-      posZ: -1,
-      dir: 'uniform',
-      vel: 0.08,
-      velVar: 80,
-      life: 7,
-      lifeVar: 40,
-      psize: 1.3,
-      sizeCurve: CONSTANT_SIZE_CURVE,
-      opacity: 35,
-      opLife: 'inout',
-      colorMode: 'single',
-      color: '#d8d6d0',
-      airRes: 0.4,
-      turb: 0.9,
-      nscale: 0.5,
-    }),
-  embers: accent =>
-    em('Embers rising', {
-      type: 'box',
-      rate: 2400,
-      posY: -1.4,
-      sizeX: 3.5,
-      sizeY: 0.4,
-      sizeZ: 2.5,
-      dir: 'directional',
-      dirX: 90,
-      spread: 18,
-      vel: 1,
-      velVar: 60,
-      life: 3.2,
-      psize: 1.2,
-      opLife: 'inout',
-      colorMode: 'gradient',
-      colorStops: [
-        { at: 0, color: '#ffd9a0' },
-        { at: 1, color: accent },
-      ],
-      gravity: 0.6,
-      airRes: 0.8,
-      turb: 0.9,
-      glow: 1.3,
-    }),
-  ring: accent =>
-    em('Shockwave ring', {
-      type: 'disc',
-      mode: 'explode',
-      burst: 30000,
-      sizeX: 0.2,
-      sizeY: 0,
-      sizeZ: 0.2,
-      dir: 'disc',
-      dirX: 0,
-      spread: 2,
-      vel: 3.2,
-      velVar: 12,
-      life: 1.6,
-      psize: 1.2,
-      opLife: 'fade',
-      colorMode: 'gradient',
-      colorStops: defaultColorStops(accent),
-      airRes: 1.6,
-      turb: 0.3,
-      glow: 1.4,
-    }),
-  logo: accent =>
-    em('Logo trace', {
-      type: 'logo',
-      rate: 9000,
-      dir: 'uniform',
-      vel: 0.25,
-      velVar: 80,
-      life: 1.6,
-      psize: 0.9,
-      opLife: 'inout',
-      colorMode: 'gradient',
-      colorStops: defaultColorStops(accent),
-      turb: 0.7,
-      glow: 1.2,
-    }),
-  shed: _accent =>
-    em('Image shed', {
-      type: 'layer',
-      rate: 7000,
-      dir: 'uniform',
-      vel: 0.35,
-      velVar: 70,
-      inherit: 100,
-      life: 1.8,
-      psize: 1,
-      opLife: 'fade',
-      colorMode: 'layer',
-      windAffect: 100,
-      turb: 0.8,
-      glow: 1,
-    }),
-  flyoff: accent =>
-    em('Speed fly-off', {
-      type: 'layer',
-      rate: 12000,
-      rateStartMph: 70,
-      rateFullMph: 80,
-      dir: 'motion',
-      spread: 15,
-      vel: 1.6,
-      velVar: 60,
-      inherit: 60,
-      life: 1.6,
-      lifeVar: 45,
-      psize: 1.1,
-      opLife: 'fade',
-      colorMode: 'layerRamp',
-      colorStops: [
-        { at: 0, color: '#ffffff' },
-        { at: 0.25, color: '#ffffff' },
-        { at: 1, color: accent },
-      ],
-      airRes: 1.4,
-      turb: 0.7,
-      glow: 1.2,
-    }),
-};
-export const EMITTER_PRESET_LABELS: Record<EmitterPreset, string> = {
-  sparks: 'Sparks burst',
-  ring: 'Shockwave ring',
-  embers: 'Embers rising',
-  dust: 'Dust drift',
-  logo: 'Logo trace',
-  shed: 'Image shed',
-  flyoff: 'Speed fly-off',
 };
 
 type V2Speed = 'still' | 'cruise' | 'fast' | 'overdrive' | 'accel' | 'brake';
@@ -1346,7 +894,6 @@ function projectFromRows(meta: ProjectMeta, rows: Row[], scene: Scene, sections:
   if (firstDrop !== undefined)
     emitters.push({
       ...EMITTER_PRESETS.sparks(meta.accent.hex),
-      rateSource: 'manual',
       id: uid('e'),
       enabled: true,
       start: firstDrop - 0.5,
@@ -1359,7 +906,6 @@ function projectFromRows(meta: ProjectMeta, rows: Row[], scene: Scene, sections:
     while (sections[last + 1]?.[3] === 'breakdown') last++;
     emitters.push({
       ...EMITTER_PRESETS.dust(meta.accent.hex),
-      rateSource: 'manual',
       id: uid('e'),
       enabled: true,
       start: sections[breakdown][0],
@@ -1466,7 +1012,11 @@ export function setAccent(project: Project, hex: string) {
   const recolour = (color: string) => (color === meta.accent.hex ? hex : color);
   scene.cvcol = recolour(scene.cvcol);
   scene.spdcol = recolour(scene.spdcol);
-  for (const stop of [...fallOff.colorStops, ...emitters.flatMap(emitter => emitter.colorStops)])
+  for (const emitter of emitters) emitter.color = recolour(emitter.color);
+  for (const stop of [
+    ...fallOff.colorStops,
+    ...emitters.flatMap(({ colorStops, childStops }) => [...colorStops, ...childStops]),
+  ])
     stop.color = recolour(stop.color);
   meta.accent = accentOf(hex);
 }
@@ -1490,21 +1040,6 @@ const fin = (x: unknown) => Number.isFinite(Number(x));
 const oneOf = <K extends string>(x: unknown, table: Record<K, unknown>, fallback: K): K =>
   typeof x === 'string' && Object.hasOwn(table, x) ? (x as K) : fallback;
 const str = (x: unknown, fallback: string) => (typeof x === 'string' && x ? x : fallback);
-const LEGACY_TRIGGER_SOURCE = { always: 'manual', speed: 'layer', camera: 'camera' } as const satisfies Record<
-  string,
-  RateSource
->;
-const legacyNumber = (x: unknown, fallback: number) => (typeof x === 'number' && Number.isFinite(x) ? x : fallback);
-type RateFields = Pick<Emitter, 'rateSource' | 'rateStartMph' | 'rateFullMph'>;
-const readRateSource = (e: Loose): Partial<RateFields> => {
-  if (typeof e.rateSource === 'string' && Object.hasOwn(RATE_SOURCE_LABELS, e.rateSource)) return {};
-  const startMph = legacyNumber(e.trigMph, EMITTER_LEGACY_TRIGGER.mph);
-  return {
-    rateSource: LEGACY_TRIGGER_SOURCE[oneOf(e.trigger, LEGACY_TRIGGER_SOURCE, 'always')],
-    rateStartMph: startMph,
-    rateFullMph: startMph + legacyNumber(e.trigRamp, EMITTER_LEGACY_TRIGGER.rampMph),
-  };
-};
 const readPlace = (place: unknown): ClipPlace | null =>
   isObj(place) && fin(place.x) && fin(place.y) && fin(place.z) && fin(place.turn)
     ? {
@@ -1662,24 +1197,9 @@ export function sanitize(p: unknown, mediaIds: string[] = []): Project | null {
           }))
           .sort((a, b) => a.t - b.t);
     }
-  const emitters = (Array.isArray(p.emitters) ? (p.emitters as unknown[]) : []).filter(isObj).map((e): Emitter => {
-    const d = em(str(e.name, 'Emitter'), {});
-    const fields = d as unknown as Record<string, ParamValue>;
-    for (const k in fields) {
-      const val = e[k];
-      if (isParamValue(val) && typeof val === typeof fields[k]) fields[k] = val;
-    }
-    return {
-      ...d,
-      ...readRateSource(e),
-      sizeCurve: readSizeCurve(e),
-      colorStops: readColorStops(e, meta.accent.hex),
-      id: str(e.id, uid('e')),
-      start: Number(e.start) || 0,
-      end: Math.max((Number(e.start) || 0) + 0.25, Number(e.end) || 4),
-      enabled: e.enabled !== false,
-    };
-  });
+  const emitters = (Array.isArray(p.emitters) ? (p.emitters as unknown[]) : [])
+    .filter(isObj)
+    .map((raw): Emitter => ({ ...readEmitter(raw, meta.accent.hex, mediaIds), id: str(raw.id, uid('e')) }));
   return {
     version: 3,
     meta,

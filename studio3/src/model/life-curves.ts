@@ -13,7 +13,7 @@ interface ColorPreset {
   stops: ColorStop[];
 }
 
-export interface BakedColors {
+interface BakedColors {
   firstStopColor: LinearColor;
   firstStopWeight: Float32Array;
   otherStops: Float32Array;
@@ -26,6 +26,9 @@ const smoothStep = (from: number, to: number, value: number) => {
   return share * share * (3 - 2 * share);
 };
 
+const fadeLate = (age: number) => 1 - smoothStep(0.55, 1, age);
+const inAndOut = (age: number) => smoothStep(0, 0.12, age) * (1 - smoothStep(0.6, 1, age));
+
 const sampleShape = (shape: (age: number) => number) =>
   Array.from({ length: LIFE_CURVE_SAMPLES }, (_, index) => clamp01(shape(index / (LIFE_CURVE_SAMPLES - 1))));
 
@@ -35,13 +38,20 @@ export const CURVE_SHAPES: CurveShape[] = [
   { name: 'Grow', at: age => age },
   { name: 'Swell', at: age => Math.sin(Math.PI * age) },
   { name: 'Pop', at: age => Math.min(1, age * 8) * (1 - age) ** 1.5 * 1.4 },
-  { name: 'Fade late', at: age => 1 - smoothStep(0.55, 1, age) },
+  { name: 'Fade late', at: fadeLate },
+  { name: 'In & out', at: inAndOut },
   { name: 'Flicker', at: age => 0.55 + 0.45 * Math.sin(age * 37.7) * Math.sin(age * 13.1 + 1.3) },
 ];
 
 export const DEFAULT_SIZE_CURVE = sampleShape(age => 1 - age);
 
 export const CONSTANT_SIZE_CURVE = sampleShape(() => 1);
+
+export const LIFE_IN_OUT_CURVE = sampleShape(inAndOut);
+
+export const LIFE_LATE_FADE_CURVE = sampleShape(fadeLate);
+
+export const LIFE_BILLOW_CURVE = sampleShape(age => 0.35 + 0.65 * Math.sqrt(age));
 
 export const curveFromShape = (shape: CurveShape) => sampleShape(shape.at);
 
@@ -127,7 +137,7 @@ export const colorAtAge = (stops: readonly ColorStop[], age: number) => {
   );
 };
 
-export const bakeColors = (stops: readonly ColorStop[]): BakedColors => {
+const bakeColors = (stops: readonly ColorStop[]): BakedColors => {
   const sorted = sortedStops(stops);
   const linear = sorted.map(stop => hexToLinear(stop.color));
   const firstStopWeight = new Float32Array(LIFE_CURVE_SAMPLES);
@@ -144,6 +154,32 @@ export const bakeColors = (stops: readonly ColorStop[]): BakedColors => {
     }
   }
   return { firstStopColor: linear[0], firstStopWeight, otherStops };
+};
+
+export const bakeStops = (stops: readonly ColorStop[]): Float32Array => {
+  const { firstStopColor, firstStopWeight, otherStops } = bakeColors(stops);
+  return otherStops.map((part, index) => part + firstStopColor[index % 3] * firstStopWeight[Math.floor(index / 3)]);
+};
+
+export interface BakedLife {
+  curves: Float32Array;
+  otherStops: Float32Array;
+  firstStopColor: LinearColor;
+}
+
+export const bakeLife = ({
+  sizeCurve,
+  opacityCurve,
+  colorStops,
+}: Pick<FallOff, 'sizeCurve' | 'opacityCurve' | 'colorStops'>): BakedLife => {
+  const colors = bakeColors(colorStops);
+  const curves = new Float32Array(LIFE_CURVE_SAMPLES * 3);
+  for (let sample = 0; sample < LIFE_CURVE_SAMPLES; sample++) {
+    curves[sample * 3] = sizeCurve[sample];
+    curves[sample * 3 + 1] = opacityCurve[sample];
+    curves[sample * 3 + 2] = colors.firstStopWeight[sample];
+  }
+  return { curves, otherStops: colors.otherStops, firstStopColor: colors.firstStopColor };
 };
 
 export const COLOR_PRESETS: ColorPreset[] = [
@@ -244,6 +280,15 @@ export const readSizeCurve = (raw: Record<string, unknown>) => {
   return sampleShape(age => legacy(raw, age));
 };
 
+const LEGACY_OPACITY_CURVES: Record<string, number[]> = {
+  fade: DEFAULT_SIZE_CURVE,
+  inout: LIFE_IN_OUT_CURVE,
+  constant: CONSTANT_SIZE_CURVE,
+};
+
+export const readOpacityCurve = (raw: Record<string, unknown>) =>
+  storedCurve(raw.opacityCurve) ?? LEGACY_OPACITY_CURVES[String(raw.opLife)] ?? LIFE_IN_OUT_CURVE;
+
 const legacyColorStops = (raw: Record<string, unknown>, accent: string): ColorStop[] => {
   const start = isHex(raw.color) ? raw.color : '#ffffff';
   const end = isHex(raw.color2) ? raw.color2 : accent;
@@ -277,7 +322,7 @@ const FALL_OFF_COLOR_MODES: readonly FallOffColorMode[] = ['picture', 'pictureTo
 
 export const defaultFallOff = (accent: string): FallOff => ({
   sizeCurve: CONSTANT_SIZE_CURVE,
-  opacityCurve: sampleShape(age => 1 - smoothStep(0.55, 1, age)),
+  opacityCurve: LIFE_LATE_FADE_CURVE,
   colorMode: 'picture',
   colorStops: defaultColorStops(accent),
   colorShare: DEFAULT_LIFE_COLOR_SHARE,
@@ -298,26 +343,14 @@ export const readFallOff = (raw: unknown, accent: string): FallOff => {
 
 const FALL_OFF_COLOR_CODE: Record<FallOffColorMode, number> = { picture: 0, pictureToStops: 1, stops: 2 };
 
-export interface CompiledFallOff {
-  curves: Float32Array;
-  otherStops: Float32Array;
-  firstStopColor: LinearColor;
+export interface CompiledFallOff extends BakedLife {
   colorCode: number;
   colorShare: number;
 }
 
 export const compileFallOff = (fallOff: FallOff): CompiledFallOff => {
-  const colors = bakeColors(fallOff.colorStops);
-  const curves = new Float32Array(LIFE_CURVE_SAMPLES * 3);
-  for (let sample = 0; sample < LIFE_CURVE_SAMPLES; sample++) {
-    curves[sample * 3] = fallOff.sizeCurve[sample];
-    curves[sample * 3 + 1] = fallOff.opacityCurve[sample];
-    curves[sample * 3 + 2] = colors.firstStopWeight[sample];
-  }
   return {
-    curves,
-    otherStops: colors.otherStops,
-    firstStopColor: colors.firstStopColor,
+    ...bakeLife(fallOff),
     colorCode: FALL_OFF_COLOR_CODE[fallOff.colorMode],
     colorShare: fallOff.colorShare / 100,
   };

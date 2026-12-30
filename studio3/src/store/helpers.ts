@@ -1,4 +1,5 @@
 import { uid } from '../model/project.ts';
+import { clamp } from '../model/song.ts';
 import type { Emitter, Key, ParamValue, Project } from '../model/types.ts';
 import type { FoundKey } from './types.ts';
 
@@ -17,6 +18,12 @@ export const fieldsOf = (e: Emitter) => e as unknown as Fields;
 export const emitterPath = (path: string) => {
   const [id = '', k = ''] = path.slice(3).split('.');
   return { id, k };
+};
+
+export const emitterKeyPaths = (p: Project, id: string) =>
+  Object.keys(p.anim).filter(path => path.startsWith(`em:${id}.`));
+export const keepBurstInside = (e: Emitter) => {
+  if (e.mode === 'explode') e.burstAt = clamp(e.burstAt, e.start, e.end);
 };
 
 export const ensureKeyIds = (p: Project): Project => {

@@ -2,7 +2,6 @@ import {
   VS_TRI,
   FS_FORM,
   FS_FORM_EFFECTS,
-  FS_EMIT,
   VS_DRAW,
   FS_STREAK,
   FS_DOWN,
@@ -14,8 +13,9 @@ import {
 } from './glsl.ts';
 import { TRANSITION_FX } from '../model/transitions.ts';
 import { clamp } from '../model/song.ts';
-import type { Compiled, CompiledEmitter, FrameState } from '../model/derive.ts';
-import type { EmitterType, Emitter, Scene } from '../model/types.ts';
+import type { Compiled, FrameState } from '../model/derive.ts';
+import type { Scene } from '../model/types.ts';
+import { createEmitterPass, type EmitterPass } from './emitter-pass.ts';
 import { hexToLinear } from '../model/life-curves.ts';
 import type { CamMats } from './frame.ts';
 import {
@@ -65,11 +65,6 @@ const transitionColour = (accent: readonly number[], amount: number): [number, n
   TRANSITION_WHITE[1] + (accent[1] * 1.25 - TRANSITION_WHITE[1]) * amount,
   TRANSITION_WHITE[2] + (accent[2] * 1.25 - TRANSITION_WHITE[2]) * amount,
 ];
-const TYPES: Record<EmitterType, number> = { point: 0, box: 1, sphere: 2, disc: 3, layer: 4, logo: 5 };
-const DIRS: Record<Emitter['dir'], number> = { outwards: 0, uniform: 1, directional: 2, disc: 3, motion: 4, trail: 5 };
-const OPACITY_LIFE_CODE: Record<Emitter['opLife'], number> = { fade: 0, inout: 1, constant: 2 };
-const COLOR_MODE_CODE: Record<Emitter['colorMode'], number> = { single: 0, gradient: 1, layer: 2, layerRamp: 3 };
-
 export interface TargetVideo {
   el: HTMLVideoElement;
   tex: WebGLTexture | null;
@@ -92,11 +87,12 @@ export interface GpuTarget {
   p: WebGLTexture;
   c: WebGLTexture;
   mask: WebGLTexture;
+  hasMask: boolean;
   zs: number[];
   fp: number[] | null;
   thicknessShare: number;
 }
-interface Program {
+export interface Program {
   p: WebGLProgram;
   check(): void;
   u(name: string): WebGLUniformLocation | null;
@@ -107,26 +103,20 @@ interface RenderTarget {
   w: number;
   h: number;
 }
-interface EvalSet {
+export interface EvalSet {
   p: WebGLTexture;
   c: WebGLTexture;
   f: WebGLFramebuffer;
   rows: number;
 }
-interface EmitterGpu {
-  rows: number;
-  sets: EvalSet[];
-  table: WebGLTexture | null;
-  stamp: number | null;
-}
-interface PhysOptions {
+export interface PhysOptions {
   air: number;
   grav: number;
   nt: number;
   ns: number;
   windAff?: number;
 }
-type Uniforms = [name: string, value: number][];
+export type Uniforms = [name: string, value: number][];
 
 export interface Engine {
   gl: WebGL2RenderingContext;
@@ -135,6 +125,7 @@ export interface Engine {
   upload(targetData: TargetData): GpuTarget;
   free(g: GpuTarget | undefined): void;
   updateVideo(g: GpuTarget | undefined): void;
+  readonly emitters: EmitterPass;
   prepare(compiled: Compiled): void;
   clear(): void;
   evalForm(
@@ -147,14 +138,6 @@ export interface Engine {
     t: number,
     eyeLocal: number[],
   ): void;
-  evalEmitter(
-    e: CompiledEmitter,
-    slot: number,
-    compiled: Compiled,
-    t: number,
-    src: GpuTarget | null,
-    wholePicture: boolean,
-  ): boolean;
   frontDepth(
     cur: number,
     prev: number,
@@ -164,10 +147,9 @@ export interface Engine {
     thickness: number,
     hasForm: boolean,
   ): void;
-  beginDraw(): void;
+  beginDraw(blend: 'light' | 'solid'): void;
   camU(pr: Program, c1: CamMats, c0: CamMats, sc: Scene, aper: number): void;
-  drawSet(
-    kind: 'form' | 'emitter',
+  drawForm(
     cur: number,
     prev: number,
     compiled: Compiled,
@@ -177,7 +159,6 @@ export interface Engine {
     wt: number,
     dt: number,
     aper: number,
-    e?: CompiledEmitter,
   ): void;
   endDraw(): void;
   finish(
@@ -242,7 +223,6 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
   };
   const programs = {
     form: prog(VS_TRI, FS_FORM, 'form'),
-    emit: prog(VS_TRI, FS_EMIT, 'emitter'),
     draw: prog(VS_DRAW, FS_STREAK, 'draw'),
     down: prog(VS_TRI, FS_DOWN, 'down'),
     up: prog(VS_TRI, FS_UP, 'up'),
@@ -344,7 +324,6 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
     if (!frame) throw new Error('setSize() must be called before drawing');
     return frame;
   };
-  const emitterBuffers = new Map<string, EmitterGpu>();
   const bindProgram = (pr: Program) => {
     pr.check();
     gl.useProgram(pr.p);
@@ -379,8 +358,27 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
   };
   const widestHalf = (wholePicture: boolean) =>
     wholePicture ? Math.max(PLANE_HALF_WIDTH, width / height) : PLANE_HALF_WIDTH;
+  const emitters = createEmitterPass({
+    gl,
+    fallbackPicture: dummy,
+    fallbackPoints: zeroF,
+    prog,
+    bindProgram,
+    bindT,
+    f1,
+    mkTable: (tableWidth, rows, data) => mkTex(tableWidth, rows, gl.RGBA32F, gl.RGBA, gl.FLOAT, data, gl.NEAREST),
+    evalSet,
+    freeSet,
+    physUniforms,
+    cameraUniforms(program, { camera, earlierCamera, aperture }, compiled) {
+      engine.camU(program, camera, earlierCamera, compiled.project.scene, aperture);
+      gl.uniform2f(program.u('uSlice'), slice[0], slice[1]);
+    },
+    halfWidthOf: widestHalf,
+  });
   const engine: Engine = {
     gl,
+    emitters,
     get size(): [number, number] {
       return [width, height];
     },
@@ -425,6 +423,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
           targetData.mask && targetData.maskW && targetData.maskH
             ? mkTex(targetData.maskW, targetData.maskH, gl.R8, gl.RED, gl.UNSIGNED_BYTE, targetData.mask, gl.LINEAR)
             : zeroMask,
+        hasMask: !!targetData.mask,
         zs: targetData.zs || [0, 0],
         fp: targetData.fp || null,
         thicknessShare: targetData.thicknessShare ?? 1,
@@ -457,31 +456,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         motStamp = compiled.motStamp;
         motN = compiled.tableLength;
       }
-      const keep = new Set<string>();
-      for (const e of compiled.emitters) {
-        keep.add(e.id);
-        let s = emitterBuffers.get(e.id);
-        const rows = e.pool / TARGET_WIDTH;
-        if (!s || s.rows !== rows) {
-          if (s) {
-            s.sets.forEach(freeSet);
-            gl.deleteTexture(s.table);
-          }
-          s = { rows, sets: [evalSet(rows), evalSet(rows)], table: null, stamp: null };
-          emitterBuffers.set(e.id, s);
-        }
-        if (s.stamp !== e.stamp) {
-          if (s.table) gl.deleteTexture(s.table);
-          s.table = mkTex(compiled.tableLength, 2, gl.RGBA32F, gl.RGBA, gl.FLOAT, e.table, gl.NEAREST);
-          s.stamp = e.stamp;
-        }
-      }
-      for (const [id, s] of emitterBuffers)
-        if (!keep.has(id)) {
-          s.sets.forEach(freeSet);
-          gl.deleteTexture(s.table);
-          emitterBuffers.delete(id);
-        }
+      emitters.prepare(compiled);
     },
     clear() {
       gl.bindFramebuffer(gl.FRAMEBUFFER, targets().hdr.f);
@@ -631,60 +606,6 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       gl.uniform2f(pr.u('uOwnColour'), frameState.ownColour[0], frameState.ownColour[1]);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
-    evalEmitter(e, slot, compiled, t, src, wholePicture) {
-      const s = emitterBuffers.get(e.id);
-      if (!s) return false;
-      const set = s.sets[slot];
-      const pr = bindProgram(programs.emit);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, set.f);
-      gl.viewport(0, 0, TARGET_WIDTH, s.rows);
-      gl.disable(gl.BLEND);
-      bindT(pr, 'uEm', s.table, 0);
-      bindT(pr, 'uSrcP', src ? src.p : zeroF, 1);
-      bindT(pr, 'uSrcC', src ? src.c : dummy, 2);
-      bindT(pr, 'uSrcV', src?.video?.tex ?? dummy, 3);
-      physUniforms(pr, compiled, {
-        air: e.airRes,
-        grav: e.gravity,
-        nt: e.turb,
-        ns: e.nscale,
-        windAff: e.windAffect / 100,
-      });
-      gl.uniform1i(pr.u('uType'), TYPES[e.type] ?? 0);
-      gl.uniform1i(pr.u('uDir'), DIRS[e.dir] ?? 0);
-      gl.uniform1i(pr.u('uMode'), e.mode === 'explode' ? 1 : 0);
-      gl.uniform1i(pr.u('uColorMode'), COLOR_MODE_CODE[e.colorMode] ?? 1);
-      gl.uniform1i(pr.u('uOpLife'), OPACITY_LIFE_CODE[e.opLife] ?? 0);
-      gl.uniform1i(pr.u('uSrcN'), src ? MAX_PARTICLES : 1);
-      gl.uniform1f(pr.u('uSrcWidest'), widestHalf(wholePicture));
-      gl.uniform1i(pr.u('uEmN'), compiled.tableLength);
-      f1(pr, [
-        ['uT', t],
-        ['uW', compiled.worldAt(t)],
-        ['uT0', e.t0],
-        ['uT1', e.t1],
-        ['uTB', e.tBurst],
-        ['uRateMax', e.rateMax],
-        ['uLife', e.life],
-        ['uLifeVar', e.lifeVar / 100],
-        ['uSizeVar', e.psizeVar / 100],
-        ['uSpread', e.spread / 100],
-        ['uDirX', e.dirX],
-        ['uDirY', e.dirY],
-        ['uVelVar', e.velVar / 100],
-        ['uInheritE', e.inherit / 100],
-        ['uGain', 0.5],
-        ['uSeed', (parseInt(e.id.slice(-4), 36) % 997) * 3.17],
-      ]);
-      gl.uniform3f(pr.u('uSizeXYZ'), e.sizeX, e.sizeY, e.sizeZ);
-      gl.uniform3f(pr.u('uColA'), ...hexToLinear(e.color));
-      gl.uniform3f(pr.u('uFirstStopColor'), ...e.colors.firstStopColor);
-      gl.uniform1fv(pr.u('uSizeCurve'), e.sizeTable);
-      gl.uniform1fv(pr.u('uFirstStopWeight'), e.colors.firstStopWeight);
-      gl.uniform3fv(pr.u('uOtherStops'), e.colors.otherStops);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-      return true;
-    },
     frontDepth(cur, prev, compiled, cm, count, thickness, hasForm) {
       const solid = compiled.project.scene.solid / 100;
       const { z, zTmp } = targets();
@@ -734,11 +655,11 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       gl.depthFunc(gl.LESS);
       gl.disable(gl.DEPTH_TEST);
     },
-    beginDraw() {
+    beginDraw(blend) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, targets().hdr.f);
       gl.viewport(0, 0, width, height);
       gl.enable(gl.BLEND);
-      gl.blendFunc(gl.ONE, gl.ONE);
+      gl.blendFunc(gl.ONE, blend === 'solid' ? gl.ONE_MINUS_SRC_ALPHA : gl.ONE);
     },
     camU(pr, c1, c0, sc, aper) {
       gl.uniformMatrix4fv(pr.u('uVP1'), false, c1.viewProjection);
@@ -758,33 +679,27 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       gl.uniform4f(pr.u('uOccP'), occ[0], occ[1], occ[2], occ[3]);
       gl.uniform1f(pr.u('uOccPlate'), occ[4]);
     },
-    drawSet(kind, cur, prev, compiled, c1, c0, count, wt, dt, aper, e) {
-      const isForm = kind === 'form';
-      const sets = isForm ? evalSets : e ? emitterBuffers.get(e.id)?.sets : undefined;
-      if (!sets) return;
+    drawForm(cur, prev, compiled, c1, c0, count, wt, dt, aper) {
       const sc = compiled.project.scene;
       const pr = bindProgram(programs.draw);
       engine.camU(pr, c1, c0, sc, aper);
-      bindT(pr, 'uP1', sets[cur].p, 0);
-      bindT(pr, 'uP0', sets[prev].p, 1);
-      bindT(pr, 'uC1', sets[cur].c, 2);
+      bindT(pr, 'uP1', evalSets[cur].p, 0);
+      bindT(pr, 'uP0', evalSets[prev].p, 1);
+      bindT(pr, 'uC1', evalSets[cur].c, 2);
       const [rowX, rowY, rowZ] = c1.motion;
       gl.uniform2f(pr.u('uSlice'), slice[0], slice[1]);
-      gl.uniform2f(pr.u('uJit'), isForm ? jit[0] : 0, jit[1]);
+      gl.uniform2f(pr.u('uJit'), jit[0], jit[1]);
       gl.uniform3f(pr.u('uJitX'), rowX[0], rowY[0], rowZ[0]);
       gl.uniform3f(pr.u('uJitY'), rowX[1], rowY[1], rowZ[1]);
       const sp = hexToLinear(sc.spdcol);
       gl.uniform3f(pr.u('uSpdCol'), sp[0], sp[1], sp[2]);
-      const ln = isForm ? 1 / (sc.size * sc.size) : 1;
       f1(pr, [
-        ['uSize', isForm || !e ? 1.6 * Math.sqrt(3 / count) * sc.size : 0.008 * e.psize],
+        ['uSize', 1.6 * Math.sqrt(3 / count) * sc.size],
         ['uInvDt', dt > 1e-6 ? 1 / dt : 0],
         ['uSpdLo', sc.spdlo],
         ['uSpdHi', Math.max(sc.spdhi, sc.spdlo + 0.05)],
-        ['uSpdAmt', isForm ? sc.spdamt / 100 : 0],
-        ['uWt', wt * ln],
-        ['uCovers', isForm ? 1 : 0],
-        ['uOccMode', isForm ? 0 : e?.mode === 'explode' ? 2 : 1],
+        ['uSpdAmt', sc.spdamt / 100],
+        ['uWt', wt / (sc.size * sc.size)],
       ]);
       drawQuads(count);
     },

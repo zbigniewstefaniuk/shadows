@@ -2,9 +2,12 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { useStudio, usePlay, useProject, playState } from '../store.ts';
 import { runtime } from '../runtime.ts';
 import { camMats } from '../engine/frame.ts';
-import { barT } from '../model/song.ts';
+import { isOnPicture } from '../model/compile-emitters.ts';
+import { barT, clamp } from '../model/song.ts';
+import { DRAG_START_DISTANCE, EMITTER_HANDLE_MARGIN } from '../constants.ts';
 
 type V3 = [number, number, number];
+const insidePicture = (share: number) => clamp(share, EMITTER_HANDLE_MARGIN, 1 - EMITTER_HANDLE_MARGIN);
 const project = (matrix: Float32Array, p: V3) => {
   const o = [0, 0, 0, 0];
   for (let i = 0; i < 4; i++) o[i] = matrix[i] * p[0] + matrix[4 + i] * p[1] + matrix[8 + i] * p[2] + matrix[12 + i];
@@ -144,6 +147,8 @@ interface Drag {
   x0: number;
   y0: number;
   p0: V3;
+  shownX: number;
+  shownY: number;
   t: number;
   ndcZ: number;
 }
@@ -176,13 +181,13 @@ export function EmitterHandle() {
   const drag = useRef<Drag | null>(null);
   const [dragging, setDragging] = useState(false);
 
-  if (!emitter || !box || emitter.type === 'layer' || emitter.type === 'logo') return null;
+  if (!emitter || !box || isOnPicture(emitter)) return null;
   const cm = camAt(box.pw, box.ph, t);
   if (!cm) return null;
   const c = project(cm.viewProjection, [px, py, pz]);
   if (c[3] < 0.06) return null;
-  const sx = (c[0] / c[3]) * 0.5 + 0.5;
-  const sy = 0.5 - (c[1] / c[3]) * 0.5;
+  const sx = insidePicture((c[0] / c[3]) * 0.5 + 0.5);
+  const sy = insidePicture(0.5 - (c[1] / c[3]) * 0.5);
   const inRange = t >= barT(emitter.start) - 0.05 && t <= barT(emitter.end) + 0.05;
 
   const write = (p: V3, tSec: number) => {
@@ -199,10 +204,11 @@ export function EmitterHandle() {
       x0: ev.clientX,
       y0: ev.clientY,
       p0: [px, py, pz],
+      shownX: sx,
+      shownY: sy,
       t: playState().t,
       ndcZ: c[2] / c[3],
     };
-    setDragging(true);
   };
   const onMove = (ev: PointerEvent<HTMLDivElement>) => {
     const d = drag.current;
@@ -213,6 +219,8 @@ export function EmitterHandle() {
     const r = cv.getBoundingClientRect();
     const dx = ev.clientX - d.x0;
     const dy = ev.clientY - d.y0;
+    if (!dragging && Math.hypot(dx, dy) < DRAG_START_DISTANCE) return;
+    setDragging(true);
     if (ev.shiftKey) {
       const v: V3 = [d.p0[0] - m.eye[0], d.p0[1] - m.eye[1], d.p0[2] - m.eye[2]];
       const len = Math.hypot(v[0], v[1], v[2]) || 1;
@@ -220,9 +228,8 @@ export function EmitterHandle() {
       write([d.p0[0] + (v[0] / len) * k, d.p0[1] + (v[1] / len) * k, d.p0[2] + (v[2] / len) * k], d.t);
       return;
     }
-    const c0 = project(m.viewProjection, d.p0);
-    const nx = c0[0] / c0[3] + (2 * dx) / r.width;
-    const ny = c0[1] / c0[3] - (2 * dy) / r.height;
+    const nx = 2 * (d.shownX + dx / r.width) - 1;
+    const ny = 1 - 2 * (d.shownY + dy / r.height);
     const inverseViewProjection = inv4(m.viewProjection);
     if (!inverseViewProjection) return;
     const w = [0, 0, 0, 0];

@@ -196,7 +196,12 @@ export interface Scene {
   split: number;
 }
 
-export type EmitterType = 'point' | 'box' | 'sphere' | 'disc' | 'layer' | 'logo';
+export type EmitterType = 'point' | 'box' | 'sphere' | 'disc' | 'layer' | 'picture';
+export type PicturePart = 'all' | 'subject' | 'background' | 'outline';
+export type ParticleLook = 'soft' | 'glow' | 'ring' | 'star' | 'cloud' | 'shard';
+type ParticleBlend = 'light' | 'solid';
+export type FloorKind = 'none' | 'bounce' | 'stick';
+export type ChildMode = 'none' | 'along' | 'death';
 type EmitMode = 'continuous' | 'explode';
 export type RateSource = 'manual' | 'layer' | 'camera' | 'path';
 export interface ColorStop {
@@ -210,19 +215,30 @@ export interface Emitter {
   start: number;
   end: number;
   type: EmitterType;
+  subject: string;
+  part: PicturePart;
   mode: EmitMode;
   rate: number;
   burst: number;
   burstAt: number;
+  burstEvery: number;
+  prewarm: boolean;
   posX: number;
   posY: number;
   posZ: number;
   sizeX: number;
   sizeY: number;
   sizeZ: number;
+  hollow: number;
+  rotX: number;
+  rotY: number;
+  rotZ: number;
   rateSource: RateSource;
+  rateRest: number;
   rateStartMph: number;
   rateFullMph: number;
+  beatPulse: number;
+  beatEvery: number;
   dir: 'outwards' | 'uniform' | 'directional' | 'disc' | 'motion' | 'trail';
   dirX: number;
   dirY: number;
@@ -232,12 +248,19 @@ export interface Emitter {
   inherit: number;
   life: number;
   lifeVar: number;
+  look: ParticleLook;
+  blend: ParticleBlend;
+  inFront: boolean;
+  tumble: number;
+  flicker: number;
+  seed: number;
   psize: number;
   psizeVar: number;
   sizeCurve: number[];
   opacity: number;
-  opLife: 'fade' | 'inout' | 'constant';
-  colorMode: 'single' | 'gradient' | 'layer' | 'layerRamp';
+  opacityCurve: number[];
+  colorMode: 'single' | 'gradient' | 'layer' | 'layerRamp' | 'random' | 'layerRandom';
+  colorVar: number;
   color: string;
   colorStops: ColorStop[];
   glow: number;
@@ -246,6 +269,29 @@ export interface Emitter {
   windAffect: number;
   turb: number;
   nscale: number;
+  floor: FloorKind;
+  floorY: number;
+  bounce: number;
+  pull: number;
+  spin: number;
+  reach: number;
+  strands: number;
+  strandWidth: number;
+  stray: number;
+  tiltVar: number;
+  fieldX: number;
+  fieldY: number;
+  fieldZ: number;
+  trail: number;
+  taper: number;
+  childMode: ChildMode;
+  childCount: number;
+  childLife: number;
+  childSpeed: number;
+  childInherit: number;
+  childSize: number;
+  childColor: 'parent' | 'own';
+  childStops: ColorStop[];
 }
 
 export interface Format {

@@ -16,7 +16,7 @@ import { useStudio, usePlay, type PlayState } from './store.ts';
 import { DUR, SONG, barT, clamp, fadeOutGain, fadeOutSpan, tBar } from './model/song.ts';
 import type { Clip, Format, MediaItem, Project } from './model/types.ts';
 import { formatPreset } from './model/project.ts';
-import { isElementSubject, LOGO_EMITTER_SUBJECT, usesMedia } from './model/elements.ts';
+import { isElementSubject, usesMedia } from './model/elements.ts';
 import { queryClient } from './server/client.ts';
 import { mediaNow, mediaQuery } from './server/media.ts';
 import { startFrameUploads } from './server/frame-uploads.ts';
@@ -260,8 +260,8 @@ function syncProject(force = false) {
 }
 const clipSubjects = (p: Project) => ['nebula', ...p.clips.map(c => c.subject)];
 function subjectsOf(p: Project) {
-  const drawsLogo = p.emitters.some(e => e.type === 'logo' && e.enabled);
-  return new Set(drawsLogo ? [...clipSubjects(p), LOGO_EMITTER_SUBJECT] : clipSubjects(p));
+  const traced = p.emitters.filter(({ type, enabled }) => type === 'picture' && enabled).map(({ subject }) => subject);
+  return new Set([...clipSubjects(p), ...traced]);
 }
 function fromPlayhead(p: Project, subjects: string[]) {
   const bar = tBar(usePlay.getState().t);
@@ -562,7 +562,7 @@ export async function renderRange(
       withJson('POST', { output, w, h, fps, t0, t1, name, fade, song: SONG.id }),
     );
     address = `${SERVER.renders}/${id}`;
-    await targets.ensureAll([...new Set(clipSubjects(C0.project))]);
+    await targets.ensureAll([...subjectsOf(C0.project)]);
     for (let f = 0; f < total; f++) {
       if (render.stop) throw new Error('stopped');
       const t = t0 + f / fps;

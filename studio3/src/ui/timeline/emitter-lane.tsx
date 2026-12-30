@@ -8,7 +8,7 @@ import { createSnapper } from './snapping.ts';
 import { useTimeline } from './timeline-context.ts';
 import { EMITTER_MIN_BARS, LANE_HEIGHT, SAME_BAR } from '../../constants.ts';
 import { BAR_END, BAR_START, BEATS_PER_BAR, barT, clamp, fmt, fmtBar } from '../../model/song.ts';
-import { RATE_SOURCE_LABELS } from '../../model/project.ts';
+import { RATE_SOURCE_LABELS } from '../../model/emitter-params.ts';
 
 type DragMode = 'move' | 'l' | 'r' | 'burst';
 type EmitterSpan = Pick<Emitter, 'start' | 'end' | 'burstAt'>;
@@ -32,6 +32,7 @@ export function EmitterLane({ emitter }: { emitter: Emitter }) {
   const { axisRef } = useTimeline();
   const select = useStudio(s => s.select);
   const setEmitter = useStudio(s => s.setEmitter);
+  const moveEmitter = useStudio(s => s.moveEmitter);
   const setView = useStudio(s => s.setView);
   const on = useStudio(s => s.selection.kind === 'emitter' && s.selection.id === emitter.id);
   const follows = emitter.rateSource !== 'manual';
@@ -48,7 +49,9 @@ export function EmitterLane({ emitter }: { emitter: Emitter }) {
         const { bar, target } = snap(grabbed + dx / pxPerBar, ev);
         const dragged = draggedSpan(mode, bar, { start, end, burstAt }, grabbed);
         const beats = (dragged[grip] - grabbed) * BEATS_PER_BAR;
-        setEmitter(emitter.id, dragged, `em-${mode}-${emitter.id}`);
+        const tag = `em-${mode}-${emitter.id}`;
+        if (mode === 'move') moveEmitter(emitter.id, dragged.start, tag);
+        else setEmitter(emitter.id, dragged, tag);
         studio().setDrag({
           x: ev.clientX,
           y: ev.clientY,

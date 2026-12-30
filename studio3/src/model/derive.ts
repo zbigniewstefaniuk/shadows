@@ -2,21 +2,13 @@ import { BEAT, DUR, barT, tBar, clamp, smooth, easeOut, worldTime, SECTIONS, typ
 import { pulseAt } from './pulse.ts';
 import { evalKeys, trackFrom, type Lerpable } from './ease.ts';
 import { LOOKS } from './project.ts';
-import type { Clip, Emitter, Project, Rgb, TransKind, Vec3 } from './types.ts';
+import type { Clip, Project, Rgb, TransKind, Vec3 } from './types.ts';
 import { applyTransition, variationFor, type Variation } from './transitions.ts';
-import { bakeColors, compileFallOff, type BakedColors, type CompiledFallOff } from './life-curves.ts';
+import { compileEmitters, type CompiledEmitter } from './compile-emitters.ts';
+import { compileFallOff, type CompiledFallOff } from './life-curves.ts';
 import { buildCameraPath, buildTargetFlight, type CameraPose } from './camera.ts';
 import { buildMotionTable } from './motion-table.ts';
-import {
-  BACKGROUND_LEVEL,
-  DOF_APERTURE,
-  EMITTER_MIN_LIFE,
-  EMITTER_POOL_HEADROOM,
-  EMITTER_POOL_MAX,
-  MPH,
-  TABLE_HZ,
-  TARGET_WIDTH,
-} from '../constants.ts';
+import { BACKGROUND_LEVEL, DOF_APERTURE, EMITTER_TIME_LIMIT, SWAP_SEARCH_STEPS, TABLE_HZ } from '../constants.ts';
 
 let lastStamp = 0;
 const nextStamp = (): number => ++lastStamp;
@@ -106,20 +98,11 @@ export interface FrameState {
   aper: number;
   bg: number;
 }
-export interface CompiledEmitter extends Emitter {
-  sig: string;
-  t0: number;
-  t1: number;
-  tBurst: number;
-  live: number[];
-  table: Float32Array;
-  followSpeed: Float32Array | null;
-  sizeTable: Float32Array;
-  colors: BakedColors;
-  rateMax: number;
-  pool: number;
-  maxLife: number;
-  stamp: number;
+interface LayerSpan {
+  from: number;
+  to: number;
+  subject: string;
+  whole: boolean;
 }
 export interface Compiled {
   project: Project;
@@ -142,23 +125,13 @@ export interface Compiled {
   speedCurve: Float32Array;
   tableLength: number;
   emitters: CompiledEmitter[];
+  layerSpans: LayerSpan[];
   fallOff: CompiledFallOff;
   accent: Rgb;
   motionSig: string;
   motStamp: number;
   worldAt(t: number): number;
 }
-type NumericEmitterKey = { [K in keyof Emitter]: Emitter[K] extends number ? K : never }[keyof Emitter];
-
-export const emitterLive = (e: CompiledEmitter, t: number) => {
-  for (let k = 0; k < e.live.length; k += 2) if (t + 0.1 >= e.live[k] && t - 0.1 <= e.live[k + 1]) return true;
-  return false;
-};
-export const followShare = (speed: number, startMph: number, fullMph: number) => {
-  if (fullMph <= startMph) return speed >= startMph ? 1 : 0;
-  const u = clamp((speed - startMph) / (fullMph - startMph), 0, 1);
-  return u * u * (3 - 2 * u);
-};
 export const tearShare = (speed: number, grip: number, variancePct: number, maxSharePct: number) => {
   const v = variancePct / 100;
   const lo = grip * (1 - v);
@@ -166,6 +139,24 @@ export const tearShare = (speed: number, grip: number, variancePct: number, maxS
   const share = hi - lo < 1e-6 ? (speed > grip ? 1 : 0) : clamp((speed - lo) / (hi - lo), 0, 1);
   return share * clamp(maxSharePct / 100, 0, 1);
 };
+function swapMoment(span: TransitionSpan, mixAt: (t: number) => number): number {
+  let before = span.t0;
+  let after = span.t1;
+  for (let step = 0; step < SWAP_SEARCH_STEPS; step++) {
+    const middle = (before + after) / 2;
+    if (mixAt(middle) > 0.5) after = middle;
+    else before = middle;
+  }
+  return after;
+}
+function layerSpansOf(first: Clip, spans: TransitionSpan[], mixAt: (t: number) => number): LayerSpan[] {
+  const opening = spans[0]?.intro ? 'nebula' : first.subject;
+  const swaps = spans.map(span => swapMoment(span, mixAt));
+  return [
+    { from: -EMITTER_TIME_LIMIT, subject: opening, whole: first.wholePicture === true },
+    ...spans.map((span, index) => ({ from: swaps[index], subject: span.b, whole: span.wholeB })),
+  ].map((span, index) => ({ ...span, to: swaps[index] ?? EMITTER_TIME_LIMIT }));
+}
 export function compile(project: Project, prev: Compiled | null = null): Compiled {
   const clips: CompiledClip[] = project.clips.map(c => ({
     ...c,
@@ -509,118 +500,15 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
   const speedAt = (t: number) => sampleTable(speed, t);
   const layerSpeedAt = (t: number) => sampleTable(layerSpeed, t);
   const cameraSpeedAt = (t: number) => sampleTable(cameraSpeed, t);
-  const pathSpeedOf = (table: Float32Array) => {
-    const pathSpeed = new Float32Array(tableLength);
-    for (let n = 1; n < tableLength; n++) {
-      const a = 4 * n;
-      const p = a - 4;
-      pathSpeed[n] =
-        Math.hypot(table[a] - table[p], table[a + 1] - table[p + 1], table[a + 2] - table[p + 2]) * TABLE_HZ * MPH;
-    }
-    pathSpeed[0] = pathSpeed[1] || 0;
-    return pathSpeed;
-  };
-
-  const prevEm = new Map<string, CompiledEmitter>(prev ? prev.emitters.map(e => [e.id, e]) : []);
-  const emitters = project.emitters
-    .filter(e => e.enabled)
-    .slice(0, 6)
-    .map((e): CompiledEmitter => {
-      const animSig = Object.keys(project.anim)
-        .filter(k => k.startsWith(`em:${e.id}.`))
-        .sort()
-        .map(k => [k, project.anim[k]]);
-      const followsLayer =
-        e.rateSource === 'layer' || (e.rateSource === 'path' && (e.type === 'layer' || e.type === 'logo'));
-      const followsMotion = followsLayer || e.rateSource === 'camera';
-      const sig = JSON.stringify([e, animSig, followsMotion ? motStamp : 0]);
-      const old = prevEm.get(e.id);
-      if (old && old.sig === sig) return old;
-      const v = (k: NumericEmitterKey) => {
-        const keys = project.anim[`em:${e.id}.${k}`];
-        return (t: number) => (keys && keys.length ? evalKeys(keys, tBar(t)) : e[k]);
-      };
-      const atX = v('posX');
-      const atY = v('posY');
-      const atZ = v('posZ');
-      const rate = v('rate');
-      const vel = v('vel');
-      const opacity = v('opacity');
-      const glow = v('glow');
-      const table = new Float32Array(tableLength * 2 * 4);
-      for (let n = 0; n < tableLength; n++) {
-        const t = n / TABLE_HZ;
-        const a = 4 * n;
-        const b = 4 * (tableLength + n);
-        table[a] = atX(t);
-        table[a + 1] = atY(t);
-        table[a + 2] = atZ(t);
-        table[b] = vel(t);
-        table[b + 1] = opacity(t) / 100;
-        table[b + 2] = glow(t);
-      }
-      const followSpeed =
-        e.rateSource === 'camera'
-          ? cameraSpeed
-          : followsLayer
-            ? layerSpeed
-            : e.rateSource === 'path'
-              ? pathSpeedOf(table)
-              : null;
-      let rateMax = 1;
-      for (let n = 0; n < tableLength; n++) {
-        const share = followSpeed ? followShare(followSpeed[n], e.rateStartMph, e.rateFullMph) : 1;
-        const r = Math.max(0, rate(n / TABLE_HZ)) * share;
-        if (r > rateMax) rateMax = r;
-        table[4 * n + 3] = r;
-      }
-      const maxLife = Math.max(EMITTER_MIN_LIFE, e.life * (1 + e.lifeVar / 100));
-      let pool = e.mode === 'explode' ? e.burst : Math.ceil(rateMax * maxLife * EMITTER_POOL_HEADROOM);
-      pool = clamp(Math.ceil(pool / TARGET_WIDTH) * TARGET_WIDTH, TARGET_WIDTH, EMITTER_POOL_MAX);
-      const t0 = barT(e.start);
-      const t1 = barT(e.end);
-      let tBurst = barT(e.burstAt);
-      if (followSpeed) {
-        tBurst = -1e9;
-        for (let n = Math.max(1, Math.ceil(t0 * TABLE_HZ)); n < tableLength && n / TABLE_HZ <= t1; n++)
-          if (followSpeed[n] >= e.rateStartMph) {
-            tBurst = n / TABLE_HZ;
-            break;
-          }
-      }
-      const live: number[] = [];
-      if (e.mode === 'explode') {
-        if (tBurst > -1e8) live.push(tBurst, tBurst + 0.05 + maxLife);
-      } else
-        for (
-          let n = Math.max(0, Math.floor(t0 * TABLE_HZ));
-          n < tableLength && n / TABLE_HZ <= t1 + 1 / TABLE_HZ;
-          n++
-        ) {
-          if (!(table[4 * n + 3] > 0)) continue;
-          const a = Math.max(t0, (n - 1) / TABLE_HZ);
-          const b = Math.min(t1, (n + 1) / TABLE_HZ) + maxLife;
-          if (live.length && a <= live[live.length - 1] + 0.25)
-            live[live.length - 1] = Math.max(live[live.length - 1], b);
-          else live.push(a, b);
-        }
-      return {
-        ...e,
-        sig,
-        t0,
-        t1,
-        tBurst,
-        live,
-        table,
-        followSpeed,
-        sizeTable: Float32Array.from(e.sizeCurve),
-        colors: bakeColors(e.colorStops),
-        rateMax: e.mode === 'explode' ? 1 : pool / maxLife,
-        pool,
-        maxLife,
-        stamp: nextStamp(),
-      };
-    });
+  const emitters = compileEmitters({
+    project,
+    previous: prev?.emitters ?? [],
+    tableLength,
+    layerSpeed,
+    cameraSpeed,
+    motionStamp: motStamp,
+    nextStamp,
+  });
 
   return {
     project,
@@ -642,6 +530,7 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
     airBoundMax,
     tableLength,
     emitters,
+    layerSpans: layerSpansOf(clips[0], transitionSpans, t => stateAt(t).mix),
     fallOff: compileFallOff(project.fallOff),
     speedCurve: speed,
     accent: project.meta.accent.rgb,

@@ -1,5 +1,5 @@
 import { useStudio, playState } from '../../store.ts';
-import { EMITTER_PRESET_LABELS, type EmitterPreset } from '../../model/project.ts';
+import { EMITTER_PRESET_LABELS, type EmitterPreset } from '../../model/emitter-presets.ts';
 import { MenuButton } from '../controls/menu-button.tsx';
 
 export function AddEmitter() {

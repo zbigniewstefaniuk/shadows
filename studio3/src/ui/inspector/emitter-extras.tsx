@@ -1,73 +1,80 @@
 import { usePlay, useStudio } from '../../store.ts';
 import { ColorStopsEditor, CurveEditor } from './life-curves.tsx';
+import { SubjectPicker } from './subject-picker.tsx';
 import { useCompiled } from '../../runtime.ts';
 import { barT, clamp, fmt } from '../../model/song.ts';
-import { followShare } from '../../model/derive.ts';
+import { followShare, isOnPicture, type CompiledEmitter } from '../../model/compile-emitters.ts';
 import type { Emitter } from '../../model/types.ts';
-import { EMITTER_POOL_HEADROOM, EMITTER_POOL_MAX, TABLE_HZ } from '../../constants.ts';
+import { TABLE_HZ } from '../../constants.ts';
+
+const rounded = (count: number) => (count < 1000 ? `${Math.round(count)}` : `${Math.round(count / 1000)}k`);
+
+const followNoun = (e: Emitter) => {
+  if (e.rateSource === 'camera') return 'camera';
+  return e.rateSource === 'path' && !isOnPicture(e) ? 'emitter' : 'picture';
+};
+
+function activityText(e: Emitter, compiled: CompiledEmitter) {
+  const { live, slots, children, burstSeconds, burstGroups, tBurst, t1 } = compiled;
+  const isBurst = e.mode === 'explode';
+  if (!live.length)
+    return e.rateSource === 'manual'
+      ? 'Never emits in this range (rate is 0).'
+      : `Never ${isBurst ? 'fires' : 'emits'}: the ${followNoun(e)} stays under ${e.rateStartMph} mph in this range.`;
+  const born = children ? ` · ${rounded(slots * children)} more born from them` : '';
+  if (isBurst) {
+    const bursts = burstSeconds > 0 ? Math.floor((t1 - tBurst) / burstSeconds) + 1 : 1;
+    const each = `${rounded(slots / burstGroups)} particles${bursts > 1 ? ' each' : ''}`;
+    return `${bursts === 1 ? 'One burst' : `${bursts} bursts, first`} at ${fmt(live[0].from)} · ${each}${born}`;
+  }
+  const seconds = live.reduce((sum, { from, to }) => sum + (to - from), 0);
+  const times = live.length === 1 ? 'once' : `${live.length} times`;
+  return `Live ${times} · ${seconds.toFixed(1)} s · up to ${rounded(slots)} particles${born}`;
+}
 
 export function Activity({ e }: { e: Emitter }) {
   const t = usePlay(s => Math.round(s.t * 10) / 10);
-  const ce = useCompiled(s => s.latest?.emitters.find(({ id }) => id === e.id));
+  const compiled = useCompiled(s => s.latest?.emitters.find(({ id }) => id === e.id));
+  if (!e.enabled) return <div className="activity off">Off: not drawn.</div>;
+  if (!compiled) return <div className="activity">Compiling…</div>;
+  const { live, rates, followSpeed, slots, wantedSlots, samples, children } = compiled;
   const t0 = barT(e.start);
   const t1 = barT(e.end);
   const span = Math.max(t1 - t0, 1e-3);
-  if (!e.enabled) return <div className="activity off">Off: not drawn.</div>;
-  if (!ce) return <div className="activity">Compiling…</div>;
-  const segs: [number, number][] = [];
-  for (let k = 0; k < ce.live.length; k += 2) segs.push([ce.live[k], ce.live[k + 1]]);
-  const liveSec = segs.reduce((s, [a, b]) => s + (b - a), 0);
-  const x = (s: number) => `${clamp((s - t0) / span, 0, 1) * 100}%`;
-  const nowLive = segs.some(([a, b]) => t >= a && t <= b);
-  let peak = 0;
-  for (let n = 0; n < ce.table.length / 8; n++) peak = Math.max(peak, ce.table[4 * n + 3]);
-  const need = e.mode === 'explode' ? e.burst : peak * ce.maxLife * EMITTER_POOL_HEADROOM;
-  const capped = need > EMITTER_POOL_MAX;
-  const follows = e.rateSource !== 'manual';
-  const nowRate = ce.table[4 * Math.round(clamp(t * TABLE_HZ, 0, ce.table.length / 8 - 1)) + 3];
-  const showNow = follows && e.mode !== 'explode' && segs.length > 0 && t >= t0 && t <= t1;
-  const text = !segs.length
-    ? follows
-      ? `Never ${e.mode === 'explode' ? 'fires' : 'emits'}: the ${followNoun(e)} stays under ${e.rateStartMph} mph in this range.`
-      : 'Never emits in this range (rate is 0).'
-    : e.mode === 'explode'
-      ? `One burst at ${fmt(segs[0][0])} · ${Math.round(e.burst / 1000)}k particles`
-      : `Live ${segs.length === 1 ? 'once' : `${segs.length} times`} · ${liveSec.toFixed(1)} s · up to ${Math.round(Math.min(EMITTER_POOL_MAX, need) / 1000)}k particles`;
+  const at = (time: number) => `${clamp((time - t0) / span, 0, 1) * 100}%`;
+  const inRange = t >= t0 && t <= t1;
+  const isLive = live.some(({ from, to }) => t >= from && t <= to);
+  const moment = Math.round(clamp(t * TABLE_HZ, 0, rates.length - 1));
+  const rateNow = Math.round(rates[moment]);
+  const speedNow = Math.round(followSpeed?.[moment] ?? 0);
+  const showsRate = e.rateSource !== 'manual' && e.mode === 'continuous' && live.length > 0 && inRange;
+  const cost = [samples > 1 ? 'the trail' : '', children ? 'the particles they give birth to' : ''].filter(Boolean);
   return (
-    <div className={'activity' + (nowLive ? ' live' : '')}>
+    <div className={'activity' + (isLive ? ' live' : '')}>
       <div className="act-bar" title="The emitter's bar range; bright = particles alive (the GPU skips it elsewhere)">
-        {segs.map(([a, b], k) => (
-          <i key={k} style={{ left: x(a), width: `calc(${x(b)} - ${x(a)} + 2px)` }} />
+        {live.map(({ from, to }) => (
+          <i key={from} style={{ left: at(from), width: `calc(${at(to)} - ${at(from)} + 2px)` }} />
         ))}
-        {t >= t0 && t <= t1 && <b style={{ left: x(t) }} />}
+        {inRange && <b style={{ left: at(t) }} />}
       </div>
       <div className="act-text">
-        <span>{text}</span>
-        {showNow &&
-          (nowRate > 0 ? (
-            <span>Now {Math.round(nowRate)}/s</span>
-          ) : (
-            <span className="warn">
-              Now 0/s: the {followNoun(e)} is under {e.rateStartMph} mph here.
-            </span>
-          ))}
-        {capped && (
+        <span>{activityText(e, compiled)}</span>
+        {showsRate && (
+          <span className={rateNow > 0 ? undefined : 'warn'}>
+            Now {rateNow}/s: the {followNoun(e)} moves at {speedNow} mph, full rate comes at{' '}
+            {Math.max(e.rateStartMph, e.rateFullMph)} mph.
+          </span>
+        )}
+        {wantedSlots > slots && (
           <span className="warn">
-            Over the {EMITTER_POOL_MAX / 1024}k particle cap: some births are dropped. Lower the rate, the burst or the
-            life.
+            Asks for {rounded(wantedSlots)} particles at once, {rounded(slots)} fit. Lower the rate, the burst or the
+            life{cost.length > 0 && `, or shorten ${cost.join(' and ')}`}.
           </span>
         )}
       </div>
     </div>
   );
 }
-
-const followNoun = (e: Emitter) =>
-  e.rateSource === 'camera'
-    ? 'camera'
-    : e.rateSource === 'path' && e.type !== 'layer' && e.type !== 'logo'
-      ? 'emitter'
-      : 'layer';
 
 export function RateFollow({ e }: { e: Emitter }) {
   const t = usePlay(s => Math.round(s.t * 15) / 15);
@@ -77,7 +84,7 @@ export function RateFollow({ e }: { e: Emitter }) {
   const speed = sampleAt(t);
   const lo = e.rateStartMph;
   const hi = Math.max(e.rateFullMph, lo);
-  const share = followShare(speed, lo, e.rateFullMph);
+  const share = followShare(speed, e);
   const t0 = barT(e.start);
   const t1 = barT(e.end);
   const width = 220;
@@ -122,24 +129,33 @@ export function RateFollow({ e }: { e: Emitter }) {
   );
 }
 
-export function EmitterSizeCurve({ e }: { e: Emitter }) {
+export function EmitterCurve({ e, field, axis }: { e: Emitter; field: 'sizeCurve' | 'opacityCurve'; axis: string }) {
   const setEmitter = useStudio(s => s.setEmitter);
   return (
-    <CurveEditor
-      curve={e.sizeCurve}
-      axis="Size"
-      onChange={sizeCurve => setEmitter(e.id, { sizeCurve }, 'sizeCurve' + e.id)}
+    <CurveEditor curve={e[field]} axis={axis} onChange={curve => setEmitter(e.id, { [field]: curve }, field + e.id)} />
+  );
+}
+
+export function EmitterColorStops({ e, field }: { e: Emitter; field: 'colorStops' | 'childStops' }) {
+  const setEmitter = useStudio(s => s.setEmitter);
+  return (
+    <ColorStopsEditor
+      stops={e[field]}
+      firstFromPicture={field === 'colorStops' && e.colorMode === 'layerRamp'}
+      onChange={stops => setEmitter(e.id, { [field]: stops }, field + e.id)}
     />
   );
 }
 
-export function EmitterColorStops({ e }: { e: Emitter }) {
+export function EmitterPicture({ e }: { e: Emitter }) {
   const setEmitter = useStudio(s => s.setEmitter);
   return (
-    <ColorStopsEditor
-      stops={e.colorStops}
-      firstFromPicture={e.colorMode === 'layerRamp'}
-      onChange={colorStops => setEmitter(e.id, { colorStops }, 'colorStops' + e.id)}
+    <SubjectPicker
+      key={e.id}
+      label="Picture"
+      subject={e.subject}
+      offers={['photo']}
+      onChange={subject => setEmitter(e.id, { subject })}
     />
   );
 }

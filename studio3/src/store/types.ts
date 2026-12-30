@@ -1,6 +1,6 @@
 import type { StateCreator } from 'zustand';
 import type { ClipSpot, CopiedClip } from '../model/arrange.ts';
-import type { EmitterPreset } from '../model/project.ts';
+import type { EmitterPreset } from '../model/emitter-presets.ts';
 import type { EasePreset } from '../model/ease.ts';
 import type { ProjectOrder } from '../model/project-list.ts';
 import type { SnapTarget } from '../model/snapping.ts';
@@ -177,6 +177,8 @@ export interface ClipsSlice {
 export interface EmittersSlice {
   addEmitter: (preset: EmitterPreset, tSec: number) => void;
   setEmitter: (id: string, patch: Partial<Emitter>, tag?: string | null) => void;
+  moveEmitter: (id: string, start: number, tag: string) => void;
+  restyleEmitter: (id: string, preset: EmitterPreset) => void;
   deleteEmitter: (id: string) => void;
   duplicateEmitter: (id: string) => void;
 }

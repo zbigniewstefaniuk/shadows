@@ -1,7 +1,7 @@
 import { evalKeys } from '../../model/ease.ts';
 import { paramSpec } from '../../model/project.ts';
 import { tBar } from '../../model/song.ts';
-import { byT, emitterPath, fieldsOf, loaded, newKey } from '../helpers.ts';
+import { byT, emitterPath, fieldsOf, keepBurstInside, loaded, newKey } from '../helpers.ts';
 import type { ParamsSlice, StudioSlice } from '../types.ts';
 
 export const paramsSlice: StudioSlice<ParamsSlice> = (set, get) => ({
@@ -32,7 +32,9 @@ export const paramsSlice: StudioSlice<ParamsSlice> = (set, get) => ({
         } else if (path.startsWith('em:')) {
           const { id, k } = emitterPath(path);
           const e = p.emitters.find(x => x.id === id);
-          if (e) fieldsOf(e)[k] = value;
+          if (!e) return;
+          fieldsOf(e)[k] = value;
+          keepBurstInside(e);
         } else p.scene[path] = value;
       },
       tag || 'param:' + path,
