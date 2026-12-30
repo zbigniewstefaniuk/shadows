@@ -34,9 +34,10 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
     "oxc-transform-react": "^0.156.0",
-    "oxfmt": "^0.80.0",
-    "oxlint": "^1.95.0",
-    "typescript": "^7.0.2",
+    "oxfmt": "^0.85.0",
+    "oxlint": "^1.100.0",
+    "oxlint-tsgolint": "^7.1.2000",
+    "typescript": "^7.1.2",
     "vite": "^8.4.0"
   }
 }
