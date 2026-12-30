@@ -1,4 +1,5 @@
 import { QueryObserver } from '@tanstack/react-query';
+import { create } from 'zustand';
 import { compile, type Compiled } from './model/derive.ts';
 import { createEngine, type Engine } from './engine/engine.ts';
 import { drawFrame, type FrameOptions } from './engine/frame.ts';
@@ -25,7 +26,7 @@ import { followDepthJobs } from './app/depth-jobs.ts';
 import { notices, reportProblem } from './app/notices.ts';
 import {
   BASE_PARTICLES,
-  COMPILE_EVERY_MS,
+  COMPILE_REST_RATIO,
   DRAFT_PARTICLES,
   FORMAT_DESTINATIONS,
   MAX_PARTICLES,
@@ -76,7 +77,7 @@ interface RenderPreset extends RenderOptions {
 interface Runtime {
   engine: Engine | null;
   targets: Targets | null;
-  compiled: Compiled | null;
+  readonly compiled: Compiled | null;
   readonly canvas: HTMLCanvasElement;
   readonly audio: HTMLAudioElement;
   rendering: boolean;
@@ -93,10 +94,14 @@ interface Runtime {
   renderApi?: { renderRange: typeof renderRange; measureRender: typeof measureRender; presets: typeof renderPresets };
 }
 
+export const useCompiled = create<{ latest: Compiled | null }>(() => ({ latest: null }));
+
 export const runtime: Runtime = {
   engine: null,
   targets: null,
-  compiled: null,
+  get compiled() {
+    return useCompiled.getState().latest;
+  },
   canvas: document.createElement('canvas'),
   audio: new Audio(),
   rendering: false,
@@ -215,23 +220,24 @@ function enterOpenProject() {
 
 function recompileOnEdits() {
   let compileQueued = false;
-  let lastCompileAt = 0;
+  let restUntil = 0;
   useStudio.subscribe((s, prev) => {
     if (s.opening !== prev.opening) {
       enterOpenProject();
       return;
     }
     if (!s.project || s.project === runtime.lastProject) return;
-    const inBurst = performance.now() < runtime.interactUntil;
     markInteraction();
     if (compileQueued) return;
     compileQueued = true;
     const compileNow = () => {
       compileQueued = false;
-      lastCompileAt = performance.now();
+      const startedAt = performance.now();
       syncProject();
+      const doneAt = performance.now();
+      restUntil = doneAt + (doneAt - startedAt) * COMPILE_REST_RATIO;
     };
-    const wait = inBurst ? COMPILE_EVERY_MS - (performance.now() - lastCompileAt) : 0;
+    const wait = restUntil - performance.now();
     if (wait > 0) setTimeout(() => requestAnimationFrame(compileNow), wait);
     else requestAnimationFrame(compileNow);
   });
@@ -246,7 +252,7 @@ function syncProject(force = false) {
   const recoloured = runtime.lastProject?.meta.accent.hex !== p.meta.accent.hex;
   runtime.lastProject = p;
   if (runtime.engine && !runtime.rendering) sizePreview(runtime.engine, p.format);
-  runtime.compiled = compile(p, force ? null : runtime.compiled);
+  useCompiled.setState({ latest: compile(p, force ? null : runtime.compiled) });
   runtime.needDraw = true;
   const ids = subjectsOf(p);
   targets.drop(Object.keys(targets.gpuTargets).filter(id => isElementSubject(id) && (recoloured || !ids.has(id))));

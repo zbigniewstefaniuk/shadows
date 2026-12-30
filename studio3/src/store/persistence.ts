@@ -84,7 +84,7 @@ export function flushSave(): Promise<void> {
 export function persist(project: Project) {
   pending = project;
   if (status.state === 'conflict') return;
-  if (status.state !== 'failed') setStatus({ state: 'saving' });
+  if (status.state === 'saved') setStatus({ state: 'saving' });
   saveAfter(AUTOSAVE_DELAY_MS);
 }
 

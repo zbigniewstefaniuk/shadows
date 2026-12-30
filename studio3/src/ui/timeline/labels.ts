@@ -1,12 +1,12 @@
 import { paramSpec, MOTION_PARAMS, SCENE_GROUPS, LOOK_GROUPS } from '../../model/project.ts';
 import type { Anim, ParamSpec, Project } from '../../model/types.ts';
 
-const ORDER = [
-  ...MOTION_PARAMS,
-  ...SCENE_GROUPS.flatMap(group => group.params),
-  ...LOOK_GROUPS.flatMap(group => group.params),
-].map(p => p.key);
-const orderOf = (path: string) => (ORDER.includes(path) ? ORDER.indexOf(path) : 1000);
+const PLACES = new Map(
+  [...MOTION_PARAMS, ...SCENE_GROUPS.flatMap(group => group.params), ...LOOK_GROUPS.flatMap(group => group.params)].map(
+    (param, place) => [param.key, place],
+  ),
+);
+const orderOf = (path: string) => PLACES.get(path) ?? PLACES.size;
 
 export const animatedPaths = (anim: Anim) =>
   Object.keys(anim)

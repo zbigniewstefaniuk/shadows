@@ -1,12 +1,15 @@
+import { CLIP_GAP_PX } from '../../../constants.ts';
 import { CAMP, LOOKS, TRANS } from '../../../model/project.ts';
-import { BAR_END } from '../../../model/song.ts';
 import type { Clip, MediaItem } from '../../../model/types.ts';
 import { seek } from '../../../runtime.ts';
 import { studio, useStudio } from '../../../store.ts';
 import { useSubjectView } from '../../use-subject-view.ts';
+import { atBar, barsWide } from '../layout.ts';
 import { useTimeline } from '../timeline-context.ts';
+import { barsShown } from './clip-size.ts';
 import { clipMenu, clipStartTime } from './clip-menu.ts';
-import { useClipsLane, type LaneGesture } from './clips-lane-context.ts';
+import { useClipsLane } from './clips-lane-context.ts';
+import { useLaneGesture, type LaneGesture } from './lane-gesture.ts';
 import { ClipTransition } from './clip-transition.tsx';
 import { useClipDrag } from './use-clip-drag.ts';
 
@@ -18,25 +21,27 @@ function roleOf(gesture: LaneGesture, id: string): ClipRole {
   if (gesture.kind === 'dropping' && gesture.drop.kind === 'replace' && gesture.drop.id === id) return 'drop-on';
   return 'resting';
 }
+const liftedBy = (gesture: LaneGesture, id: string) =>
+  gesture.kind === 'lifting' && gesture.id === id ? gesture.dx : 0;
 
 export function ClipBlock({ clip }: { clip: Clip }) {
-  const { toX, openMenu } = useTimeline();
-  const { gesture, barAt, cutBarAt } = useClipsLane();
+  const { openMenu } = useTimeline();
+  const { barAt, cutBarAt } = useClipsLane();
   const { kind, label, item, problem } = useSubjectView(clip.subject);
   const selected = useStudio(s => s.selection.kind === 'clip' && s.selection.id === clip.id);
   const tool = useStudio(s => s.view.tool);
   const startDrag = useClipDrag(clip);
-  const role = roleOf(gesture, clip.id);
-  const left = toX(clip.start);
+  const role = useLaneGesture(gesture => roleOf(gesture, clip.id));
+  const dx = useLaneGesture(gesture => liftedBy(gesture, clip.id));
   const camera = CAMP[clip.camera]?.label ?? clip.camera;
   const look = LOOKS[clip.look]?.label ?? clip.look;
   return (
     <div
       className={`clip ${kind} ${role}${selected ? ' on' : ''}`}
       style={{
-        left,
-        width: Math.max(2, toX(Math.min(clip.end, BAR_END)) - left - 1),
-        transform: gesture.kind === 'lifting' && role === 'lifted' ? `translateX(${gesture.dx}px)` : undefined,
+        left: atBar(clip.start),
+        width: `max(2px, ${barsWide(barsShown(clip))} - ${CLIP_GAP_PX}px)`,
+        transform: role === 'lifted' ? `translateX(${dx}px)` : undefined,
       }}
       title={problem ? `${label} · ${problem}` : `${label} · ${TRANS[clip.trans.kind]} in · ${camera} · ${look}`}
       onPointerDown={e => {

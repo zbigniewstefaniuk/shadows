@@ -1,3 +1,4 @@
+import type { PointerEvent } from 'react';
 import { DRAG_START_DISTANCE } from '../../../constants.ts';
 import { clipLabel } from '../../../model/elements.ts';
 import type { Clip } from '../../../model/types.ts';
@@ -5,7 +6,8 @@ import { mediaNow } from '../../../server/media.ts';
 import { currentProject, studio } from '../../../store.ts';
 import { captureDrag } from '../pointer.ts';
 import { clipDropAt, type ClipDrop } from './clip-drop.ts';
-import { IDLE, useClipsLane } from './clips-lane-context.ts';
+import { useClipsLane } from './clips-lane-context.ts';
+import { IDLE, setLaneGesture } from './lane-gesture.ts';
 
 interface ClipLift {
   phase: 'pressed' | 'lifted';
@@ -32,20 +34,23 @@ function applyDrop(id: string, drop: ClipDrop | null) {
 }
 
 export function useClipDrag({ id }: Clip) {
-  const { barAt, setGesture } = useClipsLane();
-  return captureDrag(
-    (): ClipLift => ({ phase: 'pressed', drop: null }),
-    (dx, lift, ev) => {
-      if (lift.phase === 'pressed' && Math.abs(dx) < DRAG_START_DISTANCE) return;
-      lift.phase = 'lifted';
-      lift.drop = clipDropAt(currentProject().clips, id, barAt(ev));
-      setGesture({ kind: 'lifting', id, dx, drop: lift.drop });
-      studio().setDrag({ x: ev.clientX, y: ev.clientY, title: 'Move clip', text: dropText(lift.drop) });
-    },
-    (_dx, { drop }, ev) => {
-      setGesture(IDLE);
-      studio().setDrag(null);
-      if (ev.type === 'pointerup') applyDrop(id, drop);
-    },
-  );
+  const { barAt } = useClipsLane();
+  return (event: PointerEvent<HTMLElement>) => {
+    const lift: ClipLift = { phase: 'pressed', drop: null };
+    captureDrag(
+      event,
+      (dx, ev) => {
+        if (lift.phase === 'pressed' && Math.abs(dx) < DRAG_START_DISTANCE) return;
+        lift.phase = 'lifted';
+        lift.drop = clipDropAt(currentProject().clips, id, barAt(ev));
+        setLaneGesture({ kind: 'lifting', id, dx, drop: lift.drop });
+        studio().setDrag({ x: ev.clientX, y: ev.clientY, title: 'Move clip', text: dropText(lift.drop) });
+      },
+      ev => {
+        setLaneGesture(IDLE);
+        studio().setDrag(null);
+        if (ev.type === 'pointerup') applyDrop(id, lift.drop);
+      },
+    );
+  };
 }

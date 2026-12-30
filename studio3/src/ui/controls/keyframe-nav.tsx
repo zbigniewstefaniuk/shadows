@@ -1,35 +1,44 @@
-import { useStudio } from '../../store.ts';
-import { barT } from '../../model/song.ts';
+import { useShallow } from 'zustand/react/shallow';
+import { SAME_BAR } from '../../constants.ts';
+import { usePlay, useStudio } from '../../store.ts';
+import { barT, tBar } from '../../model/song.ts';
 import { seek } from '../../runtime.ts';
 import type { Key } from '../../model/types.ts';
 
-export function KeyframeNav({
-  path,
-  keys,
-  bar,
-  now,
-}: {
+interface Surroundings {
+  previous?: Key;
+  here?: Key;
+  next?: Key;
+}
+
+const surroundings = (keys: Key[], bar: number): Surroundings => ({
+  previous: keys.findLast(key => key.t < bar - SAME_BAR),
+  here: keys.find(key => Math.abs(key.t - bar) < SAME_BAR),
+  next: keys.find(key => key.t > bar + SAME_BAR),
+});
+const NOT_ANIMATED: Surroundings = {};
+
+interface KeyframeNavProps {
   path: string;
   keys: Key[] | null;
-  bar: number;
   now: () => number;
-}) {
+}
+
+export function KeyframeNav({ path, keys, now }: KeyframeNavProps) {
   const toggleKey = useStudio(s => s.toggleKey);
   const clearKeys = useStudio(s => s.clearKeys);
   const setFocus = useStudio(s => s.setFocusParam);
   const animated = !!keys;
-  const onKey = !!keys && keys.some(k => Math.abs(k.t - bar) < 1e-3);
-  const prevKey = keys ? [...keys].reverse().find(k => k.t < bar - 1e-3) : undefined;
-  const nextKey = keys ? keys.find(k => k.t > bar + 1e-3) : undefined;
+  const { previous, here, next } = usePlay(useShallow(({ t }) => (keys ? surroundings(keys, tBar(t)) : NOT_ANIMATED)));
   return (
     <div className="kfnav">
       <button
         className="kn"
-        disabled={!prevKey}
+        disabled={!previous}
         title="Previous keyframe"
         onClick={() => {
-          if (prevKey) {
-            seek(barT(prevKey.t));
+          if (previous) {
+            seek(barT(previous.t));
             setFocus(path);
           }
         }}
@@ -39,10 +48,10 @@ export function KeyframeNav({
         </svg>
       </button>
       <button
-        className={'kf' + (animated ? ' anim' : '') + (onKey ? ' on' : '')}
+        className={'kf' + (animated ? ' anim' : '') + (here ? ' on' : '')}
         title={
           animated
-            ? (onKey ? 'Remove this keyframe' : 'Add a keyframe here') + ' · Alt-click: remove all keyframes'
+            ? (here ? 'Remove this keyframe' : 'Add a keyframe here') + ' · Alt-click: remove all keyframes'
             : 'Animate: add a keyframe at the playhead'
         }
         onClick={e => {
@@ -57,11 +66,11 @@ export function KeyframeNav({
       </button>
       <button
         className="kn"
-        disabled={!nextKey}
+        disabled={!next}
         title="Next keyframe"
         onClick={() => {
-          if (nextKey) {
-            seek(barT(nextKey.t));
+          if (next) {
+            seek(barT(next.t));
             setFocus(path);
           }
         }}

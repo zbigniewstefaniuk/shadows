@@ -55,14 +55,15 @@ export const takeOutOfTrash = (id: string) => request<ProjectList>(`${projectUrl
 
 export const survivesLeaving = (project: Project) => new Blob([JSON.stringify(project)]).size <= KEEPALIVE_MAX_BYTES;
 
-export const saveProject = async (project: Project, revision: string): Promise<string> =>
-  revisionOf(
-    await send(projectUrl(project.meta.id), {
-      ...withJson('PUT', project),
-      headers: { 'If-Match': revision },
-      keepalive: survivesLeaving(project),
-    }),
-  );
+export const saveProject = async (project: Project, revision: string): Promise<string> => {
+  const response = await send(projectUrl(project.meta.id), {
+    ...withJson('PUT', project),
+    headers: { 'If-Match': revision },
+    keepalive: survivesLeaving(project),
+  });
+  await response.arrayBuffer();
+  return revisionOf(response);
+};
 
 export const versionsQuery = (id: string) =>
   queryOptions({

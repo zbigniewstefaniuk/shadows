@@ -18,9 +18,9 @@ export const historySlice: StudioSlice<HistorySlice> = (set, get) => {
       const now = performance.now();
       const next = produce(cur, draft => {
         fn(draft);
-        ensureKeyIds(draft);
       });
       if (next === cur) return;
+      if (next.anim !== cur.anim) ensureKeyIds(next);
       const stillDragging = state.drag !== null || now - state.lastTagAt < HISTORY_COALESCE_MS;
       const coalesce = tag && tag === state.lastTag && stillDragging;
       set({

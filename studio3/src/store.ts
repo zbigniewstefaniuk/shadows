@@ -30,7 +30,7 @@ export type {
   PasteWhat,
   StudioState,
 } from './store/types.ts';
-export type { PlayState } from './store/play.ts';
+export { readoutTime, type PlayState } from './store/play.ts';
 export { ensureKeyIds, findKey } from './store/helpers.ts';
 
 setAutoFreeze(false);

@@ -119,7 +119,7 @@ export const PARTICLES_PER_QUALITY: Record<Quality, number> = {
   2: BASE_PARTICLES / 4,
   4: BASE_PARTICLES,
 };
-export const COMPILE_EVERY_MS = 90;
+export const COMPILE_REST_RATIO = 3;
 export const DRAFT_PARTICLES = BASE_PARTICLES / 16;
 export const QUICK_CHECK_PARTICLES = BASE_PARTICLES / 4;
 export const REFINE_MS = 150;
@@ -203,6 +203,8 @@ export const TRACK_HEADER_WIDTH = 188;
 export const TIMELINE_LEFT = TRACK_HEADER_WIDTH + TIMELINE_PADDING;
 export const LANE_HEIGHT = { ruler: 28, clips: 92, audio: 52, ovRow: 28, graph: 132, air: 108, em: 26, folded: 30 };
 export const MAX_PX_PER_BAR = 220;
+export const CLIP_GAP_PX = 1;
+export const CLIP_BORDER_PX = 1;
 export const TIMELINE_HEIGHT = { initial: 340, min: 200, max: 720 } as const;
 export const AIR_TOP = 18;
 export const AIR_BOTTOM = 8;
@@ -213,6 +215,10 @@ export const GRAPH_BOTTOM = 10;
 export const GRAPH_PLOT_HEIGHT = LANE_HEIGHT.graph - GRAPH_TOP - GRAPH_BOTTOM;
 export const OVERVIEW_TOP = 26;
 export const PEAK_HZ = 200;
+export const AIR_TIP_WIDTH = 360;
+export const CANVAS_CHUNK_PX = 512;
+export const CURVE_STEP_PX = 2;
+export const PLAYING_READOUT_HZ = 8;
 export const PLASTIC_NUMBER = 1.324717957244746;
 export const R2_STEP_U = 1 / PLASTIC_NUMBER;
 export const R2_STEP_V = 1 / (PLASTIC_NUMBER * PLASTIC_NUMBER);

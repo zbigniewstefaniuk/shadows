@@ -74,7 +74,12 @@ function evalAny(keys: readonly KeyShape<Lerpable>[] | null | undefined, t: numb
   if (t <= keys[0].t) return keys[0].v;
   if (t >= keys[n - 1].t) return keys[n - 1].v;
   let j = 0;
-  while (j < n - 2 && t >= keys[j + 1].t) j++;
+  let last = n - 2;
+  while (j < last) {
+    const middle = Math.ceil((j + last) / 2);
+    if (t >= keys[middle].t) j = middle;
+    else last = middle - 1;
+  }
   const a = keys[j];
   const b = keys[j + 1];
   const span = b.t - a.t;
@@ -90,6 +95,7 @@ function evalAny(keys: readonly KeyShape<Lerpable>[] | null | undefined, t: numb
       slopeOut: (a.speedOut ?? 0) * span,
       slopeIn: (b.speedIn ?? 0) * span,
     });
+  if (a.v === b.v) return a.v;
   const p = a.interp === 'linear' ? u : bez(u, a.o ?? 0.33, b.i ?? 0.33);
   return lerpValue(a.v, b.v, p);
 }

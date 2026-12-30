@@ -2,7 +2,7 @@ import { useRef, type PointerEvent as ReactPointerEvent, type RefObject } from '
 import { playState } from '../../store.ts';
 import { setPlaying, seek } from '../../runtime.ts';
 import { barT, clamp, DUR } from '../../model/song.ts';
-import type { ClientPoint, NumFn } from './layout.ts';
+import type { ClientPoint, TimeAxis } from './layout.ts';
 
 export interface ScrubHandlers {
   onPointerDown: (e: ReactPointerEvent<HTMLDivElement>) => void;
@@ -10,12 +10,12 @@ export interface ScrubHandlers {
   onPointerUp: () => void;
 }
 
-export function useScrub(bodyRef: RefObject<HTMLDivElement | null>, toBar: NumFn): ScrubHandlers {
+export function useScrub(bodyRef: RefObject<HTMLDivElement | null>, axisRef: RefObject<TimeAxis>): ScrubHandlers {
   const scrub = useRef<{ wasPlaying: boolean } | null>(null);
-  const timelineX = (e: ClientPoint) => {
+  const timeAt = (e: ClientPoint) => {
     if (!bodyRef.current) throw new Error('The timeline is not mounted.');
     const r = bodyRef.current.getBoundingClientRect();
-    return e.clientX - r.left + bodyRef.current.scrollLeft;
+    return barT(axisRef.current.toBar(e.clientX - r.left + bodyRef.current.scrollLeft));
   };
   return {
     onPointerDown: e => {
@@ -23,10 +23,10 @@ export function useScrub(bodyRef: RefObject<HTMLDivElement | null>, toBar: NumFn
       const wasPlaying = playState().playing;
       if (wasPlaying) setPlaying(false);
       scrub.current = { wasPlaying };
-      seek(barT(toBar(timelineX(e))));
+      seek(timeAt(e));
     },
     onPointerMove: e => {
-      if (scrub.current) seek(clamp(barT(toBar(timelineX(e))), 0, DUR - 0.01));
+      if (scrub.current) seek(clamp(timeAt(e), 0, DUR - 0.01));
     },
     onPointerUp: () => {
       if (scrub.current && scrub.current.wasPlaying) setPlaying(true);

@@ -1500,12 +1500,6 @@ select {
   background: rgba(10, 132, 255, 0.035);
   cursor: text;
 }
-.lane.audio canvas {
-  position: absolute;
-  left: 0;
-  top: 0;
-  pointer-events: none;
-}
 .ebar {
   position: absolute;
   height: 20px;
@@ -1564,8 +1558,10 @@ select {
 }
 .playhead {
   position: absolute;
+  left: 0;
   top: 0;
   bottom: 0;
+  will-change: transform;
   width: 1px;
   background: var(--red);
   pointer-events: none;
@@ -1582,7 +1578,7 @@ select {
   border: 6px solid transparent;
   border-top: 9px solid var(--red);
 }
-canvas.curve {
+.lane-canvas {
   position: absolute;
   left: 0;
   top: 0;
@@ -1840,6 +1836,7 @@ canvas.curve {
 .ovrow {
   position: absolute;
   left: 0;
+  right: 0;
   border-top: 1px solid rgba(255, 255, 255, 0.035);
 }
 .ovrow:hover {

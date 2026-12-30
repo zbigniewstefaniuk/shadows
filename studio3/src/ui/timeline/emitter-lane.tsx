@@ -1,5 +1,7 @@
+import type { PointerEvent } from 'react';
 import { studio, useStudio } from '../../store.ts';
 import type { Emitter } from '../../model/types.ts';
+import { atBar, barsWide } from './layout.ts';
 import { captureDrag } from './pointer.ts';
 import { LaneHead } from './lane-head.tsx';
 import { createSnapper } from './snapping.ts';
@@ -27,24 +29,25 @@ function draggedSpan(mode: DragMode, bar: number, from: EmitterSpan, grabbed: nu
 }
 
 export function EmitterLane({ emitter }: { emitter: Emitter }) {
-  const { toX, pxPerBar } = useTimeline();
+  const { axisRef } = useTimeline();
   const select = useStudio(s => s.select);
   const setEmitter = useStudio(s => s.setEmitter);
   const setView = useStudio(s => s.setView);
   const on = useStudio(s => s.selection.kind === 'emitter' && s.selection.id === emitter.id);
   const follows = emitter.rateSource !== 'manual';
   const movedBy = emitter.mode === 'explode' ? 'burstAt' : 'start';
-  const startDrag = (mode: DragMode) => {
+  const startDrag = (mode: DragMode, event: PointerEvent<HTMLElement>) => {
     const grip = ({ move: movedBy, l: 'start', r: 'end', burst: 'burstAt' } as const)[mode];
-    return captureDrag(
-      () => ({
-        span: { start: emitter.start, end: emitter.end, burstAt: emitter.burstAt },
-        snap: createSnapper([emitter.id], pxPerBar),
-      }),
-      (dx, { span, snap }, ev) => {
-        const { bar, target } = snap(span[grip] + dx / pxPerBar, ev);
-        const dragged = draggedSpan(mode, bar, span, span[grip]);
-        const beats = (dragged[grip] - span[grip]) * BEATS_PER_BAR;
+    const { pxPerBar } = axisRef.current;
+    const { start, end, burstAt } = emitter;
+    const grabbed = emitter[grip];
+    const snap = createSnapper([emitter.id], pxPerBar);
+    captureDrag(
+      event,
+      (dx, ev) => {
+        const { bar, target } = snap(grabbed + dx / pxPerBar, ev);
+        const dragged = draggedSpan(mode, bar, { start, end, burstAt }, grabbed);
+        const beats = (dragged[grip] - grabbed) * BEATS_PER_BAR;
         setEmitter(emitter.id, dragged, `em-${mode}-${emitter.id}`);
         studio().setDrag({
           x: ev.clientX,
@@ -67,11 +70,11 @@ export function EmitterLane({ emitter }: { emitter: Emitter }) {
       />
       <div
         className={'ebar' + (on ? ' on' : '') + (emitter.enabled ? '' : ' off')}
-        style={{ left: toX(emitter.start), width: Math.max(14, toX(emitter.end) - toX(emitter.start)), top: 3 }}
+        style={{ left: atBar(emitter.start), width: `max(14px, ${barsWide(emitter.end - emitter.start)})`, top: 3 }}
         onPointerDown={e => {
           select('emitter', emitter.id);
           setView({ inspector: 'selection' });
-          startDrag('move')(e);
+          startDrag('move', e);
         }}
         title={`${emitter.name} · drag to move, edges to trim`}
       >
@@ -82,24 +85,24 @@ export function EmitterLane({ emitter }: { emitter: Emitter }) {
           className="h l"
           onPointerDown={e => {
             select('emitter', emitter.id);
-            startDrag('l')(e);
+            startDrag('l', e);
           }}
         />
         <div
           className="h r"
           onPointerDown={e => {
             select('emitter', emitter.id);
-            startDrag('r')(e);
+            startDrag('r', e);
           }}
         />
       </div>
       {emitter.mode === 'explode' && (
         <div
           className="burst"
-          style={{ left: toX(emitter.burstAt) }}
+          style={{ left: atBar(emitter.burstAt) }}
           onPointerDown={e => {
             select('emitter', emitter.id);
-            startDrag('burst')(e);
+            startDrag('burst', e);
           }}
           title="Burst moment — drag"
         />

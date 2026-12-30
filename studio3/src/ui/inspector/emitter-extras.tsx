@@ -1,28 +1,14 @@
-import { useEffect, useState } from 'react';
 import { usePlay, useStudio } from '../../store.ts';
 import { ColorStopsEditor, CurveEditor } from './life-curves.tsx';
-import { runtime } from '../../runtime.ts';
+import { useCompiled } from '../../runtime.ts';
 import { barT, clamp, fmt } from '../../model/song.ts';
-import { followShare, type CompiledEmitter } from '../../model/derive.ts';
+import { followShare } from '../../model/derive.ts';
 import type { Emitter } from '../../model/types.ts';
-import { COMPILE_EVERY_MS, EMITTER_POOL_HEADROOM, EMITTER_POOL_MAX, TABLE_HZ } from '../../constants.ts';
+import { EMITTER_POOL_HEADROOM, EMITTER_POOL_MAX, TABLE_HZ } from '../../constants.ts';
 
-function useCompiled(e: Emitter) {
-  const [compiled, setCompiled] = useState<CompiledEmitter | null>(null);
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      const current = runtime.compiled;
-      if (!current?.project.emitters.includes(e)) return;
-      setCompiled(current.emitters.find(x => x.id === e.id) ?? null);
-      window.clearInterval(id);
-    }, COMPILE_EVERY_MS);
-    return () => window.clearInterval(id);
-  }, [e]);
-  return compiled?.id === e.id ? compiled : null;
-}
 export function Activity({ e }: { e: Emitter }) {
   const t = usePlay(s => Math.round(s.t * 10) / 10);
-  const ce = useCompiled(e);
+  const ce = useCompiled(s => s.latest?.emitters.find(({ id }) => id === e.id));
   const t0 = barT(e.start);
   const t1 = barT(e.end);
   const span = Math.max(t1 - t0, 1e-3);
@@ -85,7 +71,7 @@ const followNoun = (e: Emitter) =>
 
 export function RateFollow({ e }: { e: Emitter }) {
   const t = usePlay(s => Math.round(s.t * 15) / 15);
-  const ce = useCompiled(e);
+  const ce = useCompiled(s => s.latest?.emitters.find(({ id }) => id === e.id));
   const speeds = ce?.followSpeed ?? null;
   const sampleAt = (time: number) => (speeds ? speeds[Math.floor(clamp(time * TABLE_HZ, 0, speeds.length - 1))] : 0);
   const speed = sampleAt(t);

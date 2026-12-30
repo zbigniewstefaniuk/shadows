@@ -1,20 +1,21 @@
 import { Fragment, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { useStudio, useProject, studio } from '../../store.ts';
+import { playState, useStudio, useProject, studio } from '../../store.ts';
 import { seek } from '../../runtime.ts';
 import { barT, fmtBar, clamp, DUR } from '../../model/song.ts';
 import { paramSpec } from '../../model/project.ts';
 import { evalKeys } from '../../model/ease.ts';
-import type { Key, NumSpec } from '../../model/types.ts';
+import type { Anim, Key, NumSpec } from '../../model/types.ts';
 import { keysInBox, startBoxSelect } from './box-select.ts';
-import { prepCanvas, strokeCurve } from './canvas.ts';
-import { clickKey, startKeyDrag } from './key-drag.ts';
+import { strokeCurve, type LaneView } from './canvas.ts';
+import { LaneCanvas, type DrawLane } from './lane-canvas.tsx';
 import { emptyTrackMenu } from './key-menu.ts';
 import { formatValue, paramLabel } from './labels.ts';
-import { NO_KEYS, type Box, type ClientPoint } from './layout.ts';
+import { NO_KEYS, atBar, type Box, type ClientPoint } from './layout.ts';
 import { followPointer, lanePoint } from './pointer.ts';
 import { SelectionBox } from './selection-box.tsx';
 import { LaneHead } from './lane-head.tsx';
-import { TrackNav } from './overview-lane.tsx';
+import { KeyframeNav } from '../controls/keyframe-nav.tsx';
+import { useKeyActions } from './use-key-actions.ts';
 import { useTimeline } from './timeline-context.ts';
 import { useLaneFold, useSelectedKeyIds } from './use-timeline-state.ts';
 import {
@@ -61,13 +62,27 @@ function grownRange(range: Range, keys: readonly Key[]): Range {
   return [Math.min(range[0], Math.min(...values) - pad), Math.max(range[1], Math.max(...values) + pad)];
 }
 
-function selectedRange(keys: readonly Key[], selectedIds: readonly string[], spec: NumSpec | null): Range | null {
-  const chosen = keys.filter(k => selectedIds.includes(k.id));
+function selectedRange(keys: readonly Key[], selected: ReadonlySet<string>, spec: NumSpec | null): Range | null {
+  const chosen = keys.filter(k => selected.has(k.id));
   if (!chosen.length) return null;
   return autoRange(chosen, undefined, spec);
 }
 
 const isEase = (key: Key) => key.interp === 'ease';
+
+interface Handle {
+  side: Side;
+  neighbour: Key;
+}
+
+function handlesOf(keys: readonly Key[], index: number): Handle[] {
+  const previous = keys[index - 1];
+  const next = keys[index + 1];
+  const handles: Handle[] = [];
+  if (next && isEase(keys[index])) handles.push({ side: 'out', neighbour: next });
+  if (previous && isEase(previous)) handles.push({ side: 'in', neighbour: previous });
+  return handles;
+}
 
 function handlePoint(key: Key, side: Side, neighbour: Key): HandlePoint {
   const span = Math.abs(neighbour.t - key.t);
@@ -75,9 +90,74 @@ function handlePoint(key: Key, side: Side, neighbour: Key): HandlePoint {
   return { bar: key.t - key.i * span, value: key.v - (key.speedIn ?? 0) * key.i * span };
 }
 
+function ghostScale(path: string, keys: readonly Key[]) {
+  const spec = paramSpec(path);
+  return graphY(autoRange(keys, undefined, spec && spec.type === 'num' ? spec : null));
+}
+
+interface GraphDrawing {
+  anim: Anim;
+  ghostPaths: readonly string[];
+  keys: readonly Key[];
+  selected: ReadonlySet<string>;
+  staticV: number;
+  lo: number;
+  hi: number;
+}
+
+function drawGraph(
+  ctx: CanvasRenderingContext2D,
+  view: LaneView,
+  { anim, ghostPaths, keys, selected, staticV, lo, hi }: GraphDrawing,
+) {
+  const { toX, width } = view;
+  const toY = graphY([lo, hi]);
+  ctx.strokeStyle = 'rgba(255,255,255,.06)';
+  ctx.lineWidth = 1;
+  for (const f of [0, 0.5, 1]) {
+    const y = GRAPH_TOP + f * GRAPH_PLOT_HEIGHT;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(width, y);
+    ctx.stroke();
+  }
+  ghostPaths.forEach((ghost, index) => {
+    ctx.strokeStyle = GHOST_COLORS[index % GHOST_COLORS.length];
+    ctx.lineWidth = 1.2;
+    strokeCurve(ctx, view, bar => evalKeys(anim[ghost], bar), ghostScale(ghost, anim[ghost]));
+  });
+  if (!keys.length) {
+    ctx.strokeStyle = 'rgba(255,214,10,.35)';
+    ctx.lineDashOffset = 0;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(0, toY(staticV));
+    ctx.lineTo(width, toY(staticV));
+    ctx.stroke();
+    ctx.setLineDash([]);
+    return;
+  }
+  ctx.strokeStyle = 'rgba(255,214,10,.9)';
+  ctx.lineWidth = 1.6;
+  strokeCurve(ctx, view, bar => evalKeys(keys, bar), toY);
+  ctx.strokeStyle = 'rgba(77,141,255,.95)';
+  ctx.lineWidth = 1;
+  keys.forEach((key, index) => {
+    if (!selected.has(key.id)) return;
+    for (const { side, neighbour } of handlesOf(keys, index)) {
+      const point = handlePoint(key, side, neighbour);
+      ctx.beginPath();
+      ctx.moveTo(toX(key.t), toY(key.v));
+      ctx.lineTo(toX(point.bar), toY(point.value));
+      ctx.stroke();
+    }
+  });
+}
+
 export function GraphLane({ path }: { path: string }) {
-  const { toX, toBar, width, pxPerBar, openMenu, openKeyMenu } = useTimeline();
-  const selectedKeyIds = useSelectedKeyIds();
+  const { axisRef, openMenu } = useTimeline();
+  const { press, openKeyMenu } = useKeyActions(path);
+  const selected = new Set(useSelectedKeyIds());
   const fold = useLaneFold('graphLane');
   const emitters = useProject(p => p.emitters);
   const spec = paramSpec(path);
@@ -92,7 +172,6 @@ export function GraphLane({ path }: { path: string }) {
   const [frozenRange, setFrozenRange] = useState<Range | null>(null);
   const [viewRange, setViewRange] = useState<Range | null>(null);
   const [box, setBox] = useState<Box | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
   const laneRef = useRef<HTMLDivElement>(null);
   const rangeRef = useRef<Range>([0, 1]);
   const baseRange = viewRange ?? autoRange(keys, staticV, numSpec);
@@ -100,10 +179,7 @@ export function GraphLane({ path }: { path: string }) {
   const [lo, hi] = range;
   const toY = graphY(range);
   const valueAt = (y: number) => lo + (1 - (y - GRAPH_TOP) / GRAPH_PLOT_HEIGHT) * (hi - lo);
-  const ghostPaths = Object.keys(anim).filter(
-    other => other !== path && anim[other].some(k => selectedKeyIds.includes(k.id)),
-  );
-  const ghostKey = ghostPaths.join('|');
+  const ghostPaths = Object.keys(anim).filter(other => other !== path && anim[other].some(k => selected.has(k.id)));
 
   useEffect(() => {
     rangeRef.current = range;
@@ -125,91 +201,15 @@ export function GraphLane({ path }: { path: string }) {
     return () => lane.removeEventListener('wheel', onWheel);
   }, []);
 
-  useEffect(() => {
-    const yOf = graphY([lo, hi]);
-    if (!canvasRef.current) return;
-    const ctx = prepCanvas(canvasRef.current, width, LANE_HEIGHT.graph);
-    ctx.strokeStyle = 'rgba(255,255,255,.06)';
-    ctx.lineWidth = 1;
-    for (const f of [0, 0.5, 1]) {
-      const y = GRAPH_TOP + f * GRAPH_PLOT_HEIGHT;
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(width, y);
-      ctx.stroke();
-    }
-    ghostKey
-      .split('|')
-      .filter(Boolean)
-      .forEach((ghost, index) => {
-        const ghostKeys = anim[ghost];
-        const ghostSpec = paramSpec(ghost);
-        const ghostY = graphY(
-          autoRange(ghostKeys, undefined, ghostSpec && ghostSpec.type === 'num' ? ghostSpec : null),
-        );
-        ctx.strokeStyle = GHOST_COLORS[index % GHOST_COLORS.length];
-        ctx.lineWidth = 1.2;
-        strokeCurve(ctx, toX, toBar, b => evalKeys(ghostKeys, b), ghostY);
-      });
-    if (!keys.length) {
-      ctx.strokeStyle = 'rgba(255,214,10,.35)';
-      ctx.setLineDash([4, 4]);
-      ctx.beginPath();
-      ctx.moveTo(0, yOf(staticV));
-      ctx.lineTo(width, yOf(staticV));
-      ctx.stroke();
-      ctx.setLineDash([]);
-      return;
-    }
-    ctx.strokeStyle = 'rgba(255,214,10,.9)';
-    ctx.lineWidth = 1.6;
-    strokeCurve(ctx, toX, toBar, b => evalKeys(keys, b), yOf);
-    ctx.strokeStyle = 'rgba(77,141,255,.95)';
-    ctx.lineWidth = 1;
-    keys.forEach((k, i) => {
-      if (!selectedKeyIds.includes(k.id)) return;
-      const sides: { side: Side; neighbour: Key | undefined; shown: boolean }[] = [
-        { side: 'out', neighbour: keys[i + 1], shown: isEase(k) },
-        { side: 'in', neighbour: keys[i - 1], shown: !!keys[i - 1] && isEase(keys[i - 1]) },
-      ];
-      for (const { side, neighbour, shown } of sides) {
-        if (!neighbour || !shown) continue;
-        const point = handlePoint(k, side, neighbour);
-        ctx.beginPath();
-        ctx.moveTo(toX(k.t), yOf(k.v));
-        ctx.lineTo(toX(point.bar), yOf(point.value));
-        ctx.stroke();
-      }
-    });
-  }, [toX, toBar, lo, hi, keys, width, selectedKeyIds, staticV, anim, ghostKey]);
+  const draw: DrawLane = (ctx, view) => drawGraph(ctx, view, { anim, ghostPaths, keys, selected, staticV, lo, hi });
 
   const toLocal = (e: ClientPoint) => lanePoint(laneRef.current, e, 'graph lane');
 
   const pickGhost = (x: number, y: number) =>
     ghostPaths.find(ghost => {
-      const ghostKeys = anim[ghost];
-      const ghostSpec = paramSpec(ghost);
-      const ghostY = graphY(autoRange(ghostKeys, undefined, ghostSpec && ghostSpec.type === 'num' ? ghostSpec : null));
-      return Math.abs(ghostY(evalKeys(ghostKeys, toBar(x))) - y) < CURVE_PICK_PX;
+      const curveY = ghostScale(ghost, anim[ghost])(evalKeys(anim[ghost], axisRef.current.toBar(x)));
+      return Math.abs(curveY - y) < CURVE_PICK_PX;
     });
-
-  const onKeyDown = (e: ReactPointerEvent<HTMLDivElement>, k: Key) => {
-    if (e.button !== 0) return;
-    e.stopPropagation();
-    const click = clickKey(selectedKeyIds, k.id, e);
-    selectKeys(click.ids, path);
-    if (!click.drag) return;
-    setFrozenRange(range);
-    startKeyDrag({
-      event: e,
-      ids: click.ids,
-      anchorId: k.id,
-      valuePath: path,
-      pxPerBar,
-      valuePerPx: (hi - lo) / GRAPH_PLOT_HEIGHT,
-      onEnd: () => setFrozenRange(null),
-    });
-  };
 
   const onHandleDown = (e: ReactPointerEvent<HTMLDivElement>, k: Key, side: Side, neighbour: Key) => {
     if (e.button !== 0) return;
@@ -221,7 +221,7 @@ export function GraphLane({ path }: { path: string }) {
     const valueOf = (y: number) => frozen[0] + (1 - (y - GRAPH_TOP) / GRAPH_PLOT_HEIGHT) * (frozen[1] - frozen[0]);
     const move = (ev: PointerEvent) => {
       const [lx, ly] = toLocal(ev);
-      const influence = clamp(Math.abs(toBar(lx) - k.t) / span, HANDLE_MIN_INFLUENCE, 1);
+      const influence = clamp(Math.abs(axisRef.current.toBar(lx) - k.t) / span, HANDLE_MIN_INFLUENCE, 1);
       const reach = influence * span;
       const value = valueOf(ly);
       const speed = side === 'out' ? (value - k.v) / reach : (k.v - value) / reach;
@@ -271,9 +271,9 @@ export function GraphLane({ path }: { path: string }) {
       setBox,
       onClick: () => {
         if (!add) selectKeys([], null);
-        seek(clamp(barT(toBar(from[0])), 0, DUR - 0.01));
+        seek(clamp(barT(axisRef.current.toBar(from[0])), 0, DUR - 0.01));
       },
-      onSelect: selected => selectKeys(keysInBox(keys, selected, toX, toY), path, add),
+      onSelect: chosen => selectKeys(keysInBox(keys, chosen, axisRef.current.toX, toY), path, add),
     });
   };
 
@@ -284,7 +284,7 @@ export function GraphLane({ path }: { path: string }) {
       </div>
     );
 
-  const fitSelected = selectedRange(keys, selectedKeyIds, numSpec);
+  const fitSelected = selectedRange(keys, selected, numSpec);
   return (
     <div
       className="lane graph"
@@ -293,12 +293,12 @@ export function GraphLane({ path }: { path: string }) {
       onPointerDown={onBackgroundDown}
       onDoubleClick={e => {
         const [x, y] = toLocal(e);
-        addKeyAt(path, barT(toBar(x)), valueAt(y));
+        addKeyAt(path, barT(axisRef.current.toBar(x)), valueAt(y));
       }}
       onContextMenu={e => {
         e.preventDefault();
         const [x] = toLocal(e);
-        openMenu(e.clientX, e.clientY, emptyTrackMenu(toBar(x), path));
+        openMenu(e.clientX, e.clientY, emptyTrackMenu(axisRef.current.toBar(x), path));
       }}
     >
       <LaneHead
@@ -309,7 +309,7 @@ export function GraphLane({ path }: { path: string }) {
         fold={fold}
       >
         <div className="lh-tools" onClick={e => e.stopPropagation()}>
-          <TrackNav path={path} keys={keys ?? null} />
+          <KeyframeNav path={path} keys={keys} now={() => playState().t} />
           <button className="lh-fit" title="Show every key" disabled={!viewRange} onClick={() => setViewRange(null)}>
             Fit all
           </button>
@@ -339,35 +339,30 @@ export function GraphLane({ path }: { path: string }) {
           </div>
         )}
       </LaneHead>
-      <canvas className="curve" ref={canvasRef} />
+      <LaneCanvas height={LANE_HEIGHT.graph} draw={draw} />
       {keys.map((k, i) => {
-        const on = selectedKeyIds.includes(k.id);
-        const previous = keys[i - 1];
-        const next = keys[i + 1];
-        const handles: { side: Side; neighbour: Key }[] = [
-          ...(on && next && isEase(k) ? [{ side: 'out' as const, neighbour: next }] : []),
-          ...(on && previous && isEase(previous) ? [{ side: 'in' as const, neighbour: previous }] : []),
-        ];
+        const on = selected.has(k.id);
+        const handles = on ? handlesOf(keys, i) : [];
         return (
           <Fragment key={k.id}>
             <div
               className={
                 'key' + (on ? ' on' : '') + (k.interp === 'hold' ? ' hold' : k.interp === 'linear' ? ' lin' : ' ease')
               }
-              style={{ left: toX(k.t), top: toY(k.v) }}
+              style={{ left: atBar(k.t), top: toY(k.v) }}
               title={`bar ${fmtBar(k.t)} · ${formatValue(k.v, spec)} · ${k.interp}`}
-              onPointerDown={e => onKeyDown(e, k)}
+              onPointerDown={e =>
+                press(e, k.id, {
+                  valuePerPx: (hi - lo) / GRAPH_PLOT_HEIGHT,
+                  onStart: () => setFrozenRange(range),
+                  onEnd: () => setFrozenRange(null),
+                })
+              }
               onDoubleClick={e => {
                 e.stopPropagation();
                 seek(barT(k.t));
               }}
-              onContextMenu={e => {
-                e.preventDefault();
-                e.stopPropagation();
-                const ids = on ? selectedKeyIds : [k.id];
-                selectKeys(ids, path);
-                openKeyMenu(e.clientX, e.clientY, ids, k.id);
-              }}
+              onContextMenu={e => openKeyMenu(e, k.id)}
             />
             {handles.map(({ side, neighbour }) => {
               const point = handlePoint(k, side, neighbour);
@@ -375,7 +370,7 @@ export function GraphLane({ path }: { path: string }) {
                 <div
                   key={side}
                   className={'hnd' + (k.broken ? ' broken' : '')}
-                  style={{ left: toX(point.bar), top: toY(point.value) }}
+                  style={{ left: atBar(point.bar), top: toY(point.value) }}
                   title={`${side === 'out' ? 'Leaving' : 'Arriving'}: drag to shape · Alt splits · Shift keeps the speed · double-click flattens`}
                   onPointerDown={e => onHandleDown(e, k, side, neighbour)}
                   onDoubleClick={e => {

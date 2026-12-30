@@ -1,6 +1,7 @@
 import { NumberField } from '@base-ui/react/number-field';
 import { Checkbox } from '@base-ui/react/checkbox';
-import { useStudio, usePlay, playState, useProject } from '../../store.ts';
+import { useStudio, usePlay, playState, readoutTime, useProject } from '../../store.ts';
+import { evalKeys } from '../../model/ease.ts';
 import { paramSpec, sceneDefaults } from '../../model/project.ts';
 import { tBar } from '../../model/song.ts';
 import type { BoolSpec, ColorSpec, Key, ParamSpec, ParamValue, Scene, SelectSpec } from '../../model/types.ts';
@@ -26,14 +27,13 @@ export function ParamRow(props: ParamRowProps) {
 
 function StaticRow({ path, label, override }: ParamRowProps) {
   const value = useStudio(s => s.valueAt(path, 0));
-  return <RowBody path={path} label={label} override={override} value={value} t={null} keys={null} />;
+  return <RowBody path={path} label={label} override={override} value={value} keys={null} />;
 }
 
 function AnimatedRow({ path, label, override }: ParamRowProps) {
-  const t = usePlay(s => (s.playing ? Math.floor(s.t * 8) / 8 : s.t));
   const keys = useProject(p => p.anim[path]);
-  const value = useStudio(s => s.valueAt(path, t));
-  return <RowBody path={path} label={label} override={override} value={value} t={t} keys={keys} />;
+  const value = usePlay(play => evalKeys(keys, tBar(readoutTime(play))));
+  return <RowBody path={path} label={label} override={override} value={value} keys={keys} />;
 }
 
 const DEFAULTS = new Map<string, Scene>();
@@ -56,24 +56,16 @@ const ScrubCursor = () => (
   </NumberField.ScrubAreaCursor>
 );
 
-function RowBody({
-  path,
-  label,
-  override,
-  value,
-  t: animatedT,
-  keys,
-}: ParamRowProps & { value: ParamValue; t: number | null; keys: Key[] | null | undefined }) {
+function RowBody({ path, label, override, value, keys }: ParamRowProps & { value: ParamValue; keys: Key[] | null }) {
   const spec = override || paramSpec(path);
   const setParam = useStudio(s => s.setParam);
   const setFocus = useStudio(s => s.setFocusParam);
   const focus = useStudio(s => s.focusParam);
   const accent = useProject(p => p.meta.accent.hex);
   if (!spec) return null;
-  const now = () => animatedT ?? playState().t;
+  const now = () => (keys ? readoutTime(playState()) : playState().t);
   const set = (v: ParamValue) => setParam(path, v, now());
-  const keyList = keys && keys.length ? keys : null;
-  const animated = !!keyList;
+  const animated = !!keys;
   const def = defaultFor(path, spec, accent);
   const changed = !path.includes(':') && !animated && differs(value, def, spec);
   const rowClass =
@@ -82,7 +74,7 @@ function RowBody({
   const focusIfAnimated = () => {
     if (animated) setFocus(path);
   };
-  const nav = spec.anim ? <KeyframeNav path={path} keys={keyList} bar={tBar(animatedT ?? 0)} now={now} /> : <span />;
+  const nav = spec.anim ? <KeyframeNav path={path} keys={keys} now={now} /> : <span />;
   if (spec.type === 'num') {
     const num = typeof value === 'number' ? value : spec.def;
     return (

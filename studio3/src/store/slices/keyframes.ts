@@ -1,9 +1,10 @@
+import { original } from 'immer';
 import { paramSpec, uid } from '../../model/project.ts';
 import { BAR_END, BAR_START, barT, clamp, snapBar, tBar } from '../../model/song.ts';
-import type { Anim, Key, KeyShape } from '../../model/types.ts';
+import type { Anim, Key, KeyShape, Project } from '../../model/types.ts';
 import { DUPLICATE_GAP_BARS, SAME_BAR } from '../../constants.ts';
 import { byT, findKey, loaded, newKey } from '../helpers.ts';
-import type { ClipboardKey, KeyframesSlice, StudioSlice, ValueClipboard } from '../types.ts';
+import type { ClipboardKey, FoundKey, KeyDragBase, KeyframesSlice, StudioSlice, ValueClipboard } from '../types.ts';
 
 const SMOOTH_INFLUENCE = 1 / 3;
 const inSong = (bar: number) => clamp(bar, BAR_START, BAR_END);
@@ -32,11 +33,34 @@ function smoothSpeeds(previous: Key | undefined, key: Key, next: Key | undefined
 function settleTracks(anim: Anim, winners: ReadonlySet<string>) {
   for (const path of Object.keys(anim)) {
     const keys = anim[path];
+    const taken = keys.filter(key => winners.has(key.id)).map(key => key.t);
+    if (!taken.length) continue;
     keys.sort(byT);
-    const kept = keys.filter(
-      key => winners.has(key.id) || !keys.some(other => winners.has(other.id) && Math.abs(other.t - key.t) < SAME_BAR),
-    );
+    const kept = keys.filter(key => winners.has(key.id) || !taken.some(bar => Math.abs(bar - key.t) < SAME_BAR));
     if (kept.length !== keys.length) anim[path] = kept;
+  }
+}
+
+function forKeys(project: Project, ids: readonly string[], change: (found: FoundKey) => void) {
+  const wanted = new Set(ids);
+  for (const [path, keys] of Object.entries(project.anim))
+    keys.forEach((k, i) => {
+      if (wanted.has(k.id)) change({ path, i, k });
+    });
+}
+
+type KeySpot = Pick<Key, 't' | 'v'>;
+
+function moveKeys(anim: Anim, base: readonly KeyDragBase[], spotOf: (from: KeyDragBase, path: string) => KeySpot) {
+  const grabbed = new Map(base.map(from => [from.id, from]));
+  for (const [path, keys] of Object.entries(original(anim) ?? anim)) {
+    const moved = keys.map(key => {
+      const from = grabbed.get(key.id);
+      if (!from) return key;
+      const { t, v } = spotOf(from, path);
+      return t === key.t && v === key.v ? key : { ...key, t, v };
+    });
+    if (moved.some((key, index) => key !== keys[index])) anim[path] = moved.sort(byT);
   }
 }
 
@@ -91,15 +115,13 @@ export const keyframesSlice: StudioSlice<KeyframesSlice> = (set, get) => {
       const copied = get().valueClipboard;
       if (!copied || !ids.length) return;
       get().edit(p => {
-        for (const id of ids) {
-          const found = findKey(p, id);
-          if (!found) continue;
+        forKeys(p, ids, ({ path, k }) => {
           if (what === 'value' || what === 'both') {
-            const spec = paramSpec(found.path);
-            found.k.v = spec && spec.type === 'num' ? clamp(copied.v, spec.min, spec.max) : copied.v;
+            const spec = paramSpec(path);
+            k.v = spec && spec.type === 'num' ? clamp(copied.v, spec.min, spec.max) : copied.v;
           }
           if (what === 'ease' || what === 'both')
-            Object.assign(found.k, {
+            Object.assign(k, {
               o: copied.o,
               i: copied.i,
               interp: copied.interp,
@@ -107,7 +129,7 @@ export const keyframesSlice: StudioSlice<KeyframesSlice> = (set, get) => {
               speedOut: copied.speedOut,
               broken: copied.broken,
             });
-        }
+        });
       });
     },
     selectKeys(ids, path = null, additive = false) {
@@ -150,26 +172,19 @@ export const keyframesSlice: StudioSlice<KeyframesSlice> = (set, get) => {
     },
     dragKeys(base, dBar, dVal, valPath, tag) {
       get().edit(p => {
-        for (const b of base) {
-          const found = findKey(p, b.id);
-          if (!found) continue;
-          found.k.t = inSong(b.t + dBar);
-          if (dVal && found.path === valPath) {
-            const spec = paramSpec(found.path);
-            found.k.v = spec && spec.type === 'num' ? clamp(b.v + dVal, spec.min, spec.max) : b.v + dVal;
-          }
-        }
-        for (const path in p.anim) p.anim[path].sort(byT);
+        moveKeys(p.anim, base, (from, path) => {
+          const t = inSong(from.t + dBar);
+          if (!dVal || path !== valPath) return { t, v: from.v };
+          const spec = paramSpec(path);
+          const v = from.v + dVal;
+          return { t, v: spec && spec.type === 'num' ? clamp(v, spec.min, spec.max) : v };
+        });
       }, tag);
     },
     stretchKeys(base, anchor, factor, tag) {
       const f = Math.max(0.02, factor);
       get().edit(p => {
-        for (const b of base) {
-          const found = findKey(p, b.id);
-          if (found) found.k.t = inSong(anchor + (b.t - anchor) * f);
-        }
-        for (const path in p.anim) p.anim[path].sort(byT);
+        moveKeys(p.anim, base, from => ({ t: inSong(anchor + (from.t - anchor) * f), v: from.v }));
       }, tag);
     },
     settleKeys(ids, tag) {
@@ -186,18 +201,12 @@ export const keyframesSlice: StudioSlice<KeyframesSlice> = (set, get) => {
     },
     setKeysFields(ids, patch, tag) {
       get().edit(p => {
-        for (const id of ids) {
-          const found = findKey(p, id);
-          if (found) Object.assign(found.k, patch);
-        }
+        forKeys(p, ids, ({ k }) => Object.assign(k, patch));
       }, tag);
     },
     setKeysEase(ids, preset) {
       get().edit(p => {
-        for (const id of ids) {
-          const found = findKey(p, id);
-          if (!found) continue;
-          const k = found.k;
+        forKeys(p, ids, ({ k }) => {
           if (preset === 'hold') k.interp = 'hold';
           else if (preset === 'linear') {
             k.interp = 'linear';
@@ -212,30 +221,28 @@ export const keyframesSlice: StudioSlice<KeyframesSlice> = (set, get) => {
             if (preset === 'in') Object.assign(k, { i: 0.66, speedIn: 0 });
             if (preset === 'out') Object.assign(k, { o: 0.66, speedOut: 0 });
           }
-        }
+        });
       });
     },
     smoothKeys(ids) {
       get().edit(p => {
-        for (const id of ids) {
-          const found = findKey(p, id);
-          if (!found) continue;
-          const keys = p.anim[found.path];
-          const index = keys.indexOf(found.k);
-          Object.assign(found.k, {
+        forKeys(p, ids, ({ path, i, k }) => {
+          const keys = p.anim[path];
+          Object.assign(k, {
             interp: 'ease',
             o: SMOOTH_INFLUENCE,
             i: SMOOTH_INFLUENCE,
             broken: false,
-            ...smoothSpeeds(keys[index - 1], found.k, keys[index + 1]),
+            ...smoothSpeeds(keys[i - 1], k, keys[i + 1]),
           });
-        }
+        });
       });
     },
     deleteKeys(ids) {
+      const doomed = new Set(ids);
       get().edit(p => {
         for (const path of Object.keys(p.anim)) {
-          p.anim[path] = p.anim[path].filter(k => !ids.includes(k.id));
+          p.anim[path] = p.anim[path].filter(k => !doomed.has(k.id));
           if (!p.anim[path].length) delete p.anim[path];
         }
       });

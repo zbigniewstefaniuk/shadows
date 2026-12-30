@@ -1,18 +1,18 @@
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useStudio, useProject, type FoldableLane } from '../store.ts';
 import { ContextMenu, type MenuEntry } from './controls/context-menu.tsx';
 import { BAR_START, BAR_END } from '../model/song.ts';
-import { timeAxis, type OpenMenu } from './timeline/layout.ts';
+import { atBar, barsWide, timeAxis, type OpenMenu, type TimeAxis } from './timeline/layout.ts';
 import { paramLabel } from './timeline/labels.ts';
-import { keyMenu } from './timeline/key-menu.ts';
 import { useElementWidth } from './timeline/use-element-width.ts';
 import { usePlayhead } from './timeline/use-playhead.ts';
 import { useScrub } from './timeline/use-scrub.ts';
 import { useAnchoredZoom } from './timeline/use-anchored-zoom.ts';
+import { useScrollLeft } from './timeline/use-scroll-left.ts';
 import { useEdgeAutoScroll } from './timeline/use-edge-auto-scroll.ts';
 import { ResizeHandle } from './timeline/resize-handle.tsx';
 import { TimelineBar } from './timeline/timeline-bar.tsx';
-import { TimelineContext, useTimeline } from './timeline/timeline-context.ts';
+import { AxisContext, TimelineContext } from './timeline/timeline-context.ts';
 import { useGraphPath, useLaneFold } from './timeline/use-timeline-state.ts';
 import { Ruler } from './timeline/ruler.tsx';
 import { ClipsLane } from './timeline/clips/clips-lane.tsx';
@@ -33,43 +33,41 @@ export default function Timeline() {
   const fitPxPerBar = (bodyWidth - TIMELINE_LEFT - TIMELINE_PADDING) / (BAR_END - BAR_START);
   const pxPerBar = zoom > 0 ? Math.max(fitPxPerBar, zoom) : fitPxPerBar;
   const axis = timeAxis(pxPerBar);
-  const playheadRef = usePlayhead(bodyRef, axis.toX);
-  const scrub = useScrub(bodyRef, axis.toBar);
-  useAnchoredZoom(bodyRef, pxPerBar, fitPxPerBar);
+  const axisRef = useRef<TimeAxis>(axis);
+  useLayoutEffect(() => {
+    axisRef.current = axis;
+  }, [axis]);
+  const scrollRef = useScrollLeft(bodyRef);
+  const playheadRef = usePlayhead(bodyRef, scrollRef, axis);
+  const scrub = useScrub(bodyRef, axisRef);
+  useAnchoredZoom(bodyRef, scrollRef, pxPerBar, fitPxPerBar);
   useEdgeAutoScroll(bodyRef);
   const openMenu: OpenMenu = (x, y, items) => setMenu({ x, y, items });
 
   return (
-    <TimelineContext
-      value={{
-        ...axis,
-        pxPerBar,
-        fitPxPerBar,
-        scrub,
-        openMenu,
-        openKeyMenu: (x, y, ids, target) => openMenu(x, y, keyMenu(ids, target)),
-      }}
-    >
-      <div className="timeline">
-        <ResizeHandle />
-        <TimelineBar />
-        <div className="tl-body" ref={bodyRef}>
-          <div className="tl-inner" style={{ width: axis.width }}>
-            <Ruler />
-            <ClipsLane />
-            <AudioLane />
-            <OverviewLane />
-            <GraphSlot />
-            <AirSlot />
-            <EmitterLanes />
-            <LoopBand />
-            <SnapGuide />
-            <div className="playhead" ref={playheadRef} />
+    <TimelineContext value={{ bodyRef, axisRef, scrollRef, scrub, openMenu }}>
+      <AxisContext value={{ axis, fitPxPerBar, viewWidth: bodyWidth }}>
+        <div className="timeline">
+          <ResizeHandle />
+          <TimelineBar />
+          <div className="tl-body" ref={bodyRef}>
+            <div className="tl-inner" style={{ width: axis.width }}>
+              <Ruler />
+              <ClipsLane />
+              <AudioLane />
+              <OverviewLane />
+              <GraphSlot />
+              <AirSlot />
+              <EmitterLanes />
+              <LoopBand />
+              <SnapGuide />
+              <div className="playhead" ref={playheadRef} />
+            </div>
           </div>
+          <DragTip />
+          {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
         </div>
-        <DragTip />
-        {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
-      </div>
+      </AxisContext>
     </TimelineContext>
   );
 }
@@ -115,22 +113,20 @@ function EmitterLanes() {
 }
 
 function LoopBand() {
-  const { toX } = useTimeline();
   const loop = useStudio(s => s.view.loop);
   if (!loop) return null;
   return (
     <div
       className="loop-band"
-      style={{ left: toX(loop.a), width: toX(loop.b) - toX(loop.a) }}
+      style={{ left: atBar(loop.a), width: barsWide(loop.b - loop.a) }}
       title="Looping this span (L stops)"
     />
   );
 }
 
 function SnapGuide() {
-  const { toX } = useTimeline();
   const target = useStudio(s => s.drag?.snappedTo);
-  return target ? <div className="snap-guide" style={{ left: toX(target.bar) }} /> : null;
+  return target ? <div className="snap-guide" style={{ left: atBar(target.bar) }} /> : null;
 }
 
 interface FoldedLaneProps {

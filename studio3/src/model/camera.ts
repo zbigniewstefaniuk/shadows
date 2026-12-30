@@ -1,6 +1,6 @@
 import { BEAT, DUR, clamp } from './song.ts';
 import { CAMP } from './project.ts';
-import type { CameraMove, ClipPlace, PictureTarget, TargetLayout, Transition } from './types.ts';
+import type { CameraMove, ClipPlace, PictureTarget, TargetLayout, Transition, Vec3 } from './types.ts';
 import {
   CAMERA_AIM_HEIGHT,
   CAMERA_COVER_CURVE,
@@ -69,7 +69,6 @@ export interface CameraSettings {
   floatSpeed: number;
 }
 
-const POSE_FIELDS = ['azimuth', 'elevation', 'distance', 'height', 'roll', 'lens', 'turn'] as const;
 const SHOT_FIELDS = ['elevation', 'distance', 'turn', 'lens', 'roll'] as const;
 const floatsInPlace = (subject: string) => subject === NEBULA_SUBJECT || isElementSubject(subject);
 const FLOAT_WEIGHT_TOTAL = CAMERA_FLOAT.weights.reduce((sum, weight) => sum + weight, 0);
@@ -82,12 +81,18 @@ const shotPose = (values: readonly number[]): ShotPose => ({
   roll: values[4],
 });
 
+const FLOAT_WAVES = CAMERA_FLOAT.frequenciesHz.map((hz, harmonic) => ({
+  weight: CAMERA_FLOAT.weights[harmonic] ?? 0,
+  radiansPerSecond: 2 * Math.PI * hz,
+  harmonic,
+}));
+
 function floatWave(time: number, channel: number): number {
   let sum = 0;
-  CAMERA_FLOAT.frequenciesHz.forEach((hz, harmonic) => {
-    const phase = (channel * CAMERA_FLOAT.frequenciesHz.length + harmonic) * GOLDEN_ANGLE_RADIANS;
-    sum += (CAMERA_FLOAT.weights[harmonic] ?? 0) * Math.sin(2 * Math.PI * hz * time + phase);
-  });
+  for (const { weight, radiansPerSecond, harmonic } of FLOAT_WAVES) {
+    const phase = (channel * FLOAT_WAVES.length + harmonic) * GOLDEN_ANGLE_RADIANS;
+    sum += weight * Math.sin(radiansPerSecond * time + phase);
+  }
   return sum / FLOAT_WEIGHT_TOTAL;
 }
 
@@ -101,18 +106,22 @@ function addCameraFloat(pose: CameraPose, time: number, amount: number): void {
   pose.roll += amount * CAMERA_FLOAT.rollRadians * floatWave(time, 4);
 }
 
-export function cameraInImage(pose: CameraPose, motion: Float64Array): number[] {
+export function cameraInImage(pose: CameraPose, motion: Float64Array): Vec3 {
   const cosElevation = Math.cos(pose.elevation);
   const eye = [
     pose.aimX + pose.distance * Math.sin(pose.azimuth) * cosElevation,
     pose.height + pose.distance * Math.sin(pose.elevation),
     pose.aimZ + pose.distance * Math.cos(pose.azimuth) * cosElevation,
   ];
-  const offset = [eye[0] - motion[3], eye[1] - motion[7], eye[2] - motion[11]];
-  const scaleSquared = motion[0] ** 2 + motion[4] ** 2 + motion[8] ** 2 || 1;
-  return [0, 1, 2].map(
-    axis => (motion[axis] * offset[0] + motion[4 + axis] * offset[1] + motion[8 + axis] * offset[2]) / scaleSquared,
-  );
+  const offsetX = eye[0] - motion[3];
+  const offsetY = eye[1] - motion[7];
+  const offsetZ = eye[2] - motion[11];
+  const scaleSquared = motion[0] * motion[0] + motion[4] * motion[4] + motion[8] * motion[8] || 1;
+  return [
+    (motion[0] * offsetX + motion[4] * offsetY + motion[8] * offsetZ) / scaleSquared,
+    (motion[1] * offsetX + motion[5] * offsetY + motion[9] * offsetZ) / scaleSquared,
+    (motion[2] * offsetX + motion[6] * offsetY + motion[10] * offsetZ) / scaleSquared,
+  ];
 }
 
 function coverShot(shot: Shot, cover: number, fill: number): Shot {
@@ -142,18 +151,30 @@ function hermite(keys: readonly CameraKey[], t: number): CameraPose {
   const s = clamp((t - k0.time) / span, 0, 1);
   const s2 = s * s;
   const s3 = s2 * s;
-  const pose = { ...k0 };
-  for (const field of POSE_FIELDS) {
-    const slope0 = i === 0 ? (k1[field] - k0[field]) / span : (k1[field] - before[field]) / (k1.time - before.time);
-    const slope1 =
-      i + 1 === count - 1 ? (k1[field] - k0[field]) / span : (after[field] - k0[field]) / (after.time - k0.time);
-    pose[field] =
-      (2 * s3 - 3 * s2 + 1) * k0[field] +
-      (s3 - 2 * s2 + s) * span * slope0 +
-      (-2 * s3 + 3 * s2) * k1[field] +
-      (s3 - s2) * span * slope1;
-  }
-  return pose;
+  const startsPath = i === 0;
+  const endsPath = i + 1 === count - 1;
+  const reachBefore = k1.time - before.time;
+  const reachAfter = after.time - k0.time;
+  const holdStart = 2 * s3 - 3 * s2 + 1;
+  const pushStart = (s3 - 2 * s2 + s) * span;
+  const holdEnd = -2 * s3 + 3 * s2;
+  const pushEnd = (s3 - s2) * span;
+  const blend = (v0: number, v1: number, earlier: number, later: number) => {
+    const slope0 = startsPath ? (v1 - v0) / span : (v1 - earlier) / reachBefore;
+    const slope1 = endsPath ? (v1 - v0) / span : (later - v0) / reachAfter;
+    return holdStart * v0 + pushStart * slope0 + holdEnd * v1 + pushEnd * slope1;
+  };
+  return {
+    azimuth: blend(k0.azimuth, k1.azimuth, before.azimuth, after.azimuth),
+    elevation: blend(k0.elevation, k1.elevation, before.elevation, after.elevation),
+    distance: blend(k0.distance, k1.distance, before.distance, after.distance),
+    height: blend(k0.height, k1.height, before.height, after.height),
+    roll: blend(k0.roll, k1.roll, before.roll, after.roll),
+    lens: blend(k0.lens, k1.lens, before.lens, after.lens),
+    turn: blend(k0.turn, k1.turn, before.turn, after.turn),
+    aimX: k0.aimX,
+    aimZ: k0.aimZ,
+  };
 }
 
 export function buildCameraPath(clips: readonly CameraClip[], settings: CameraSettings): (t: number) => CameraPose {

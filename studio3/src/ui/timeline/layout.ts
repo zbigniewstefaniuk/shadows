@@ -7,7 +7,6 @@ export interface ClientPoint {
   clientX: number;
   clientY: number;
 }
-export type OpenKeyMenu = (x: number, y: number, ids: string[], target: string) => void;
 export type OpenMenu = (x: number, y: number, items: MenuEntry[]) => void;
 export interface Box {
   x0: number;
@@ -19,6 +18,7 @@ export interface Box {
 export const NO_KEYS: never[] = [];
 
 export interface TimeAxis {
+  pxPerBar: number;
   toX: NumFn;
   toBar: NumFn;
   width: number;
@@ -27,5 +27,18 @@ export interface TimeAxis {
 export function timeAxis(pxPerBar: number): TimeAxis {
   const toX = (bar: number) => TIMELINE_LEFT + (bar - BAR_START) * pxPerBar;
   const toBar = (x: number) => (x - TIMELINE_LEFT) / pxPerBar + BAR_START;
-  return { toX, toBar, width: toX(BAR_END) + TIMELINE_PADDING };
+  return { pxPerBar, toX, toBar, width: toX(BAR_END) + TIMELINE_PADDING };
+}
+
+const SIDE_ROOM = TIMELINE_LEFT + TIMELINE_PADDING;
+const shareOfSong = (bars: number) => bars / (BAR_END - BAR_START);
+
+export function barsWide(bars: number): string {
+  const share = shareOfSong(bars);
+  return `calc(${share * 100}% - ${share * SIDE_ROOM}px)`;
+}
+
+export function atBar(bar: number): string {
+  const share = shareOfSong(bar - BAR_START);
+  return `calc(${share * 100}% + ${TIMELINE_LEFT - share * SIDE_ROOM}px)`;
 }

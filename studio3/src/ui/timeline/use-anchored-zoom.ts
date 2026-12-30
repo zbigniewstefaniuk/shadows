@@ -4,41 +4,38 @@ import { clamp, tBar } from '../../model/song.ts';
 import { playState, useStudio } from '../../store.ts';
 import { timeAxis } from './layout.ts';
 
-interface ShownRange {
-  pxPerBar: number;
-  scrollLeft: number;
-}
-
-function restingAnchor(body: HTMLElement, { pxPerBar, scrollLeft }: ShownRange): number {
+function restingAnchor(body: HTMLElement, pxPerBar: number, scrollLeft: number): number {
   const playheadX = timeAxis(pxPerBar).toX(tBar(playState().t)) - scrollLeft;
   const inView = playheadX >= TIMELINE_LEFT && playheadX <= body.clientWidth;
   return inView ? playheadX : (TIMELINE_LEFT + body.clientWidth) / 2;
 }
 
-export function useAnchoredZoom(bodyRef: RefObject<HTMLDivElement | null>, pxPerBar: number, fitPxPerBar: number) {
+export function useAnchoredZoom(
+  bodyRef: RefObject<HTMLDivElement | null>,
+  scrollRef: RefObject<number>,
+  pxPerBar: number,
+  fitPxPerBar: number,
+) {
   const setView = useStudio(s => s.setView);
   const pointerAnchor = useRef<number | null>(null);
-  const shown = useRef<ShownRange>({ pxPerBar, scrollLeft: 0 });
+  const shownPxPerBar = useRef(pxPerBar);
 
   useLayoutEffect(() => {
     const body = bodyRef.current;
     if (!body) return;
-    const before = shown.current;
-    if (before.pxPerBar !== pxPerBar) {
-      const anchor = pointerAnchor.current ?? restingAnchor(body, before);
-      const bar = timeAxis(before.pxPerBar).toBar(before.scrollLeft + anchor);
-      body.scrollLeft = timeAxis(pxPerBar).toX(bar) - anchor;
-      pointerAnchor.current = null;
-    }
-    shown.current = { pxPerBar, scrollLeft: body.scrollLeft };
-  }, [bodyRef, pxPerBar]);
+    const before = shownPxPerBar.current;
+    if (before === pxPerBar) return;
+    const anchor = pointerAnchor.current ?? restingAnchor(body, before, scrollRef.current);
+    const bar = timeAxis(before).toBar(scrollRef.current + anchor);
+    body.scrollLeft = timeAxis(pxPerBar).toX(bar) - anchor;
+    scrollRef.current = body.scrollLeft;
+    pointerAnchor.current = null;
+    shownPxPerBar.current = pxPerBar;
+  }, [bodyRef, scrollRef, pxPerBar]);
 
   useEffect(() => {
     const body = bodyRef.current;
     if (!body) return;
-    const onScroll = () => {
-      shown.current.scrollLeft = body.scrollLeft;
-    };
     const onWheel = (event: WheelEvent) => {
       if (!event.ctrlKey && !event.metaKey) return;
       event.preventDefault();
@@ -48,11 +45,7 @@ export function useAnchoredZoom(bodyRef: RefObject<HTMLDivElement | null>, pxPer
       pointerAnchor.current = Math.max(TIMELINE_LEFT, event.clientX - body.getBoundingClientRect().left);
       setView({ pxPerBar: wanted === fitPxPerBar ? 0 : wanted });
     };
-    body.addEventListener('scroll', onScroll, { passive: true });
     body.addEventListener('wheel', onWheel, { passive: false });
-    return () => {
-      body.removeEventListener('scroll', onScroll);
-      body.removeEventListener('wheel', onWheel);
-    };
+    return () => body.removeEventListener('wheel', onWheel);
   }, [bodyRef, pxPerBar, fitPxPerBar, setView]);
 }

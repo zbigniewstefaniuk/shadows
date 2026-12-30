@@ -1,16 +1,20 @@
+import { useShallow } from 'zustand/react/shallow';
+import type { Selection } from '../../model/types.ts';
 import { paramSpec } from '../../model/project.ts';
-import { useProject, useStudio, type FoldableLane } from '../../store.ts';
+import { studio, useProject, useStudio, type FoldableLane } from '../../store.ts';
 import { animatedPaths } from './labels.ts';
 import { NO_KEYS } from './layout.ts';
 
-export const useSelectedKeyIds = (): string[] =>
-  useStudio(s => (s.selection.kind === 'key' ? s.selection.ids : NO_KEYS));
+const keyIdsIn = (selection: Selection): string[] => (selection.kind === 'key' ? selection.ids : NO_KEYS);
 
-export const useAnimatedPaths = (): string[] => animatedPaths(useProject(p => p.anim));
+export const selectedKeyIds = (): string[] => keyIdsIn(studio().selection);
+export const useSelectedKeyIds = (): string[] => useStudio(s => keyIdsIn(s.selection));
+
+export const useAnimatedPaths = (): string[] => useProject(useShallow(p => animatedPaths(p.anim)));
 
 export function useGraphPath(): string {
   const focused = useStudio(s => s.focusParam);
-  const [firstAnimated = 'motion.rotY'] = useAnimatedPaths();
+  const firstAnimated = useProject(p => animatedPaths(p.anim)[0] ?? 'motion.rotY');
   return paramSpec(focused) ? focused : firstAnimated;
 }
 

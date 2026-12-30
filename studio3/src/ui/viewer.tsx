@@ -97,8 +97,16 @@ function Hud() {
     </div>
   );
 }
-function Transport() {
+function TimeCode() {
   const t = usePlay(s => s.t);
+  return (
+    <div className="tc">
+      {fmt(t)}
+      <small>bar {fmtBar(tBar(t))}</small>
+    </div>
+  );
+}
+function Transport() {
   const playing = usePlay(s => s.playing);
   const quality = useStudio(s => s.view.quality);
   const hud = useStudio(s => !!s.view.hud);
@@ -108,19 +116,16 @@ function Transport() {
   const setView = useStudio(s => s.setView);
   const clips = useProject(p => p.clips);
   const cuts = [0, ...clips.slice(1).map(c => barT(c.start)), DUR];
-  const prevCut = () => seek([...cuts].reverse().find(c => c < t - 0.05) ?? 0);
-  const nextCut = () => seek(cuts.find(c => c > t + 0.05) ?? DUR - 0.01);
+  const prevCut = () => seek(cuts.findLast(cut => cut < playState().t - 0.05) ?? 0);
+  const nextCut = () => seek(cuts.find(cut => cut > playState().t + 0.05) ?? DUR - 0.01);
   return (
     <div className="transport">
-      <div className="tc">
-        {fmt(t)}
-        <small>bar {fmtBar(tBar(t))}</small>
-      </div>
+      <TimeCode />
       <div className="tr-buttons">
         <button className="tb" title="Previous cut (↑)" onClick={prevCut}>
           <Icon d={icons.back} />
         </button>
-        <button className="tb" title="Back one beat (←)" onClick={() => seek(t - BEAT)}>
+        <button className="tb" title="Back one beat (←)" onClick={() => seek(playState().t - BEAT)}>
           <Icon d={icons.stepb} />
         </button>
         <button
@@ -130,7 +135,7 @@ function Transport() {
         >
           <Icon d={playing ? icons.pause : icons.play} />
         </button>
-        <button className="tb" title="Forward one beat (→)" onClick={() => seek(t + BEAT)}>
+        <button className="tb" title="Forward one beat (→)" onClick={() => seek(playState().t + BEAT)}>
           <Icon d={icons.stepf} />
         </button>
         <button className="tb" title="Next cut (↓)" onClick={nextCut}>
