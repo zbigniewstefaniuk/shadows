@@ -7,11 +7,12 @@ import {
   CAMERA_COVER_HALF_HEIGHT,
   CAMERA_FLOAT,
   CAMERA_FULL_MOVE_SECONDS,
+  CAMERA_FULL_HANDOVER_TRAVEL,
   CAMERA_HANDOVER_SECONDS,
   CAMERA_MAX_TURN_RADIANS,
   CAMERA_MIN_DISTANCE,
-  CAMERA_MIN_MOVE_SHARE,
   CAMERA_MOVE_GAIN,
+  CAMERA_SAME_SIDE_RADIANS,
   CAMERA_START_AZIMUTH,
   GOLDEN_ANGLE_RADIANS,
   NEBULA_SUBJECT,
@@ -181,7 +182,7 @@ export function buildCameraPath(clips: readonly CameraClip[], settings: CameraSe
   const movePose = (clip: CameraClip, end: 'start' | 'end'): ShotPose => {
     const shot = shotOf(clip);
     if (isFlyIn(clip)) return shot[end];
-    const lengthShare = clamp((clipEnd(clip) - clip.t0) / CAMERA_FULL_MOVE_SECONDS, CAMERA_MIN_MOVE_SHARE, 1);
+    const lengthShare = Math.min(1, (clipEnd(clip) - clip.t0) / CAMERA_FULL_MOVE_SECONDS);
     const share = lengthShare * CAMERA_MOVE_GAIN;
     const scaled = { ...shot[end] };
     for (const field of SHOT_FIELDS)
@@ -192,19 +193,34 @@ export function buildCameraPath(clips: readonly CameraClip[], settings: CameraSe
     scaled.lens = shot[end].lens;
     return scaled;
   };
-  const handoverWindow = (from: CameraClip, to: CameraClip): [number, number] => {
+  const travelBetween = (a: ShotPose, b: ShotPose): number =>
+    Math.hypot(b.distance - a.distance, (b.turn - a.turn) * a.distance);
+  const handoverWindow = (from: CameraClip, to: CameraClip, travel: number): [number, number] => {
     const cut = to.t0;
     const transition = to.trans.kind !== 'none' || to.subject !== from.subject;
     const halfHandover = CAMERA_HANDOVER_SECONDS / 2;
-    const before = Math.max(transition ? to.trans.lead * BEAT : BEAT, halfHandover);
+    const earlyStart = halfHandover * Math.min(1, travel / CAMERA_FULL_HANDOVER_TRAVEL);
+    const before = Math.max(transition ? to.trans.lead * BEAT : BEAT, earlyStart);
     const after = Math.max(transition ? Math.max(0.25, to.trans.beats) * BEAT : BEAT, halfHandover);
     return [Math.max(cut - before, (clipMiddle(from) + cut) / 2), Math.min(cut + after, (cut + clipMiddle(to)) / 2)];
   };
+  const mirrors: number[] = [];
+  clips.forEach((clip, index) => {
+    const previous = clips[index - 1];
+    const leftAt = previous ? movePose(previous, 'end').turn * mirrors[index - 1] : 0;
+    const startsAcross = !isFlyIn(clip) && leftAt * movePose(clip, 'start').turn < 0;
+    mirrors.push(startsAcross && Math.abs(leftAt) > CAMERA_SAME_SIDE_RADIANS ? -1 : 1);
+  });
+  const mirrored = (pose: ShotPose, index: number): ShotPose => ({
+    ...pose,
+    turn: pose.turn * mirrors[index],
+    roll: pose.roll * mirrors[index],
+  });
   const keys: CameraKey[] = [];
   let azimuth = CAMERA_START_AZIMUTH;
   let lastTime = 0;
-  const key = (time: number, pose: ShotPose, clip: CameraClip) => {
-    azimuth += shotOf(clip).orbitSpeed * (time - lastTime);
+  const key = (time: number, pose: ShotPose, index: number) => {
+    azimuth += shotOf(clips[index]).orbitSpeed * mirrors[index] * (time - lastTime);
     lastTime = time;
     keys.push({ time, azimuth, height: CAMERA_AIM_HEIGHT, aimX: 0, aimZ: 0, ...pose });
   };
@@ -213,21 +229,23 @@ export function buildCameraPath(clips: readonly CameraClip[], settings: CameraSe
     for (const field of SHOT_FIELDS) mixed[field] = (a[field] + b[field]) / 2;
     return mixed;
   };
-  key(0, movePose(clips[0], 'start'), clips[0]);
+  key(0, movePose(clips[0], 'start'), 0);
   clips.forEach((clip, index) => {
-    key(clipMiddle(clip), shotOf(clip).middle, clip);
+    key(clipMiddle(clip), mirrored(shotOf(clip).middle, index), index);
+    const end = mirrored(movePose(clip, 'end'), index);
     const next = clips[index + 1];
     if (!next) {
-      key(clipEnd(clip), movePose(clip, 'end'), clip);
+      key(clipEnd(clip), end, index);
       return;
     }
+    const nextStart = mirrored(movePose(next, 'start'), index + 1);
     if (isFlyIn(clip) || isFlyIn(next)) {
-      key(clipEnd(clip), average(movePose(clip, 'end'), movePose(next, 'start')), clip);
+      key(clipEnd(clip), average(end, nextStart), index);
       return;
     }
-    const [handoverStart, handoverEnd] = handoverWindow(clip, next);
-    key(handoverStart, movePose(clip, 'end'), clip);
-    key(handoverEnd, movePose(next, 'start'), next);
+    const [handoverStart, handoverEnd] = handoverWindow(clip, next, travelBetween(end, nextStart));
+    key(handoverStart, end, index);
+    key(handoverEnd, nextStart, index + 1);
   });
   return (t: number): CameraPose => {
     const pose = hermite(keys, t);

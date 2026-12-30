@@ -33,13 +33,15 @@ export const DEFAULT_PALETTE = 40;
 
 export const CAMERA_FULL_MOVE_SECONDS = 8;
 
-export const CAMERA_MIN_MOVE_SHARE = 0.35;
-
 export const CAMERA_MAX_TURN_RADIANS = 0.38;
 
 export const CAMERA_MOVE_GAIN = 1.3;
 
+export const CAMERA_SAME_SIDE_RADIANS = 0.08;
+
 export const CAMERA_HANDOVER_SECONDS = 3;
+
+export const CAMERA_FULL_HANDOVER_TRAVEL = 1;
 
 export const CAMERA_AIM_HEIGHT = 0.08;
 
