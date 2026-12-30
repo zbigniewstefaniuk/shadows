@@ -1,6 +1,14 @@
 import {
   BACKGROUND_FLIGHT_OPACITY,
+  BODY_EXTRA_VIEW,
+  BODY_EXTRA_WEIGHT,
+  BODY_RAMP_WEIGHT,
+  BODY_TURN_VIEW,
+  BODY_UNDERLAP_SIDE_LIGHT,
+  BODY_UNDERLAP_WEIGHT,
+  BODY_WEIGHT_TOLERANCE,
   BURST_PHOTO_OPACITY,
+  CAMERA_NEAR_FADE,
   COVERAGE_EVENING,
   COVERAGE_HEALING,
   CRUMBLE_TUNING,
@@ -19,6 +27,7 @@ import {
   TORNADO_TUNING,
   VIDEO_DEPTH_SNAP_STEP,
   VIDEO_DEPTH_SNAP_TEXELS,
+  WALL_FADE_DEPTH,
   WHIRL_TUNING,
 } from '../constants.ts';
 import { hexToLinear } from '../model/life-curves.ts';
@@ -418,7 +427,13 @@ void main(){
   float glow=(uGlow*loc+uGlowA)*(0.6+0.8*r4);
   alpha*=burstFade*mix(1.0,(0.18+2.2*pow(r6,6.0))*uDustK,dustW);
   alpha*=1.0-uPushFade*pushed*(0.3+0.7*r6); smul*=1.0-0.4*pushed;
+  alpha*=mix(smoothstep(0.0,${WALL_FADE_DEPTH.toFixed(2)},uEye.z-rest.z),1.0,photoW);
   vec3 lin=pow(max(col,vec3(0.0)),vec3(2.2));
+  float facing=normalize(uEye-uC).z, frontal=smoothstep(${BODY_TURN_VIEW.side.toFixed(2)},${BODY_TURN_VIEW.front.toFixed(2)},facing);
+  bool onUnderlap=abs(flag-${BODY_UNDERLAP_WEIGHT.toFixed(4)})<${BODY_WEIGHT_TOLERANCE.toFixed(4)}, onRamp=abs(flag-${BODY_RAMP_WEIGHT.toFixed(4)})<${BODY_WEIGHT_TOLERANCE.toFixed(4)}, onExtra=abs(flag-${BODY_EXTRA_WEIGHT.toFixed(4)})<${BODY_WEIGHT_TOLERANCE.toFixed(4)};
+  if(onUnderlap){ lin*=mix(${BODY_UNDERLAP_SIDE_LIGHT.toFixed(2)},1.0,frontal); alpha*=smoothstep(${BODY_TURN_VIEW.behind.toFixed(2)},0.0,facing); }
+  else if(onRamp) alpha*=frontal;
+  else if(onExtra) alpha*=1.0-smoothstep(${BODY_EXTRA_VIEW.turned.toFixed(2)},${BODY_EXTRA_VIEW.front.toFixed(2)},facing);
   float lifeColorPick=uFallColor>0?step(hh(fi*0.5279+41.1),uFallColorShare):0.0;
   if(torn>0.5) lin=mix(lin,(uFallColor==1?lin:uFallFirstColor)*fallLife.z+fallOther,lifeColorPick);
   else if(flightColorWeight>0.0) lin=mix(lin,(uFallColor==1?lin:uFallFirstColor)*flightLife.z+flightOther,flightColorWeight*lifeColorPick);
@@ -469,7 +484,7 @@ void main(){
   oC=vec4(lin*mix(uBg,1.0,photoW)*vis*uGain*(1.0+1.3*glow*(1.0-0.8*ring))*(1.0+1.8*ig)*(1.0+1.1*crl)*(1.0+fxBoost),
           smul*mix(spreadA,spreadB,gsel)*(1.0+0.7*glow*(1.0-ring))*(1.0-0.3*clamp(ig,0.0,1.0))*(1.0+uSizeVar*(2.0*r3-1.0))*(1.0+0.25*fxBoost));
 
-  float solid=(settled&&mov<0.05&&torn<0.5&&spray<0.05&&dissolve<0.05&&dustW<0.5&&ring<0.002&&alpha>0.5)?1.0:0.0, test=(bd<0.05&&ring<0.002)?(photoW<0.5?2.0:1.0):0.0;
+  float solid=(settled&&!onRamp&&mov<0.05&&torn<0.5&&spray<0.05&&dissolve<0.05&&dustW<0.5&&ring<0.002&&alpha>0.5)?1.0:0.0, test=(bd<0.05&&ring<0.002)?(photoW<0.5?2.0:1.0):0.0;
   oP=vec4(pw,clamp(alpha*fth,0.0,3.9)+4.0*(solid+2.0*test));
 }`;
 export const FS_FORM = formShader(`const int uFx=${TRANSITION_FX.none};`);
@@ -496,7 +511,7 @@ void emit(vec3 p1,vec3 p0,float rad,vec3 col,float tk){
   float sharp=rb*(1.0-0.55*thin), r=clamp(sharp+coc,0.5,0.094*uRes.y); sharp=clamp(sharp,0.5,r);
   float energy=rb*rb/(r*r+r*L);
   energy*=1.0-0.45*smoothstep(0.03*uRes.y,0.09*uRes.y,r);
-  float fog=mix(1.0,exp(-max(d-uFocus,0.0)*0.45),uFog)*smoothstep(0.25,0.9,d);
+  float fog=mix(1.0,exp(-max(d-uFocus,0.0)*0.45),uFog)*smoothstep(${CAMERA_NEAR_FADE.gone.toFixed(2)},${CAMERA_NEAR_FADE.full.toFixed(2)},d);
   vCol=col*energy*fog; vCover=gCover*energy*fog;
   if(dot(vCol,vec3(1.0))+vCover<1e-5){ hide(); return; }
   float sx=(gl_VertexID&1)==0?-1.0:1.0,sy=(gl_VertexID&2)==0?-1.0:1.0;
@@ -552,7 +567,7 @@ ${GRID}
 void main(){
   int i=gl_InstanceID; ivec2 tc=ivec2(i%TARGET_W,i/TARGET_W);
   vec4 P=texelFetch(uP1,tc,0),c=uVP1*vec4(mix(P.xyz,texelFetch(uP0,tc,0).xyz,0.5),1.0);
-  if(mod(floor(P.w*0.25),2.0)<0.5||c.w<0.06){ gl_Position=vec4(2.0,2.0,2.0,1.0); vQ=vec2(0.0); return; }
+  if(mod(floor(P.w*0.25),2.0)<0.5||c.w<${CAMERA_NEAR_FADE.hidesFrom.toFixed(2)}){ gl_Position=vec4(2.0,2.0,2.0,1.0); vQ=vec2(0.0); return; }
   float r=max(0.5*uSize*texelFetch(uC1,tc,0).a*uPx/c.w*1.25,0.75);
   vQ=vec2((gl_VertexID&1)==0?-1.0:1.0,(gl_VertexID&2)==0?-1.0:1.0);
   vec2 s=(c.xy/c.w*0.5+0.5)*uRes+vQ*r;

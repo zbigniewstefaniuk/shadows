@@ -3,6 +3,10 @@ import { type TargetData } from '../engine/engine.ts';
 import {
   BACKGROUND_DENSITY,
   BODY_UNDERLAP_DENSITY,
+  BODY_EXTRA_WEIGHT,
+  BODY_RAMP_WEIGHT,
+  BODY_UNDERLAP_WEIGHT,
+  BODY_WEIGHT,
   BASE_SIZE,
   DEPTH_LAYERS_TUNED_HEIGHT,
   DEPTH_REFERENCE_DISTANCE,
@@ -13,6 +17,8 @@ import {
   MARGIN_FADE_START,
   MAX_LAYER_SIZE,
   MEASURED_THICKNESS_SHARE,
+  MIRROR_LIGHT,
+  MIRROR_PICK_SEED,
   MAX_PARTICLE_SIZE,
   MAX_PARTICLES,
   PLATE_PICK_SEED,
@@ -76,7 +82,11 @@ export function portrait(image: ImageBitmap, depth: LoadedDepth, focusX?: number
     layers.volume && layers.volume[k] > 0 ? VOLUME_DENSITY * smooth(layers.volume[k] / 0.12) : 0;
   const featureShare = (k: number): number => (features ? FEATURE_DENSITY * features[k] : 0);
   const detailShare = (k: number): number => DETAIL_DENSITY * layers.detail[k] + featureShare(k);
-  const underlap = layers.underlap;
+  const seenShare = (k: number): number => layers.foreground[k] + detailShare(k);
+  const onRamp = (k: number): boolean => layers.stretch?.[k] === 0;
+  const { mirror, underlap } = layers;
+  const surfaceShare = (k: number): number => Math.max(1, layers.stretch?.[k] ?? 1);
+  const copiesAt = (k: number): number => (mirror && !onRamp(k) ? surfaceShare(k) * (1 + mirror.share[k]) : 1);
   const underlapShare = (k: number): number => (underlap ? BODY_UNDERLAP_DENSITY * underlap.share[k] : 0);
   const density = new Float32Array(extendedWidth * extendedHeight);
   let total = 0;
@@ -87,7 +97,7 @@ export function portrait(image: ImageBitmap, depth: LoadedDepth, focusX?: number
       const k = y * width + x;
       const value =
         x >= 0 && x < width && y >= 0 && y < height
-          ? BACKGROUND_DENSITY + underlapShare(k) + layers.foreground[k] + volumeShare(k) + detailShare(k)
+          ? BACKGROUND_DENSITY + volumeShare(k) + underlapShare(k) + seenShare(k) * copiesAt(k)
           : MARGIN_DENSITY;
       density[ye * extendedWidth + xe] = value;
       total += value;
@@ -139,9 +149,10 @@ export function portrait(image: ImageBitmap, depth: LoadedDepth, focusX?: number
     const k = y * width + x;
     const front = layers.foreground[k];
     const volume = volumeShare(k);
-    const detail = detailShare(k);
+    const seen = seenShare(k);
     const behind = underlapShare(k);
-    const here = BACKGROUND_DENSITY + behind + front + volume + detail;
+    const copies = copiesAt(k);
+    const here = BACKGROUND_DENSITY + volume + behind + seen * copies;
     const strandShare = layers.strands?.share[k] ?? front;
     const inFringe = layers.strands !== null && strandShare > 0 && strandShare < 1;
     const onStrand = inFringe && hash01(i * STRAND_PICK_SEED + 3.1) < strandShare;
@@ -150,11 +161,17 @@ export function portrait(image: ImageBitmap, depth: LoadedDepth, focusX?: number
     const onPlate = front > 0.5 && !onStrand && (inFringe || pick < BACKGROUND_DENSITY);
     const hidden = !onPlate && !strand && behind > 0 && pick < BACKGROUND_DENSITY + behind ? underlap : null;
     const inVolume = !onPlate && !strand && !hidden && volume > 0 && pick < BACKGROUND_DENSITY + behind + volume;
+    const copy = !onPlate && !strand && !hidden ? hash01(i * MIRROR_PICK_SEED + 7.7) * copies : 0;
+    const onExtra = copy > 1;
+    const onMirror = copy > surfaceShare(k);
     const usePlate = onPlate || (!hidden && !strand && layers.ring[k] === 1);
     const source = usePlate ? plate : (strand?.color ?? hidden?.color ?? (inVolume ? layers.fill : layers.color));
     const sourceIndex = usePlate ? 4 * k : 3 * k;
     const depthIntoBody = inVolume ? hash01(i * 1.618 + 4.2) : 0;
-    const shade = 1 - 0.15 * depthIntoBody;
+    const facingWeight = onRamp(k) ? BODY_RAMP_WEIGHT : BODY_WEIGHT;
+    const bodyWeight = onExtra ? BODY_EXTRA_WEIGHT : facingWeight;
+    const frontWeight = layers.person?.[k] ? bodyWeight : strand ? 1 : 0.25 + 0.75 * front;
+    const shade = onMirror ? MIRROR_LIGHT : 1 - 0.15 * depthIntoBody;
     const z = onPlate
       ? plate[4 * k + 3]
       : (strand?.z[k] ??
@@ -167,8 +184,8 @@ export function portrait(image: ImageBitmap, depth: LoadedDepth, focusX?: number
     setParticle(target, i, {
       x: (u * 2 - 1) * 0.75 * rayScale,
       y: (1 - 2 * v) * rayScale,
-      z,
-      w: onPlate ? 0.25 : strand ? 1 : 0.25 + 0.75 * front,
+      z: onMirror && mirror ? 2 * mirror.plane - z : z,
+      w: onPlate ? 0.25 : hidden ? BODY_UNDERLAP_WEIGHT : frontWeight,
       r: r * shade,
       g: g * shade,
       b: b * shade,
@@ -182,12 +199,12 @@ export function portrait(image: ImageBitmap, depth: LoadedDepth, focusX?: number
               : inVolume
                 ? volume
                 : front > 0.5
-                  ? front + detail
-                  : BACKGROUND_DENSITY + front + detail,
+                  ? seen * (onMirror && mirror ? mirror.share[k] : 1)
+                  : BACKGROUND_DENSITY + seen,
         z,
       ),
     });
-    if (front > 0.5 && !onPlate && !hidden && !inVolume && i % 7 === 0) {
+    if (front > 0.5 && !onPlate && !hidden && !inVolume && !onExtra && i % 7 === 0) {
       lightSum += luminance(r, g, b);
       lightCount++;
       if (i % 49 === 0) {

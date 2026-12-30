@@ -1,5 +1,5 @@
 import { smooth } from '../model/song.ts';
-import { PERSON_EDGE_BAND, PERSON_FILL_BLUR, PERSON_OUTLINE_BLUR } from '../constants.ts';
+import { BODY_RAMP, PERSON_EDGE_BAND, PERSON_FILL_BLUR, PERSON_OUTLINE_BLUR } from '../constants.ts';
 import { backdropBehind, type Backdrop } from './backdrop.ts';
 import { bodyUnderlap, type BodyUnderlap, roundPerson, steadyOutline, thingVolume } from './body-shape.ts';
 import {
@@ -12,6 +12,7 @@ import {
   snapEdges,
 } from './depth-cleanup.ts';
 import { capThin, softenSteps, splitDepth } from './image-ops.ts';
+import { mirroredBack, type MirroredBack, surfaceStretch } from './mirrored-back.ts';
 import { hairStrands, type HairStrands, nearHair, strandShare } from './hair-strands.ts';
 import { detailField, fillColor, outlineDepths, outlineMask, type OutlineMask, unmixedColors } from './outline.ts';
 
@@ -23,6 +24,7 @@ export interface Cutout {
 export interface DepthLayers extends OutlineMask, Pick<Backdrop, 'ring' | 'plate'> {
   threshold: number;
   foreground: Float32Array;
+  person: Float32Array | null;
   z: Float32Array;
   color: Float32Array;
   fill: Float32Array;
@@ -30,6 +32,8 @@ export interface DepthLayers extends OutlineMask, Pick<Backdrop, 'ring' | 'plate
   occlusionDepths: number[];
   volume: Float32Array | null;
   underlap: BodyUnderlap | null;
+  mirror: MirroredBack | null;
+  stretch: Float32Array | null;
   strands: HairStrands | null;
   realScale: boolean;
 }
@@ -72,14 +76,15 @@ export function depthLayers(
   calm(things, thinThing, thingStep);
   calm(background, thinBackground, backgroundStep);
   if (real) steadyOutline(z, things, width, height, reach(PERSON_OUTLINE_BLUR));
-  let volume = real && thingVolume(z, things, width, height, real.body, reach);
-  let underlap: BodyUnderlap | null = null;
+  const volume = real && thingVolume(z, things, width, height, real.body, reach);
+  let mirror: MirroredBack | null = null;
+  let stretch: Float32Array | null = null;
   if (person && volume) {
-    calm(person, thinThing, thingStep);
+    capThin(z, k => person[k] === 1, width, height, reach(16), thinThing);
     steadyOutline(z, person, width, height, reach(PERSON_OUTLINE_BLUR));
-    const thickness = roundPerson(z, person, width, height, reach);
-    volume = volume.map((value, k) => (person[k] ? thickness[k] : value));
-    underlap = bodyUnderlap(z, color, person, width, height, reach);
+    roundPerson(z, person, width, height, reach);
+    stretch = surfaceStretch(z, person, width, height, reach(BODY_RAMP.reach));
+    mirror = mirroredBack(z, person);
   }
   const { ring, plate, uncovered } = backdropBehind(
     z,
@@ -92,10 +97,12 @@ export function depthLayers(
     height,
     reach,
   );
+  const underlap = person && volume ? bodyUnderlap(z, color, plate, person, width, height, reach) : null;
   const unmixed = unmixedColors(color, subject, uncovered, width, height);
   return {
     threshold,
     foreground,
+    person,
     z,
     ring,
     plate,
@@ -106,6 +113,8 @@ export function depthLayers(
     occlusionDepths: outlineDepths(z, subject, width, height),
     volume,
     underlap,
+    mirror,
+    stretch,
     strands: strandShares && person && hairStrands(strandShares, z, color, plate, person, width, height),
     realScale: real !== null,
   };

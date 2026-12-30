@@ -23,6 +23,7 @@ from .settings import (
     FACE_SEARCH_SHARES,
     FACE_SEARCH_TILTS,
     FACE_START_TURNS,
+    FACE_TURN_MAX,
     FIRST_FACE_MARGIN,
     STEADY_SIDE_CM,
     STEADY_TOP_CM,
@@ -43,6 +44,11 @@ class Face:
     @property
     def eye_tilt(self) -> float:
         return tilt_between(self.points[RIGHT_EYE, :2], self.points[LEFT_EYE, :2])
+
+    @property
+    def turn(self) -> float:
+        across = self.points[LEFT_EYE] - self.points[RIGHT_EYE]
+        return float(np.arctan2(abs(across[2]), np.hypot(across[0], across[1])))
 
     @property
     def certainty(self) -> float:
@@ -170,7 +176,7 @@ def with_measured_faces(metres: np.ndarray, focal_pixels: float, faces: list[Fac
     for face in faces:
         long_side = np.hypot(*(face.points[FOREHEAD, :2] - face.points[CHIN, :2]))
         face_height = long_side * float(np.median(sampled(metres, face.points))) / focal_pixels
-        if FACE_HEIGHT_METRES[0] < face_height < FACE_HEIGHT_METRES[1]:
+        if face.turn < FACE_TURN_MAX and FACE_HEIGHT_METRES[0] < face_height < FACE_HEIGHT_METRES[1]:
             centre = face.points[:, :2].mean(axis=0)
             points = face.points[: len(proportions)]
             shape = MeasuredShape(points, triangles, steady, centre, face.side, face.side / FACE_MARGIN)

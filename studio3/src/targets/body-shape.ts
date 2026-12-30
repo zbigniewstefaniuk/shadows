@@ -7,6 +7,8 @@ import {
   BODY_UNDERLAP_GAP,
   BODY_UNDERLAP_OUTLINE_STEP,
   BODY_UNDERLAP_RADIUS,
+  BODY_UNDERLAP_SHADOW,
+  BODY_UNDERLAP_SOURCE_RADIUS,
   PERSON_BACK_SHARE,
   PERSON_ROUND_RADII,
   PERSON_ROUNDNESS,
@@ -127,6 +129,7 @@ function medianWithin(values: Float32Array, mask: Float32Array): number {
 export function bodyUnderlap(
   z: Float32Array,
   color: Float32Array,
+  plate: Float32Array,
   person: Float32Array,
   width: number,
   height: number,
@@ -137,17 +140,25 @@ export function bodyUnderlap(
   const stepBottom = besideStep.map((bottom, k) => (person[k] && z[k] - bottom > BODY_STEP_MIN ? bottom : NO_BODY_Z));
   const bottomNearby = rangeFilter(stepBottom, width, height, reach(BODY_UNDERLAP_RADIUS)).min;
   const besideBody = Uint8Array.from(z, (value, k) => (person[k] && value - bottomNearby[k] > BODY_STEP_MIN ? 1 : 0));
-  const visibleBody = person.map((inside, k) => (besideBody[k] ? 0 : inside));
+  const topNearby = rangeFilter(bodyZ, width, height, reach(BODY_UNDERLAP_SOURCE_RADIUS)).max;
+  const farRim = person.map((inside, k) => (inside && !besideBody[k] && topNearby[k] - z[k] > BODY_STEP_MIN ? 1 : 0));
   const insideShare = blurTwice(person, width, height, reach(BODY_INSIDE_RADIUS));
-  const farZ = pushPull(z, visibleBody, width, height, 1);
+  const farZ = pushPull(z, farRim, width, height, 1);
   const hidden = Float32Array.from(besideBody, (beside, k) =>
     beside && z[k] - farZ[k] > BODY_STEP_MIN + BODY_UNDERLAP_OUTLINE_STEP * (1 - insideShare[k]) ? 1 : 0,
   );
+  const rimNearby = blurTwice(farRim, width, height, reach(BODY_UNDERLAP_SHADOW.radius));
+  const farColor = pushPull(color, farRim, width, height, 3);
+  const shadedColor = farColor.map((value, index) => {
+    const k = Math.floor(index / 3);
+    const nearRim = smooth(rimNearby[k] / BODY_UNDERLAP_SHADOW.rimShare);
+    return value * nearRim + Math.min(value, plate[4 * k + (index % 3)]) * (1 - nearRim);
+  });
   const faded = blurTwice(hidden, width, height, reach(BODY_UNDERLAP_FADE));
   return {
     share: hidden.map((inside, k) => inside * smooth(2 * faded[k] - 0.6)),
     z: farZ.map((far, k) => Math.min(far, z[k] - BODY_UNDERLAP_GAP)),
-    color: pushPull(color, visibleBody, width, height, 3),
+    color: shadedColor,
   };
 }
 
@@ -157,9 +168,8 @@ export function roundPerson(
   width: number,
   height: number,
   reach: (radius: number) => number,
-): Float32Array {
+): void {
   const round = roundBody(person, width, height, reach);
   const middle = medianWithin(round, person);
   for (let k = 0; k < z.length; k++) if (person[k]) z[k] += PERSON_ROUNDNESS * (round[k] - middle);
-  return round.map(value => BODY_THICKNESS * value);
 }

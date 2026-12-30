@@ -56,6 +56,7 @@ FACE_REFINE_ROUNDS = 3
 FACE_CONFIDENCE_MIN = 3.0
 FACE_LEAN_PER_CONFIDENCE = math.radians(5)
 FACE_HEIGHT_METRES = (0.1, 0.45)
+FACE_TURN_MAX = math.radians(35)
 FACE_SEARCH_SHARES = (1.0, 0.6, 0.36, 0.22)
 FACE_SEARCH_TILTS = tuple(math.radians(degrees) for degrees in (0, -45, 45))
 FACE_SEARCH_LIMIT = 12
