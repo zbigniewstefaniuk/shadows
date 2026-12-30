@@ -20,4 +20,7 @@ export async function send(url: string, init?: RequestInit): Promise<Response> {
 export const request = async <T>(url: string, init?: RequestInit): Promise<T> =>
   (await (await send(url, init)).json()) as T;
 
+export const fetchFile = (url: string, init?: RequestInit): Promise<Response> =>
+  fetch(url, init).catch(() => fetch(url, init));
+
 export const withJson = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });

@@ -1,6 +1,7 @@
 import {
   VS_TRI,
   FS_FORM,
+  FS_FORM_EFFECTS,
   FS_EMIT,
   VS_DRAW,
   FS_STREAK,
@@ -11,12 +12,14 @@ import {
   FS_DEPTH,
   FS_CLOSE,
 } from './glsl.ts';
+import { TRANSITION_FX } from '../model/transitions.ts';
 import { clamp } from '../model/song.ts';
 import type { Compiled, CompiledEmitter, FrameState } from '../model/derive.ts';
 import type { EmitterType, Emitter, Scene } from '../model/types.ts';
 import { hexToLinear } from '../model/lifeCurves.ts';
 import type { CamMats } from './frame.ts';
 import {
+  COVERAGE_EVENING,
   DEPTH_REFERENCE_DISTANCE,
   MAX_PARTICLES,
   MPH,
@@ -93,6 +96,7 @@ export interface GpuTarget {
 }
 interface Program {
   p: WebGLProgram;
+  check(): void;
   u(name: string): WebGLUniformLocation | null;
 }
 interface RenderTarget {
@@ -149,7 +153,15 @@ export interface Engine {
     src: GpuTarget | null,
     wholePicture: boolean,
   ): boolean;
-  frontDepth(slot: number, compiled: Compiled, c1: CamMats, count: number, t: number, hasForm: boolean): void;
+  frontDepth(
+    cur: number,
+    prev: number,
+    compiled: Compiled,
+    cm: CamMats,
+    count: number,
+    t: number,
+    hasForm: boolean,
+  ): void;
   beginDraw(): void;
   camU(pr: Program, c1: CamMats, c0: CamMats, sc: Scene, aper: number): void;
   drawSet(
@@ -178,6 +190,7 @@ export interface Engine {
   sync(): void;
   setJitter(amount: number, seed: number): void;
   setSegment(index: number, n: number): void;
+  setSlice(from: number, to: number): void;
   setOutput16(on: boolean): void;
   readFrame16(): Uint16Array<ArrayBuffer>;
 }
@@ -200,7 +213,6 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       if (!o) throw new Error(name + ': could not create a shader');
       gl.shaderSource(o, src);
       gl.compileShader(o);
-      if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(name + ': ' + gl.getShaderInfoLog(o));
       return o;
     };
     const p = gl.createProgram();
@@ -209,12 +221,17 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
     gl.attachShader(p, vertexShader);
     gl.attachShader(p, fragmentShader);
     gl.linkProgram(p);
-    gl.deleteShader(vertexShader);
-    gl.deleteShader(fragmentShader);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(name + ': ' + gl.getProgramInfoLog(p));
+    let checked = false;
     const u = new Map<string, WebGLUniformLocation | null>();
     return {
       p,
+      check() {
+        if (checked) return;
+        checked = true;
+        if (gl.getProgramParameter(p, gl.LINK_STATUS)) return;
+        const reasons = [vertexShader, fragmentShader].map(shader => gl.getShaderInfoLog(shader));
+        throw new Error([name, gl.getProgramInfoLog(p), ...reasons].filter(Boolean).join(': '));
+      },
       u: n => {
         if (!u.has(n)) u.set(n, gl.getUniformLocation(p, n));
         return u.get(n) ?? null;
@@ -231,6 +248,9 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
     front: prog(VS_DEPTH, FS_DEPTH, 'front depth'),
     close: prog(VS_TRI, FS_CLOSE, 'front depth closing'),
   };
+  let formEffects: Program | null = null;
+  const formEffectsProgram = () => (formEffects ??= prog(VS_TRI, FS_FORM_EFFECTS, 'form with effects'));
+  for (const program of Object.values(programs)) program.check();
   const mkTex = (
     w: number,
     h: number,
@@ -300,6 +320,8 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
   const zeroF = mkTex(1, 1, gl.RGBA32F, gl.RGBA, gl.FLOAT, new Float32Array(4), gl.NEAREST);
   const jit = [0, 0];
   const seg = [0, 1];
+  const slice = [0, 0];
+  let formCount = MAX_PARTICLES;
   let out16On = false;
   let out16: RenderTarget | null = null;
   let read32 = new Float32Array(0);
@@ -322,6 +344,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
   };
   const emitterBuffers = new Map<string, EmitterGpu>();
   const bindProgram = (pr: Program) => {
+    pr.check();
     gl.useProgram(pr.p);
     return pr;
   };
@@ -347,6 +370,10 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       ['uEvo', sc.evo],
       ['uWindAff', o.windAff ?? 1],
     ]);
+  };
+  const coverageLevel = (levels: number) => {
+    const cellPixels = COVERAGE_EVENING.cellShare * height * Math.sqrt(MAX_PARTICLES / formCount);
+    return clamp(Math.round(Math.log2(cellPixels)) - 1, 0, levels - 1);
   };
   const widestHalf = (wholePicture: boolean) =>
     wholePicture ? Math.max(PLANE_HALF_WIDTH, width / height) : PLANE_HALF_WIDTH;
@@ -419,6 +446,8 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, g.video.el);
     },
     prepare(compiled) {
+      if (compiled.project.clips.some(clip => clip.trans.kind in TRANSITION_FX && clip.trans.kind !== 'none'))
+        formEffectsProgram();
       if (compiled.motStamp !== motStamp) {
         if (motTex) gl.deleteTexture(motTex);
         motTex = mkTex(compiled.tableLength, 4, gl.RGBA32F, gl.RGBA, gl.FLOAT, compiled.mot, gl.NEAREST);
@@ -454,13 +483,14 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
     clear() {
       gl.bindFramebuffer(gl.FRAMEBUFFER, targets().hdr.f);
       gl.viewport(0, 0, width, height);
-      gl.clearColor(0, 0, 0, 1);
+      gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
     },
     evalForm(slot, compiled, frameState, targetA, targetB, count, t, eyeLocal) {
       const sc = compiled.project.scene;
       const set = evalSets[slot];
-      const pr = bindProgram(programs.form);
+      formCount = count;
+      const pr = bindProgram(frameState.fx === TRANSITION_FX.none ? programs.form : formEffectsProgram());
       const val = (p: string) => compiled.val(p, t);
       gl.bindFramebuffer(gl.FRAMEBUFFER, set.f);
       gl.viewport(0, 0, TARGET_WIDTH, Math.ceil(count / TARGET_WIDTH));
@@ -551,7 +581,6 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       ]);
       const swc = frameState.swc || ZERO_VEC4;
       gl.uniform2f(pr.u('uSwC'), swc[0], swc[1]);
-      gl.uniform2f(pr.u('uJit'), jit[0], jit[1]);
       const edge = (g: GpuTarget) => (g.video ? 2 : g.mask !== zeroMask ? 1 : 0);
       f1(pr, [
         ['uTurbA', frameState.aTurb * val('turb')],
@@ -651,7 +680,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       return true;
     },
-    frontDepth(slot, compiled, c1, count, t, hasForm) {
+    frontDepth(cur, prev, compiled, cm, count, t, hasForm) {
       const solid = compiled.project.scene.solid / 100;
       const { z, zTmp } = targets();
       const thick = Math.max(0, compiled.val('thick', t));
@@ -663,7 +692,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         OCCLUSION_EPSILON + 0.35 * thick,
       ];
       if (!occ[0]) return;
-      const set = evalSets[slot];
+      const set = evalSets[cur];
       gl.bindFramebuffer(gl.FRAMEBUFFER, z.f);
       gl.viewport(0, 0, z.w, z.h);
       gl.disable(gl.BLEND);
@@ -675,10 +704,11 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       const pr = bindProgram(programs.front);
       bindT(pr, 'uP1', set.p, 0);
       bindT(pr, 'uC1', set.c, 1);
-      gl.uniformMatrix4fv(pr.u('uVP1'), false, c1.viewProjection);
+      bindT(pr, 'uP0', evalSets[prev].p, 2);
+      gl.uniformMatrix4fv(pr.u('uVP1'), false, cm.viewProjection);
       gl.uniform2f(pr.u('uRes'), z.w, z.h);
       f1(pr, [
-        ['uPx', (c1.pxs * z.h) / height],
+        ['uPx', (cm.pxs * z.h) / height],
         ['uSize', 1.6 * Math.sqrt(3 / count) * compiled.project.scene.size],
         ['uFar', Z_FAR],
       ]);
@@ -734,6 +764,11 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       bindT(pr, 'uP1', sets[cur].p, 0);
       bindT(pr, 'uP0', sets[prev].p, 1);
       bindT(pr, 'uC1', sets[cur].c, 2);
+      const [rowX, rowY, rowZ] = c1.motion;
+      gl.uniform2f(pr.u('uSlice'), slice[0], slice[1]);
+      gl.uniform2f(pr.u('uJit'), isForm ? jit[0] : 0, jit[1]);
+      gl.uniform3f(pr.u('uJitX'), rowX[0], rowY[0], rowZ[0]);
+      gl.uniform3f(pr.u('uJitY'), rowX[1], rowY[1], rowZ[1]);
       const sp = hexToLinear(sc.spdcol);
       gl.uniform3f(pr.u('uSpdCol'), sp[0], sp[1], sp[2]);
       const ln = isForm ? 1 / (sc.size * sc.size) : 1;
@@ -744,6 +779,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         ['uSpdHi', Math.max(sc.spdhi, sc.spdlo + 0.05)],
         ['uSpdAmt', isForm ? sc.spdamt / 100 : 0],
         ['uWt', wt * ln],
+        ['uCovers', isForm ? 1 : 0],
         ['uOccMode', isForm ? 0 : e?.mode === 'explode' ? 2 : 1],
       ]);
       drawQuads(count);
@@ -793,6 +829,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       pr = bindProgram(programs.comp);
       bindT(pr, 'uH', hdr.t, 0);
       bindT(pr, 'uB', chain[0].t, 1);
+      bindT(pr, 'uCoverage', chain[coverageLevel(chain.length)].t, 2);
       const cv = hexToLinear(sc.cvcol);
       const blend = clamp(compiled.val('cvblend', t) / 100 + 0.85 * frameState.cv, 0, 1);
       f1(pr, [
@@ -843,6 +880,10 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
     setSegment(index, n) {
       seg[0] = index;
       seg[1] = Math.max(1, n);
+    },
+    setSlice(from, to) {
+      slice[0] = from;
+      slice[1] = to;
     },
     setJitter(amount, seed) {
       jit[0] = amount;

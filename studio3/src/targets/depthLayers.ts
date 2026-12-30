@@ -34,6 +34,7 @@ import {
   softenSteps,
   splitDepth,
 } from './imageOps.ts';
+import { fetchFile } from '../server/request.ts';
 
 interface DepthGeo {
   shift: number;
@@ -70,33 +71,33 @@ const isGeoJson = (value: unknown): value is GeoJson =>
   typeof (value as GeoJson).fpx === 'number';
 
 async function fetchBitmap(url: string): Promise<ImageBitmap | null> {
-  try {
-    const response = await fetch(url);
-    if (!response.ok) return null;
-    return await createImageBitmap(await response.blob(), BITMAP_OPTIONS);
-  } catch {
-    return null;
-  }
+  const response = await fetchFile(url);
+  if (!response.ok) return null;
+  return createImageBitmap(await response.blob(), BITMAP_OPTIONS).catch(() => null);
 }
 
 async function fetchGeo(url: string): Promise<GeoJson | null> {
-  try {
-    const response = await fetch(url);
-    if (!response.ok) return null;
-    const json: unknown = await response.json();
-    return isGeoJson(json) ? json : null;
-  } catch {
-    return null;
-  }
+  const response = await fetchFile(url);
+  if (!response.ok) return null;
+  const json: unknown = await response.json().catch(() => null);
+  return isGeoJson(json) ? json : null;
 }
+
+function depthFiles(depth: string) {
+  const base = depth.replace(/_depth\.png$/, '');
+  return { small: depth, large: base + '_depthL.png', geo: base + '_geo.json', person: base + '_person.png' };
+}
+
+export const photoFiles = (photo: MediaItem): string[] =>
+  photo.depth ? [photo.src, ...Object.values(depthFiles(photo.depth))] : [photo.src];
 
 export async function loadDepth(media: MediaItem, legacy = false): Promise<LoadedDepth> {
   if (!media.depth) throw new Error('no depth map for ' + media.id);
-  const base = media.depth.replace(/_depth\.png$/, '');
+  const files = depthFiles(media.depth);
   if (!legacy) {
-    const bitmap = await fetchBitmap(base + '_depthL.png');
+    const bitmap = await fetchBitmap(files.large);
     if (bitmap) {
-      const json = await fetchGeo(base + '_geo.json');
+      const json = await fetchGeo(files.geo);
       const geo: DepthGeo =
         json && json.a > 0 && json.fpx > 0
           ? { shift: json.b / json.a, focalPixels: json.fpx, metresScale: 1 / json.a, measured: true }
@@ -106,12 +107,12 @@ export async function loadDepth(media: MediaItem, legacy = false): Promise<Loade
               metresScale: 0,
               measured: false,
             };
-      return { bitmap, packed: true, geo, person: await fetchBitmap(base + '_person.png') };
+      return { bitmap, packed: true, geo, person: await fetchBitmap(files.person) };
     }
   }
-  const small = await fetchBitmap(media.depth);
+  const small = await fetchBitmap(files.small);
   if (small) return { bitmap: small, packed: false, geo: null, person: null };
-  const large = await fetchBitmap(base + '_depthL.png');
+  const large = await fetchBitmap(files.large);
   if (large) return { bitmap: large, packed: true, geo: null, person: null };
   throw new Error('could not load the depth map for ' + media.id);
 }

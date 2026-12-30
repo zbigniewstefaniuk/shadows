@@ -538,56 +538,103 @@ class Render:
         shutil.rmtree(self.folder, ignore_errors=True)
 
 
-class MovieRender(Render):
+class StreamRender(Render):
+    def encode(self, *args: str) -> None:
+        self.log = tempfile.TemporaryFile()
+        self.proc = subprocess.Popen(
+            ffmpeg(*args),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=self.log,
+        )
+        self.pipe = typing.cast(typing.IO[bytes], self.proc.stdin)
+
+    def problem(self) -> str:
+        self.log.seek(0)
+        return self.log.read().decode(errors="replace")[-800:] or "ffmpeg stopped"
+
+    def end_encoding(self) -> None:
+        with contextlib.suppress(OSError):
+            self.pipe.close()
+        if self.proc.wait() != 0:
+            raise RuntimeError(self.problem())
+
+    def close(self) -> None:
+        if self.proc.poll() is None:
+            with contextlib.suppress(OSError):
+                self.pipe.close()
+            self.proc.kill()
+            self.proc.wait()
+        self.log.close()
+        super().close()
+
+
+class MovieRender(StreamRender):
+    def __init__(self, body: dict):
+        super().__init__(body)
+        self.encoded = 0
+        self.early: dict[int, bytes] = {}
+        self.encode(
+            "-f",
+            "image2pipe",
+            "-c:v",
+            "mjpeg",
+            "-framerate",
+            str(self.fps),
+            "-i",
+            "-",
+            *self.sound(),
+            "-vf",
+            TO709,
+            "-c:v",
+            "libx264",
+            "-preset",
+            "medium",
+            "-crf",
+            "16",
+            "-pix_fmt",
+            "yuv420p",
+            *self.fade,
+            "-c:a",
+            "aac",
+            "-b:a",
+            "256k",
+            "-shortest",
+            "-movflags",
+            "+faststart",
+            self.file("movie.mp4"),
+        )
+
     def receive(self, h: "Handler", number: int) -> None:
         n = h.length()
         if not 0 < n <= MAX_FRAME_BYTES:
             raise HttpError(400, "bad frame")
-        frame = self.file(f"{number:05d}.jpg")
-        h.receive_file(frame + ".part", n)
-        os.replace(frame + ".part", frame)
+        frame = h.rfile.read(n)
+        if len(frame) != n:
+            raise HttpError(400, "the upload was cut short")
+        if number >= self.encoded:
+            self.early[number] = frame
+        while self.encoded in self.early:
+            try:
+                self.pipe.write(self.early.pop(self.encoded))
+            except OSError as e:
+                raise HttpError(500, self.problem()) from e
+            self.encoded += 1
 
     def finish(self) -> dict:
-        r = run(
-            ffmpeg(
-                "-framerate",
-                str(self.fps),
-                "-i",
-                self.file("%05d.jpg"),
-                *self.sound(),
-                "-vf",
-                TO709,
-                "-c:v",
-                "libx264",
-                "-preset",
-                "medium",
-                "-crf",
-                "16",
-                "-pix_fmt",
-                "yuv420p",
-                *self.fade,
-                "-c:a",
-                "aac",
-                "-b:a",
-                "256k",
-                "-shortest",
-                "-movflags",
-                "+faststart",
-                self.file("movie.mp4"),
-            )
-        )
-        if r.returncode != 0:
-            raise RuntimeError(r.stderr[-800:] or "ffmpeg failed")
+        if self.early:
+            raise HttpError(409, f"frame {self.encoded} is missing")
+        self.end_encoding()
         return {"path": self.publish(".mp4")[0]}
 
 
-class MasterRender(Render):
+class MasterRender(StreamRender):
     def __init__(self, body: dict):
         super().__init__(body)
         try:
             self.start(body)
         except BaseException:
-            super().close()
+            Render.close(self)
             raise
 
     def start(self, body: dict) -> None:
@@ -606,45 +653,34 @@ class MasterRender(Render):
             )
         self.frame_bytes = w * h * 6
         self.frames = 0
-        self.log = tempfile.TemporaryFile()
-        self.proc = subprocess.Popen(
-            ffmpeg(
-                "-f",
-                "rawvideo",
-                "-pix_fmt",
-                "rgb48le",
-                "-s",
-                f"{w}x{h}",
-                "-r",
-                str(self.fps),
-                "-i",
-                "-",
-                *self.sound(),
-                "-vf",
-                TO709,
-                "-c:v",
-                "prores_ks",
-                "-profile:v",
-                "3",
-                "-pix_fmt",
-                "yuv422p10le",
-                "-vendor",
-                "apl0",
-                *self.fade,
-                "-c:a",
-                "pcm_s16le",
-                "-shortest",
-                self.file("movie.mov"),
-            ),
-            stdin=subprocess.PIPE,
-            stdout=subprocess.DEVNULL,
-            stderr=self.log,
+        self.encode(
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb48le",
+            "-s",
+            f"{w}x{h}",
+            "-r",
+            str(self.fps),
+            "-i",
+            "-",
+            *self.sound(),
+            "-vf",
+            TO709,
+            "-c:v",
+            "prores_ks",
+            "-profile:v",
+            "3",
+            "-pix_fmt",
+            "yuv422p10le",
+            "-vendor",
+            "apl0",
+            *self.fade,
+            "-c:a",
+            "pcm_s16le",
+            "-shortest",
+            self.file("movie.mov"),
         )
-        self.pipe = typing.cast(typing.IO[bytes], self.proc.stdin)
-
-    def problem(self) -> str:
-        self.log.seek(0)
-        return self.log.read().decode(errors="replace")[-800:] or "ffmpeg stopped"
 
     def receive(self, h: "Handler", number: int) -> None:
         n = h.length()
@@ -661,9 +697,7 @@ class MasterRender(Render):
         self.frames += 1
 
     def finish(self) -> dict:
-        self.pipe.close()
-        if self.proc.wait() != 0:
-            raise RuntimeError(self.problem())
+        self.end_encoding()
         r = run(
             ffmpeg(
                 "-i",
@@ -691,15 +725,6 @@ class MasterRender(Render):
             return {"path": self.publish(".mov")[0], "delivery_error": r.stderr[-500:] or "ffmpeg failed"}
         master, delivery = self.publish(".mov", ".mp4")
         return {"path": master, "delivery": delivery}
-
-    def close(self) -> None:
-        if self.proc.poll() is None:
-            with contextlib.suppress(OSError):
-                self.pipe.close()
-            self.proc.kill()
-            self.proc.wait()
-        self.log.close()
-        super().close()
 
 
 RENDER_KINDS = {"h264": MovieRender, "prores": MasterRender}

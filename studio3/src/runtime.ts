@@ -18,7 +18,8 @@ import { formatPreset } from './model/project.ts';
 import { isElementSubject, LOGO_EMITTER_SUBJECT, usesMedia } from './model/elements.ts';
 import { queryClient } from './server/client.ts';
 import { mediaNow, mediaQuery } from './server/media.ts';
-import { NOT_ANSWERING, request, send, ServerError, withJson } from './server/request.ts';
+import { startFrameUploads } from './server/frameUploads.ts';
+import { request, send, withJson } from './server/request.ts';
 import { errMsg } from './util.ts';
 import { followDepthJobs } from './app/depthJobs.ts';
 import { notices, reportProblem } from './app/notices.ts';
@@ -27,7 +28,6 @@ import {
   COMPILE_EVERY_MS,
   DRAFT_PARTICLES,
   FORMAT_DESTINATIONS,
-  FRAME_UPLOAD,
   MAX_PARTICLES,
   PARTICLES_PER_QUALITY,
   PHONE_FORMAT,
@@ -35,6 +35,7 @@ import {
   PRORES_BYTES_PER_PHONE_FRAME,
   REFINE_MS,
   SERVER,
+  STILL_JPEG_QUALITY,
   VIDEO_SEEK_TIMEOUT_MS,
   VIDEO_SEEK_TOLERANCE,
 } from './constants.ts';
@@ -123,7 +124,7 @@ export const runtime: Runtime = {
       await seekVideos(t);
       runtime.drawAt(t, opts);
       engine.sync();
-      const blob = await jpegOf(canvas, 0.92);
+      const blob = await (await fetch(canvas.toDataURL('image/jpeg', STILL_JPEG_QUALITY))).blob();
       const r = await fetch(framePath(n), { method: 'PUT', body: blob });
       return r.status;
     } finally {
@@ -503,20 +504,6 @@ export const masterBytes = (frames: number, w: number, h: number) =>
   frames * PRORES_BYTES_PER_PHONE_FRAME * ((w * h) / (PHONE_FORMAT.w * PHONE_FORMAT.h));
 
 const framePath = (n: number) => `${SERVER.frames}/${String(n).padStart(5, '0')}.jpg`;
-const jpegOf = async (canvas: HTMLCanvasElement, quality: number) =>
-  (await fetch(canvas.toDataURL('image/jpeg', quality))).blob();
-async function sendFrame(url: string, frame: Blob, tries: number) {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      await send(url, { method: 'PUT', body: frame });
-      return;
-    } catch (e) {
-      const mayAnswerLater = e instanceof ServerError && e.status === NOT_ANSWERING;
-      if (!mayAnswerLater || attempt >= tries) throw e;
-      await new Promise(resolve => setTimeout(resolve, FRAME_UPLOAD.retryMs * attempt));
-    }
-  }
-}
 
 export async function measureRender(opts: RenderOptions, t: number): Promise<number | null> {
   const { engine, targets, compiled } = runtime;
@@ -560,6 +547,7 @@ export async function renderRange(
   runtime.render = render;
   const giveBack = borrowEngine(engine, w, h);
   if (master) engine.setOutput16(true);
+  const uploads = startFrameUploads(canvas);
   let address: string | null = null;
   const fade = fadeOutSpan(C0.project.scene.fadeStart, C0.project.scene.fadeLen) ?? undefined;
   try {
@@ -577,11 +565,13 @@ export async function renderRange(
       drawFrame(engine, compiled, targets.gpuTargets, t, { sub, count, fps, passes });
       if (engine.gl.isContextLost())
         throw new Error('the GPU reset (WebGL context lost): reload the studio and render again');
-      const frame = master ? new Blob([engine.readFrame16()]) : await jpegOf(canvas, FRAME_UPLOAD.jpegQuality);
-      await sendFrame(`${address}/frames/${f}`, frame, master ? 1 : FRAME_UPLOAD.tries);
+      const url = `${address}/frames/${f}`;
+      if (master) await send(url, { method: 'PUT', body: new Blob([engine.readFrame16()]) });
+      else await uploads.add(f, url);
       render.done = f + 1;
       onProgress?.(progressAfter(f + 1, total, started));
     }
+    await uploads.finish();
     onProgress?.({ done: total, total, encoding: true });
     const movie = await request<FinishedMovie>(`${address}/finish`, { method: 'POST' });
     render.file = movie.path;
@@ -590,8 +580,10 @@ export async function renderRange(
     render.status = 'done';
   } catch (e) {
     render.status = 'error: ' + errMsg(e);
+    uploads.stop();
     if (address) await fetch(address, { method: 'DELETE' }).catch(() => {});
   }
+  uploads.stop();
   if (master) engine.setOutput16(false);
   giveBack();
   return render;

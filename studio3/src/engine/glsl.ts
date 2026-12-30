@@ -1,10 +1,12 @@
 import {
   BACKGROUND_FLIGHT_OPACITY,
   BURST_PHOTO_OPACITY,
+  COVERAGE_EVENING,
   FLIGHT_VIVIDNESS,
   FRONT_DEPTH_KERNEL_RADIUS,
   LIFE_CURVE_SAMPLES,
   MAX_SHAFTS,
+  PICTURE_SHARPENING,
   PLANE_HALF_WIDTH,
   RACK_TUNING,
   TABLE_HZ,
@@ -93,14 +95,13 @@ vec3 videoPoint(inout vec4 P,sampler2D vid,float widest,out vec2 vu,out float ha
 export const VS_TRI = `#version 300 es
 out vec2 vUv; void main(){ vec2 p=vec2((gl_VertexID<<1)&2, gl_VertexID&2); vUv=p; gl_Position=vec4(p*2.0-1.0,0.0,1.0); }`;
 
-export const FS_FORM = `#version 300 es
+const formShader = (effect: string): string => `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
 uniform sampler2D uPA,uCA,uPB,uCB,uVA,uVB,uMaskA,uMaskB;
 uniform float uMix,uStagger,uBurst,uTurb,uSwirl,uLift,uCollapse,uW,uT,uGlow,uRing,uRingR,uGA,uGB,uBg,uMono,uGain,uBell,uDebris;
 uniform float uDepth,uThick,uOpacity,uSizeVar,uGrip,uGripVar,uTearMax,uInherit,uLife,uLifeVar,uReform,uNST;
 uniform vec3 uC,uTint,uAcc; uniform vec2 uZsA,uZsB; uniform vec3 uEye; uniform float uDref;
 uniform int uMode; uniform float uLocal,uIgn,uFo,uSeed,uLo,uHand,uCrest,uWave,uCurl,uFz,uDepthOrder; uniform vec4 uSw,uFl; uniform vec2 uSwC;
-uniform vec2 uJit;
 uniform float uTurbA,uSwirlA,uLiftA,uGlowA,uDustK;
 uniform float uPush,uPushSwirl,uPushFade;
 uniform float uSpray,uSprayLength,uSprayFrom,uSprayLife;
@@ -111,7 +112,7 @@ uniform float uMaskOcc;
 uniform vec2 uHasMask;
 
 uniform float uSame,uCalm;
-uniform int uFx; uniform vec4 uFxP[2],uFlow[3]; uniform vec3 uFxCol; uniform vec2 uOwnColour;
+${effect} uniform vec4 uFxP[2],uFlow[3]; uniform vec3 uFxCol; uniform vec2 uOwnColour;
 const int FX_BEAM=${TRANSITION_FX.beam},FX_GUST=${TRANSITION_FX.gust},FX_TORNADO=${TRANSITION_FX.tornado},FX_CO2=${TRANSITION_FX.co2};
 const int FX_PUSH=${TRANSITION_FX.push},FX_SMOKE=${TRANSITION_FX.smoke},FX_INK=${TRANSITION_FX.ink},FX_EMBER=${TRANSITION_FX.filmburn},FX_RACK=${TRANSITION_FX.rack};
 const int FALL_SAMPLES=${LIFE_CURVE_SAMPLES};
@@ -187,10 +188,10 @@ vec3 flowAt(vec3 p,float tau){
   vec3 swirl=curl(p*uFlow[0].x+vec3(0.0,0.0,tau*uFlow[1].w),2)*uFlow[0].y+curl(p*uFlow[0].z+vec3(11.7,3.1,tau*uFlow[1].w*2.7),1)*uFlow[0].w;
   return swirl*vec3(1.0,1.0,uFlow[1].z)+vec3(uFlow[1].xy,0.0); }
 vec3 flowOut(vec3 q,float age,float tau,float drag,float pace,out vec3 vel,out float swirl){
-  float h=max(uFlow[2].z,age/8.0), t=0.0; vec3 p=q, v=vec3(0.0), prev=vec3(0.0);
+  float h=max(uFlow[2].z,age/8.0), t=0.0; vec3 p=q, v=vec3(0.0); swirl=0.0;
   for(int j=0;j<8;j++){ if(t>=age) break; float dt=min(h,age-t);
-    prev=v; v+=(flowAt(p,tau+t)*pace-v)*(1.0-exp(-dt/drag)); p+=v*dt; t+=dt; }
-  vel=v; swirl=length(cross(prev,v))/max(dot(v,v)*h,1e-4); return p; }
+    vec3 next=v+(flowAt(p,tau+t)*pace-v)*(1.0-exp(-dt/drag)); swirl=length(cross(v,next))/max(dot(next,next)*h,1e-4); v=next; p+=v*dt; t+=dt; }
+  vel=v; return p; }
 vec3 flowIn(vec3 q,float remain,float tau,float pace,out vec3 vel){
   float span=abs(remain), dir=sign(remain), h=max(uFlow[2].z,span/8.0), t=0.0; vec3 p=q, u=vec3(0.0);
   for(int j=0;j<8;j++){ if(t>=span) break; float dt=min(h,span-t); u=flowAt(p,tau-dir*t)*pace; p-=dir*u*dt; t+=dt; }
@@ -229,10 +230,6 @@ void main(){
 
   float smA=CA.a*4.0, smB=CB.a*4.0;
   vec3 qa=relief(A.xyz,smA,A.w,r9,bodyK(A.xyz,uMaskA,uHasMask.x),uEdge.x), qb=same?qa:relief(B.xyz,smB,B.w,r9,bodyK(B.xyz,uMaskB,uHasMask.y),uEdge.y);
-  if(uJit.x>0.0){
-    vec2 jt=(vec2(hh(fi*0.0713+uJit.y*1.37),hh(fi*0.0917+uJit.y*2.11))-0.5)*uJit.x;
-    if(smoothstep(1.6,2.2,smA)*step(0.99,A.w)<0.5) qa.xy+=jt*smA*spreadA;
-    if(same) qb=qa; else if(smoothstep(1.6,2.2,smB)*step(0.99,B.w)<0.5) qb.xy+=jt*smB*spreadB; }
 
   bool needO=uMode==1||(uMix>0.0&&uMix<1.0), needLift=uLift!=0.0||uLiftA!=0.0;
   float nA=0.5,oA=0.0;
@@ -241,9 +238,8 @@ void main(){
     float nAs=uSeed==0.0?nA:clamp(0.5+0.9*snoiseGrad(A.xyz*1.1+vec3(3.1,1.7,uSeed)).w,0.0,1.0);
     oA=clamp(mix(0.9*nAs+0.1*r1,sweepK(A.xyz),uSw.w),0.0,1.0);
     if(uDepthOrder>0.0) oA=mix(oA,0.3*oA+0.7*clamp((qa.z+1.0)/1.6,0.0,1.0),uDepthOrder);
-    if(uFx==FX_INK) oA=structureOrder(qa,ca,1.0);
+    if(uFx==FX_INK||uFx==FX_PUSH) oA=mix(oA,structureOrder(qa,ca,1.0),uFx==FX_INK?1.0:0.4);
     else if(uFx==FX_EMBER) oA=burnFront(qa);
-    else if(uFx==FX_PUSH) oA=0.6*oA+0.4*structureOrder(qa,ca,1.0);
     else if(uFx==FX_RACK) oA=${RACK_TUNING.swapFrom.toFixed(3)}+${RACK_TUNING.swapSpread.toFixed(3)}*oA; }
   float deb=step(r8,uDebris), m, fl, ign, side=1.0, gsel, vis, flag, smul, cr=0.0, flightAge=0.0, flightWeight=0.0, flightColorWeight=0.0, flowSpeed=0.0, flowSwirl=0.0, fxRim=0.0, fxBokeh=0.0;
   vec3 p, col, rest;
@@ -257,9 +253,8 @@ void main(){
     float sB=sweepK(B.xyz); if(uFx==FX_CO2) sB=1.0-sB;
     float oB=clamp(mix(0.9*nBo+0.1*r1,sB,uSw.w),0.0,1.0);
     if(uDepthOrder>0.0) oB=mix(oB,0.3*oB+0.7*(1.0-clamp((qb.z+1.0)/1.6,0.0,1.0)),uDepthOrder);
-    if(uFx==FX_INK) oB=structureOrder(qb,cb,0.0);
+    if(uFx==FX_INK||uFx==FX_PUSH) oB=mix(oB,structureOrder(qb,cb,0.0),uFx==FX_INK?1.0:0.4);
     else if(uFx==FX_EMBER) oB=burnFront(qb);
-    else if(uFx==FX_PUSH) oB=0.6*oB+0.4*structureOrder(qb,cb,0.0);
     else if(uFx==FX_RACK) oB=${RACK_TUNING.swapFrom.toFixed(3)}+${RACK_TUNING.swapSpread.toFixed(3)}*oB;
 
     float Lo=uLo, sO=max(1.0-Lo-uHand-0.02,0.05), aO=oA*sO, mo=clamp((uMix-aO)/Lo,0.0,1.0);
@@ -267,12 +262,14 @@ void main(){
     float aI=onTime?aIn:max(aIn,aG), Li=max(min(Lo,1.0-aI),0.05), mi=clamp((uMix-aI)/Li,0.0,1.0);
     if(mi<=0.0){
       rest=qa; p=qa;
-      if(uFx==FX_TORNADO) p=funnel(qa,mo,r2,r6,1.0);
-      else if(uFx==FX_PUSH){ vec3 v; p=flowOut(qa,mo*Lo*uFlow[2].y,uFlow[2].x+aO*uFlow[2].y,0.06,1.0,v,flowSwirl)+pushAxis()*uFxP[0].x*mo*mo; flowSpeed=length(v); }
-      else if(uFx==FX_EMBER){ float ember=step(r7,uFxP[0].w); vec3 v; p=flowOut(qa,mo*Lo*uFlow[2].y,uFlow[2].x+aO*uFlow[2].y,mix(0.3,0.08,ember),mix(0.5,1.2,ember),v,flowSwirl); flowSpeed=length(v); fxRim=mo>0.0?0.0:smoothstep(aO-uFxP[1].x,aO,uMix); }
-      else if(uFx==FX_RACK&&r7<uFxP[0].x&&dot(ca,vec3(0.3,0.59,0.11))>0.45){ float start=0.05+0.25*r6; vec3 v; p=flowOut(qa,max(uMix-start,0.0)*uFlow[2].y,uFlow[2].x+start*uFlow[2].y,uFlow[2].w,0.6+0.8*r5,v,flowSwirl); flowSpeed=length(v); fxBokeh=smoothstep(start,start+0.12,uMix); }
+      bool flows=true; float leaves=aO, flown=mo*Lo, drag=0.06, pace=1.0;
+      if(uFx==FX_EMBER){ float ember=step(r7,uFxP[0].w); drag=mix(0.3,0.08,ember); pace=mix(0.5,1.2,ember); fxRim=mo>0.0?0.0:smoothstep(aO-uFxP[1].x,aO,uMix); }
+      else if(uFx==FX_RACK&&r7<uFxP[0].x&&dot(ca,vec3(0.3,0.59,0.11))>0.45){ leaves=0.05+0.25*r6; flown=max(uMix-leaves,0.0); drag=uFlow[2].w; pace=0.6+0.8*r5; fxBokeh=smoothstep(leaves,leaves+0.12,uMix); }
+      else if(uFx==FX_INK){ float stray=step(1.0-uFxP[0].x,r7); drag=mix(0.06,uFlow[2].w*(0.5+1.5*r6),stray); pace=mix(1.0,0.5+1.0*r5,stray); }
+      else flows=uFx==FX_PUSH;
+      if(flows){ vec3 v; p=flowOut(qa,flown*uFlow[2].y,uFlow[2].x+leaves*uFlow[2].y,drag,pace,v,flowSwirl); flowSpeed=length(v); if(uFx==FX_PUSH) p+=pushAxis()*uFxP[0].x*mo*mo; }
+      else if(uFx==FX_TORNADO) p=funnel(qa,mo,r2,r6,1.0);
       else if(uFx==FX_SMOKE) p=smokeDrift(qa,mo);
-      else if(uFx==FX_INK){ float stray=step(1.0-uFxP[0].x,r7); vec3 v; p=flowOut(qa,mo*Lo*uFlow[2].y,uFlow[2].x+aO*uFlow[2].y,mix(0.06,uFlow[2].w*(0.5+1.5*r6),stray),mix(1.0,0.5+1.0*r5,stray),v,flowSwirl); flowSpeed=length(v); }
       else if(mo>0.0&&uFl.w>0.0005) p+=flowD(qa,r4,deb)*(mo*mo)*fxOutGain(qa);
       col=ca; vis=va; flag=A.w; smul=smA; gsel=0.0;
       side=uFx==FX_INK?1.0-smoothstep(0.45,1.0,mo):1.0-smoothstep(0.12,0.7,mo); fl=smoothstep(0.0,0.2,mo); flightAge=mo; flightWeight=smoothstep(0.0,0.1,mo); flightColorWeight=flightWeight;
@@ -281,11 +278,12 @@ void main(){
       ign=smoothstep(0.0,0.08,mo)*(1.0-smoothstep(0.2,0.6,mo)); cr=smoothstep(0.05,0.55,mo)*side;
     } else {
       float e=1.0-mi; rest=qb; p=qb;
-      if(uFx==FX_TORNADO) p=funnel(qb,e,r2,r6,-1.0);
-      else if(uFx==FX_PUSH){ float k=mix(settle(mi),1.0,smoothstep(0.85,1.0,mi)); vec3 v; vec3 trail=flowIn(qb,(1.0-k)*Li*uFlow[2].y,uFlow[2].x+(aI+Li)*uFlow[2].y,1.0,v); vec3 core=uC-pushAxis()*uFxP[0].y; p=mix(trail,core+(trail-core)*0.25,(1.0-k)*(1.0-k)); flowSpeed=length(v); }
-      else if(uFx==FX_RACK&&r7<uFxP[0].x&&dot(cb,vec3(0.3,0.59,0.11))>0.45){ float land=0.75+0.2*r6; vec3 v; p=flowIn(qb,max(land-uMix,0.0)*uFlow[2].y,uFlow[2].x+land*uFlow[2].y,0.6+0.8*r5,v); flowSpeed=length(v); fxBokeh=1.0-smoothstep(land-0.1,land,uMix); }
+      bool flows=uFx==FX_PUSH||uFx==FX_INK; float left=1.0-mix(settle(mi),1.0,smoothstep(0.85,1.0,mi)), lands=aI+Li, ahead=left*Li, pace=1.0;
+      if(uFx==FX_INK) pace=mix(1.0,0.5+1.0*r5,step(1.0-uFxP[0].x,r7));
+      else if(uFx==FX_RACK&&r7<uFxP[0].x&&dot(cb,vec3(0.3,0.59,0.11))>0.45){ flows=true; lands=0.75+0.2*r6; ahead=max(lands-uMix,0.0); pace=0.6+0.8*r5; fxBokeh=1.0-smoothstep(lands-0.1,lands,uMix); }
+      if(flows){ vec3 v; p=flowIn(qb,ahead*uFlow[2].y,uFlow[2].x+lands*uFlow[2].y,pace,v); flowSpeed=length(v); if(uFx==FX_PUSH){ vec3 core=uC-pushAxis()*uFxP[0].y; p=mix(p,core+(p-core)*0.25,left*left); } }
+      else if(uFx==FX_TORNADO) p=funnel(qb,e,r2,r6,-1.0);
       else if(uFx==FX_SMOKE) p=smokeDrift(qb,e);
-      else if(uFx==FX_INK){ float k=mix(settle(mi),1.0,smoothstep(0.85,1.0,mi)); vec3 v; p=flowIn(qb,(1.0-k)*Li*uFlow[2].y,uFlow[2].x+(aI+Li)*uFlow[2].y,mix(1.0,0.5+1.0*r5,step(1.0-uFxP[0].x,r7)),v); flowSpeed=length(v); }
       else if(e>0.0&&uFl.w>0.0005) p+=flowD(qb,r4,deb)*(e*e)*fxInGain();
       col=cb; vis=vb; flag=B.w; smul=smB; gsel=1.0;
       side=uFx==FX_INK?smoothstep(0.0,0.2,mi):smoothstep(0.05,0.6,mi); fl=1.0-smoothstep(0.7,1.0,mi); flightAge=e; flightColorWeight=smoothstep(0.0,0.1,e);
@@ -424,12 +422,14 @@ void main(){
   if(uFx==FX_SMOKE){ float haze=smoothstep(0.0,0.5,flightAge)*(1.0-dustW); lin=mix(lin,vec3(l)*vec3(0.85,0.9,1.0)*0.45,0.8*haze); smul*=1.0+1.6*haze; alpha*=1.0-0.45*haze; }
   lin=mix(lin,mix(vec3(1.0,0.95,0.9)*1.1,uAcc*1.2,step(0.6,r3)),ring);
   float fth=mix(edgeF(A,uEdge.x,halfA),edgeF(B,uEdge.y,halfB),gsel);
-  oC=vec4(lin*fth*mix(uBg,1.0,photoW)*vis*uGain*(1.0+1.3*glow*(1.0-0.8*ring))*(1.0+1.8*ig)*(1.0+1.1*crl)*(1.0+fxBoost),
+  oC=vec4(lin*mix(uBg,1.0,photoW)*vis*uGain*(1.0+1.3*glow*(1.0-0.8*ring))*(1.0+1.8*ig)*(1.0+1.1*crl)*(1.0+fxBoost),
           smul*mix(spreadA,spreadB,gsel)*(1.0+0.7*glow*(1.0-ring))*(1.0-0.3*clamp(ig,0.0,1.0))*(1.0+uSizeVar*(2.0*r3-1.0))*(1.0+0.25*fxBoost));
 
   float solid=(settled&&mov<0.05&&torn<0.5&&spray<0.05&&dissolve<0.05&&dustW<0.5&&ring<0.002&&alpha>0.5)?1.0:0.0, test=(bd<0.05&&ring<0.002)?(photoW<0.5?2.0:1.0):0.0;
-  oP=vec4(pw,clamp(alpha,0.0,3.9)+4.0*(solid+2.0*test));
+  oP=vec4(pw,clamp(alpha*fth,0.0,3.9)+4.0*(solid+2.0*test));
 }`;
+export const FS_FORM = formShader(`const int uFx=${TRANSITION_FX.none};`);
+export const FS_FORM_EFFECTS = formShader('uniform int uFx;');
 
 export const FS_EMIT = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
@@ -503,9 +503,9 @@ void main(){
 const EMIT = `
 uniform mat4 uVP1,uVP0; uniform vec2 uRes; uniform float uPx,uFocus,uAper,uMaxLen,uFog,uSpark,uSegN;
 out vec2 vL; out float vHL; out float vR; out vec3 vCol; out float vK;
-out float vD; flat out float vOcc;
-float gOcc=1.0;
-void hide(){ gl_Position=vec4(2.0,2.0,2.0,1.0); vCol=vec3(0.0); vL=vec2(0.0); vHL=0.0; vR=1.0; vK=0.0; vD=0.0; vOcc=0.0; }
+out float vD; flat out float vOcc; out float vCover;
+float gOcc=1.0,gCover=0.0;
+void hide(){ gl_Position=vec4(2.0,2.0,2.0,1.0); vCol=vec3(0.0); vL=vec2(0.0); vHL=0.0; vR=1.0; vK=0.0; vD=0.0; vOcc=0.0; vCover=0.0; }
 
 void emit(vec3 p1,vec3 p0,float rad,vec3 col,float tk){
   vec4 c1=uVP1*vec4(p1,1.0),c0=uVP0*vec4(p0,1.0);
@@ -520,8 +520,8 @@ void emit(vec3 p1,vec3 p0,float rad,vec3 col,float tk){
   float energy=rb*rb/(r*r+r*L);
   energy*=1.0-0.45*smoothstep(0.03*uRes.y,0.09*uRes.y,r);
   float fog=mix(1.0,exp(-max(d-uFocus,0.0)*0.45),uFog)*smoothstep(0.25,0.9,d);
-  vCol=col*energy*fog;
-  if(dot(vCol,vec3(1.0))<1e-5){ hide(); return; }
+  vCol=col*energy*fog; vCover=gCover*energy*fog;
+  if(dot(vCol,vec3(1.0))+vCover<1e-5){ hide(); return; }
   float sx=(gl_VertexID&1)==0?-1.0:1.0,sy=(gl_VertexID&2)==0?-1.0:1.0;
   vec2 loc=vec2(sx*(0.5*L+r),sy*r),sp=0.5*(s0+s1)+u*loc.x+n*loc.y;
   vK=spk*Lf/(Lf+2.0*r+0.001);
@@ -530,23 +530,30 @@ void emit(vec3 p1,vec3 p0,float rad,vec3 col,float tk){
 export const VS_DRAW = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
 uniform sampler2D uP1,uP0,uC1; uniform float uSize,uInvDt,uSpdLo,uSpdHi,uSpdAmt,uWt; uniform vec3 uSpdCol;
-uniform float uOccMode;
+uniform float uOccMode,uCovers; uniform vec2 uSlice,uJit; uniform vec3 uJitX,uJitY;
 ${GRID}
 ${EMIT}
+float hh(float n){ return fract(sin(n)*43758.5453123); }
+vec3 passShift(float fi,float size,float flags){
+  if(uJit.x<=0.0||(flags<4.0&&size>1.9)) return vec3(0.0);
+  vec2 jt=(vec2(hh(fi*0.0713+uJit.y*1.37),hh(fi*0.0917+uJit.y*2.11))-0.5)*uJit.x*size;
+  return uJitX*jt.x+uJitY*jt.y; }
 void main(){
   int i=gl_InstanceID; ivec2 tc=ivec2(i%TARGET_W,i/TARGET_W);
   vec4 P1=texelFetch(uP1,tc,0),P0=texelFetch(uP0,tc,0),C=texelFetch(uC1,tc,0);
   float f1=floor(P1.w*0.25),f0=floor(P0.w*0.25);
-  float a=(P1.w-4.0*f1)*step(0.002,P0.w-4.0*f0); if(a<0.002){ hide(); return; }
+  float a=(P1.w-4.0*f1)*step(0.02,P0.w-4.0*f0); if(a<0.002){ hide(); return; }
   gOcc=uOccMode>1.5?0.0:uOccMode>0.5?1.0:floor(f1*0.5);
+  gCover=uCovers*a*uWt;
   float spd=length(P1.xyz-P0.xyz)*uInvDt;
   vec3 col=C.rgb; float l=dot(col,vec3(0.2126,0.7152,0.0722)), k=smoothstep(uSpdLo,uSpdHi,spd)*uSpdAmt;
   col=mix(col,uSpdCol*(l*1.7+0.05),k);
   col=mix(col,vec3(l*1.4+0.04),smoothstep(uSpdHi*1.6,uSpdHi*4.5,spd)*0.5*uSpdAmt);
-  emit(P1.xyz,P0.xyz,0.5*uSize*C.a,col*a*uWt,smoothstep(uSpdLo,uSpdHi,spd));
+  vec3 shift=passShift(float(i),C.a,f1);
+  emit(mix(P1.xyz,P0.xyz,uSlice.x)+shift,mix(P1.xyz,P0.xyz,uSlice.y)+shift,0.5*uSize*C.a,col*a*uWt,smoothstep(uSpdLo,uSpdHi,spd));
 }`;
 export const FS_STREAK = `#version 300 es
-precision highp float; precision highp sampler2D; in vec2 vL; in float vHL; in float vR; in vec3 vCol; in float vK; in float vD; flat in float vOcc; out vec4 o;
+precision highp float; precision highp sampler2D; in vec2 vL; in float vHL; in float vR; in vec3 vCol; in float vK; in float vD; flat in float vOcc; in float vCover; out vec4 o;
 uniform sampler2D uFront; uniform vec2 uRes; uniform vec4 uOccP; uniform float uOccPlate; uniform float uSegI,uSegN;
 void main(){ float ax=max(abs(vL.x)-vHL,0.0); float d2=(ax*ax+vL.y*vL.y)/(vR*vR); if(d2>1.0) discard;
   float occ=1.0;
@@ -558,15 +565,15 @@ void main(){ float ax=max(abs(vL.x)-vHL,0.0); float d2=(ax*ax+vL.y*vL.y)/(vR*vR)
   if(vK>0.001){ float sn=max(uSegN,1.0), u=(sn-uSegI-1.0+clamp((vL.x+vHL+vR)/(2.0*(vHL+vR)),0.0,1.0))/sn;
     c*=mix(1.0,0.3+1.4*u,vK);
     c=mix(c,vec3(max(c.r,max(c.g,c.b)))*vec3(1.0,0.96,0.92),vK*smoothstep(0.55,1.0,u)*0.7); }
-  o=vec4(c,1.0); }`;
+  o=vec4(c,vCover*g); }`;
 export const VS_DEPTH = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
-uniform sampler2D uP1,uC1; uniform mat4 uVP1; uniform vec2 uRes; uniform float uPx,uSize,uFar;
+uniform sampler2D uP1,uP0,uC1; uniform mat4 uVP1; uniform vec2 uRes; uniform float uPx,uSize,uFar;
 out vec2 vQ;
 ${GRID}
 void main(){
   int i=gl_InstanceID; ivec2 tc=ivec2(i%TARGET_W,i/TARGET_W);
-  vec4 P=texelFetch(uP1,tc,0),c=uVP1*vec4(P.xyz,1.0);
+  vec4 P=texelFetch(uP1,tc,0),c=uVP1*vec4(mix(P.xyz,texelFetch(uP0,tc,0).xyz,0.5),1.0);
   if(mod(floor(P.w*0.25),2.0)<0.5||c.w<0.06){ gl_Position=vec4(2.0,2.0,2.0,1.0); vQ=vec2(0.0); return; }
   float r=max(0.5*uSize*texelFetch(uC1,tc,0).a*uPx/c.w*1.25,0.75);
   vQ=vec2((gl_VertexID&1)==0?-1.0:1.0,(gl_VertexID&2)==0?-1.0:1.0);
@@ -584,17 +591,17 @@ void main(){ ivec2 p=ivec2(gl_FragCoord.xy),e=textureSize(uSrc,0)-1; float m=tex
 export const FS_DOWN = `#version 300 es
 precision highp float; uniform sampler2D uT; uniform vec2 uTx; uniform float uThr,uKaris; in vec2 vUv; out vec4 o;
 float kw(vec3 c){ return 1.0/(1.0+max(c.r,max(c.g,c.b))*uKaris); }
-vec3 tap(vec2 uv){ return min(texture(uT,uv).rgb,vec3(65000.0)); }
-void main(){ vec3 a=tap(vUv),b=tap(vUv+uTx*vec2(-1,-1)),c=tap(vUv+uTx*vec2(1,-1)),d=tap(vUv+uTx*vec2(-1,1)),e=tap(vUv+uTx*vec2(1,1));
-  float wa=4.0*kw(a),wb=kw(b),wc=kw(c),wd=kw(d),we=kw(e); vec3 s=(a*wa+b*wb+c*wc+d*wd+e*we)/(wa+wb+wc+wd+we);
+vec4 tap(vec2 uv){ return min(texture(uT,uv),vec4(65000.0)); }
+void main(){ vec4 a=tap(vUv),b=tap(vUv+uTx*vec2(-1,-1)),c=tap(vUv+uTx*vec2(1,-1)),d=tap(vUv+uTx*vec2(-1,1)),e=tap(vUv+uTx*vec2(1,1));
+  float wa=4.0*kw(a.rgb),wb=kw(b.rgb),wc=kw(c.rgb),wd=kw(d.rgb),we=kw(e.rgb); vec3 s=(a.rgb*wa+b.rgb*wb+c.rgb*wc+d.rgb*wd+e.rgb*we)/(wa+wb+wc+wd+we);
   if(uThr>0.0){ float br=max(s.r,max(s.g,s.b)),kn=0.5*uThr,sf=clamp(br-uThr+kn,0.0,2.0*kn); sf=sf*sf/(4.0*kn+1e-4); s*=max(sf,br-uThr)/max(br,1e-4); }
-  o=vec4(s,1.0); }`;
+  o=vec4(s,(4.0*a.a+b.a+c.a+d.a+e.a)/8.0); }`;
 export const FS_UP = `#version 300 es
 precision highp float; uniform sampler2D uT; uniform vec2 uTx; uniform float uK; in vec2 vUv; out vec4 o;
 void main(){ vec2 t=uTx; vec3 c=texture(uT,vUv+vec2(-2.0*t.x,0.0)).rgb+texture(uT,vUv+vec2(2.0*t.x,0.0)).rgb+texture(uT,vUv+vec2(0.0,-2.0*t.y)).rgb+texture(uT,vUv+vec2(0.0,2.0*t.y)).rgb;
-  c+=(texture(uT,vUv+vec2(-t.x,t.y)).rgb+texture(uT,vUv+vec2(t.x,t.y)).rgb+texture(uT,vUv+vec2(-t.x,-t.y)).rgb+texture(uT,vUv+vec2(t.x,-t.y)).rgb)*2.0; o=vec4(c/12.0*uK,1.0); }`;
+  c+=(texture(uT,vUv+vec2(-t.x,t.y)).rgb+texture(uT,vUv+vec2(t.x,t.y)).rgb+texture(uT,vUv+vec2(-t.x,-t.y)).rgb+texture(uT,vUv+vec2(t.x,-t.y)).rgb)*2.0; o=vec4(c/12.0*uK,0.0); }`;
 export const FS_COMP = `#version 300 es
-precision highp float; uniform sampler2D uH,uB; uniform float uBI,uEx,uGrain,uT,uFade,uFlash,uAsp,uCVB,uVib,uHot,uCA; uniform vec2 uCore; uniform vec3 uAcc,uCV; in vec2 vUv; out vec4 o;
+precision highp float; uniform sampler2D uH,uB,uCoverage; uniform float uBI,uEx,uGrain,uT,uFade,uFlash,uAsp,uCVB,uVib,uHot,uCA; uniform vec2 uCore; uniform vec3 uAcc,uCV; in vec2 vUv; out vec4 o;
 uniform float uPal,uSplit; uniform vec3 uLook;
 const int MAX_SHAFTS=${MAX_SHAFTS};
 uniform int uShaftN; uniform vec4 uShaftAB[MAX_SHAFTS],uShaftW[MAX_SHAFTS]; uniform vec3 uShaftCol; uniform float uRays,uVeil,uClock; uniform vec4 uLeak;
@@ -628,10 +635,20 @@ vec3 filmLeak(vec2 uv){
   return mix(col,vec3(1.0,0.88,0.7),smoothstep(0.55,0.95,leak))*leak*uLeak.w; }
 vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0); }
 float h(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233))+uT)*43758.5453); }
+vec3 evened(vec2 uv){
+  vec4 s=texture(uH,uv); float around=texture(uCoverage,uv).a;
+  float evening=clamp(around/max(s.a,1e-4),${COVERAGE_EVENING.weakest.toFixed(2)},${COVERAGE_EVENING.strongest.toFixed(2)});
+  return s.rgb*mix(1.0,evening,smoothstep(0.0,${COVERAGE_EVENING.denseFrom.toFixed(2)},around)); }
+float sharpening(vec2 uv){
+  vec2 size=vec2(textureSize(uH,0)),reach=vec2(${PICTURE_SHARPENING.radiusShare.toFixed(6)}*size.y)/size;
+  vec3 near=(evened(uv+vec2(reach.x,0.0))+evened(uv-vec2(reach.x,0.0))+evened(uv+vec2(0.0,reach.y))+evened(uv-vec2(0.0,reach.y)))*0.25;
+  float here=dot(evened(uv),LW),nearby=dot(near,LW),limit=${PICTURE_SHARPENING.limit.toFixed(2)};
+  return 1.0+clamp(${PICTURE_SHARPENING.amount.toFixed(2)}*(here-nearby)/max(max(here,nearby),0.02),-limit,limit); }
 vec2 hueV(vec3 c){ return vec2(c.r-0.5*(c.g+c.b),0.866*(c.g-c.b)); }
 void main(){ vec2 d=vUv-0.5;
   float ca=uCA*(1.0+1.5*uFlash);
-  vec3 c=ca>1e-5?vec3(texture(uH,vUv-d*ca).r,texture(uH,vUv).g,texture(uH,vUv+d*ca).b):texture(uH,vUv).rgb;
+  vec3 c=ca>1e-5?vec3(evened(vUv-d*ca).r,evened(vUv).g,evened(vUv+d*ca).b):evened(vUv);
+  c*=sharpening(vUv);
   c+=texture(uB,vUv).rgb*uBI;
   if(uShaftN>0||uVeil>0.0) c+=stageLight(vUv);
   vec2 q=(vUv-uCore)*vec2(uAsp,1.0); float q2=dot(q,q);

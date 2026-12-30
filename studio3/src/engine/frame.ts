@@ -1,7 +1,7 @@
 import { type Engine, type GpuTarget, type ScreenShaft } from './engine.ts';
 import { DUR, smooth, fadeOutGain } from '../model/song.ts';
 import { emitterLive, type Compiled, type CompiledEmitter, type FrameState, type Shaft } from '../model/derive.ts';
-import { BASE_PARTICLES, DEPTH_REFERENCE_DISTANCE } from '../constants.ts';
+import { BASE_PARTICLES, DEPTH_REFERENCE_DISTANCE, PASS_JITTER } from '../constants.ts';
 import type { Vec3 } from '../model/types.ts';
 import { LOGO_EMITTER_SUBJECT } from '../model/elements.ts';
 type Mat4 = Float32Array;
@@ -148,10 +148,10 @@ export interface FrameOptions {
 }
 interface Sample {
   slot: number;
-  cm: CamMats;
+  t: number;
   frameState: FrameState;
-  formOK: boolean;
-  emOK: boolean[];
+  formReady: boolean;
+  emittersReady: boolean[];
 }
 
 export function drawFrame(
@@ -162,13 +162,16 @@ export function drawFrame(
   { sub = 1, count = BASE_PARTICLES / 4, fps = 60, still = false, passes = 1 }: FrameOptions = {},
 ) {
   const [width, height] = engine.size;
-  const sc = compiled.project.scene;
   const S0 = compiled.stateAt(t);
-  const dt = still ? 0 : ((sc.shutter / 360 / fps) * S0.shut) / sub;
+  const open = still ? 0 : (compiled.project.scene.shutter / 360 / fps) * S0.shut;
+  const steps = open > 0 ? sub : 1;
+  const stepTime = open / steps;
+  const slices = Math.max(1, Math.round(passes));
+  const jitter = slices > 1 ? PASS_JITTER * Math.sqrt(3 / count) : 0;
   engine.prepare(compiled);
   engine.clear();
-  const ems = compiled.emitters.filter(e => emitterLive(e, t));
-  const srcFor = (e: CompiledEmitter, frameState: FrameState) =>
+  const emitters = compiled.emitters.filter(e => emitterLive(e, t));
+  const sourceOf = (e: CompiledEmitter, frameState: FrameState) =>
     e.type === 'layer'
       ? gpuTargets[frameState.mix > 0.5 ? frameState.b : frameState.a] || null
       : e.type === 'logo'
@@ -176,67 +179,84 @@ export function drawFrame(
         : null;
   const wholeFor = (e: CompiledEmitter, frameState: FrameState) =>
     e.type === 'layer' && (frameState.mix > 0.5 ? frameState.wholeB : frameState.wholeA);
-  const np = Math.max(1, Math.round(passes));
-  const pdt = dt / np;
-  for (let pass = 0; pass < np; pass++) {
-    engine.setJitter(np > 1 ? 2.5 * Math.sqrt(3 / count) : 0, pass + 1);
-    drawPass(t - pass * sub * pdt, pdt, 1 / np, pass);
-  }
-  engine.setJitter(0, 0);
-  engine.setSegment(0, 1);
-  function drawPass(t1: number, sdt: number, pw: number, pass: number) {
-    let prev: Sample | null = null;
-    let slot = 0;
-    for (let j = 0; j <= sub; j++) {
-      const tt = t1 - j * sdt;
-      const frameState = tt === t ? S0 : compiled.stateAt(tt);
-      const targetA = gpuTargets[frameState.a];
-      const targetB = gpuTargets[frameState.b];
-      const cm = camMats(compiled, tt, width, height);
-      const formOK = !!(targetA && targetB);
-      cm.focus += frameState.fshift;
-      if (targetA?.fp || targetB?.fp) {
-        const k = compiled.val('depth', tt);
-        const m = smooth(frameState.mix);
-        cm.fd = focusDist(cm, targetA, k) * (1 - m) + focusDist(cm, targetB, k) * m;
-      }
-      if (formOK) engine.evalForm(slot, compiled, frameState, targetA, targetB, count, tt, eyeLocal(cm));
-      const emOK = ems.map(e => {
-        const src = srcFor(e, frameState);
-        if ((e.type === 'layer' || e.type === 'logo') && !src) return false;
-        return engine.evalEmitter(e, slot, compiled, tt, src, wholeFor(e, frameState));
-      });
-      const drawPair = (
-        cur: number,
-        prv: number,
-        c1: CamMats,
-        c0: CamMats,
-        ok1: Sample,
-        ok0: Sample,
-        segDt: number,
-        wt: number,
-      ) => {
-        engine.frontDepth(cur, compiled, c1, count, tt, ok1.formOK && ok0.formOK);
-        engine.beginDraw();
-        const aper = frameState.aper * compiled.val('dof', tt) * (1 + frameState.defocus);
-        if (ok1.formOK && ok0.formOK) engine.drawSet('form', cur, prv, compiled, c1, c0, count, wt, segDt, aper);
-        ems.forEach((e, k) => {
-          if (ok1.emOK[k] && ok0.emOK[k])
-            engine.drawSet('emitter', cur, prv, compiled, c1, c0, e.pool, wt, segDt, aper, e);
-        });
-        engine.endDraw();
-      };
-      const me: Sample = { slot, cm, frameState, formOK, emOK };
-      if (sdt <= 0) {
-        engine.setSegment(0, 1);
-        drawPair(slot, slot, cm, cm, me, me, 0, pw);
-        break;
-      }
-      engine.setSegment(pass * sub + j - 1, np * sub);
-      if (prev) drawPair(prev.slot, slot, prev.cm, cm, prev, me, sdt, pw / sub);
-      prev = me;
-      slot ^= 1;
+
+  function viewAt(time: number, frameState: FrameState): CamMats {
+    const cm = camMats(compiled, time, width, height);
+    const targetA = gpuTargets[frameState.a];
+    const targetB = gpuTargets[frameState.b];
+    cm.focus += frameState.fshift;
+    if (targetA?.fp || targetB?.fp) {
+      const depth = compiled.val('depth', time);
+      const blend = smooth(frameState.mix);
+      cm.fd = focusDist(cm, targetA, depth) * (1 - blend) + focusDist(cm, targetB, depth) * blend;
     }
+    return cm;
+  }
+
+  function sampleAt(time: number, slot: number): Sample {
+    const frameState = time === t ? S0 : compiled.stateAt(time);
+    const targetA = gpuTargets[frameState.a];
+    const targetB = gpuTargets[frameState.b];
+    const formReady = !!(targetA && targetB);
+    if (formReady) {
+      const eye = eyeLocal(camMats(compiled, time, width, height));
+      engine.evalForm(slot, compiled, frameState, targetA, targetB, count, time, eye);
+    }
+    const emittersReady = emitters.map(e => {
+      const source = sourceOf(e, frameState);
+      if ((e.type === 'layer' || e.type === 'logo') && !source) return false;
+      return engine.evalEmitter(e, slot, compiled, time, source, wholeFor(e, frameState));
+    });
+    return { slot, t: time, frameState, formReady, emittersReady };
+  }
+
+  function drawStep(newer: Sample, older: Sample, step: number) {
+    const formReady = newer.formReady && older.formReady;
+    const middle = (newer.t + older.t) / 2;
+    const middleView = camMats(compiled, middle, width, height);
+    engine.frontDepth(newer.slot, older.slot, compiled, middleView, count, middle, formReady);
+    engine.beginDraw();
+    const weight = 1 / (slices * steps);
+    for (let slice = 0; slice < slices; slice++) {
+      const from = slice / slices;
+      const to = (slice + 1) / slices;
+      const closes = newer.t - from * stepTime;
+      const frameState = compiled.stateAt(closes);
+      const view = viewAt(closes, frameState);
+      const earlierView = open > 0 ? camMats(compiled, newer.t - to * stepTime, width, height) : view;
+      const aperture = frameState.aper * compiled.val('dof', closes) * (1 + frameState.defocus);
+      const index = step * slices + slice;
+      engine.setSlice(from, to);
+      engine.setJitter(jitter, index + 1);
+      if (open > 0) engine.setSegment(index, steps * slices);
+      else engine.setSegment(0, 1);
+      if (formReady)
+        engine.drawSet('form', newer.slot, older.slot, compiled, view, earlierView, count, weight, stepTime, aperture);
+      emitters.forEach((e, k) => {
+        if (newer.emittersReady[k] && older.emittersReady[k])
+          engine.drawSet(
+            'emitter',
+            newer.slot,
+            older.slot,
+            compiled,
+            view,
+            earlierView,
+            e.pool,
+            weight,
+            stepTime,
+            aperture,
+            e,
+          );
+      });
+    }
+    engine.endDraw();
+  }
+
+  let newer = sampleAt(t, 0);
+  for (let step = 0; step < steps; step++) {
+    const older = open > 0 ? sampleAt(t - (step + 1) * stepTime, newer.slot ^ 1) : newer;
+    drawStep(newer, older, step);
+    newer = older;
   }
   const c = camMats(compiled, t, width, height);
   const motion = c.motion;

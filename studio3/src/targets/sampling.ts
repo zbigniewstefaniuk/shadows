@@ -1,6 +1,7 @@
 import { clamp } from '../model/song.ts';
 import { type TargetData } from '../engine/engine.ts';
 import { CDF_GUIDE_STEPS, DUST_SIZE, MAX_PARTICLES, R2_STEP_U, R2_STEP_V } from '../constants.ts';
+import { fetchFile } from '../server/request.ts';
 
 export const r2u = (index: number): number => (0.5 + R2_STEP_U * index) % 1;
 
@@ -12,7 +13,7 @@ export function hash01(seed: number): number {
 }
 
 export async function loadBitmap(src: string): Promise<ImageBitmap> {
-  const response = await fetch(src);
+  const response = await fetchFile(src);
   if (!response.ok) throw new Error('could not load ' + src);
   return createImageBitmap(await response.blob());
 }

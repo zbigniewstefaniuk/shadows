@@ -2,6 +2,7 @@ import { COMBO_FOCUS_X, COMBO_FOCUS_Y, COMBO_GRID, LOGO_SPAN, TITLE_SPAN } from 
 import type { TargetData } from '../engine/engine.ts';
 import type { MediaItem, Rgb } from '../model/types.ts';
 import { errMsg } from '../util.ts';
+import { photoKey, storedPhoto, storePhoto } from './builtPhotos.ts';
 import { coverDepth, depthLayers, loadDepth } from './depthLayers.ts';
 import { portrait } from './portrait.ts';
 import { coverPixels, loadBitmap } from './sampling.ts';
@@ -35,14 +36,25 @@ async function windowPhoto(photo: MediaItem): Promise<WindowPhoto> {
   return { layers, grid };
 }
 
+const buildPhoto = async (photo: MediaItem): Promise<TargetData> =>
+  portrait(await loadBitmap(photo.src), await loadDepth(photo), photo.fx, photo.fy);
+
+async function photoTarget(photo: MediaItem): Promise<TargetData> {
+  if (import.meta.env.DEV) return buildPhoto(photo);
+  const key = await photoKey(photo);
+  const stored = await storedPhoto(key).catch(() => null);
+  if (stored) return stored;
+  const target = await buildPhoto(photo);
+  storePhoto(key, target).catch(() => {});
+  return target;
+}
+
 async function build(recipe: TargetRecipe): Promise<TargetData> {
   switch (recipe.kind) {
     case 'nebula':
       return nebula();
-    case 'photo': {
-      const { photo } = recipe;
-      return portrait(await loadBitmap(photo.src), await loadDepth(photo), photo.fx, photo.fy);
-    }
+    case 'photo':
+      return photoTarget(recipe.photo);
     case 'video':
       return videoPlane(recipe.aspect, recipe.rgbd);
     case 'text':

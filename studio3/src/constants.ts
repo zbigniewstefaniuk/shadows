@@ -185,7 +185,8 @@ export const SERVER = {
   frames: '/frames',
   renders: '/api/renders',
 } as const;
-export const FRAME_UPLOAD = { tries: 5, retryMs: 300, jpegQuality: 0.94 } as const;
+export const FRAME_UPLOAD = { tries: 5, retryMs: 300, jpegQuality: 0.94, workers: 3 } as const;
+export const STILL_JPEG_QUALITY = 0.92;
 export const MAX_BEATS_PER_BAR = 12;
 export const NEUTRAL_SONG = { bpm: 120, beatsPerBar: 4, firstDownbeat: 0, seconds: 64 } as const;
 export const PRORES_BYTES_PER_PHONE_FRAME = 0.95e6;
@@ -234,6 +235,12 @@ export const PERSON_BACKDROP_COVERAGE = 2;
 export const PERSON_BACK_SHARE = 0.7;
 export const BITMAP_OPTIONS: ImageBitmapOptions = { colorSpaceConversion: 'none', premultiplyAlpha: 'none' };
 export const TARGET_WORKER_LIMIT = 4;
+export const BUILT_PHOTOS = {
+  cachePrefix: 'built-photos ',
+  address: '/built-photo/',
+  shapeHeader: 'X-Shape',
+  keep: 20,
+} as const;
 export const CDF_GUIDE_STEPS = 256;
 export const VIDEO_MIN_SPAN = 0.5;
 export const VIDEO_FALLBACK_SECONDS = 8;
@@ -308,6 +315,9 @@ export const LIFE_GRAPH_HEIGHT = 96;
 export const LIFE_GRADIENT_SAMPLES = 24;
 export const COLOR_STOP_REMOVE_DRAG_PX = 28;
 export const SIZE_SHAPE_MATCH_TOLERANCE = 0.02;
+export const PASS_JITTER = 2.5;
+export const COVERAGE_EVENING = { weakest: 0.4, strongest: 2.5, denseFrom: 0.3, cellShare: 8 / 1080 } as const;
+export const PICTURE_SHARPENING = { amount: 0.7, limit: 0.35, radiusShare: 2 / 1080 } as const;
 export const FRONT_SURFACE_ERODE_PAIRS = 1;
 export const FRONT_DEPTH_KERNEL_RADIUS = 2;
 export const SPRAY_MOTION_LOOSEST = 0.002;
