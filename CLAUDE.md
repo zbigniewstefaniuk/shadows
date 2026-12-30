@@ -15,12 +15,14 @@ It began as a fan motion-graphics film for John Summit's "Where Your Heart Is"; 
 
   Domain tables stay in the model: param groups, presets, shaders, shader enum codes. Python keeps its constants at the top of the module. Put any new literal in `src/constants.ts`.
 - YAGNI: only what the request needs. Delete dead code.
+- File names are kebab-case (`use-media-picking.ts`), enforced by oxlint (`unicorn/filename-case`). Component and function names keep their own case. TanStack Router dictates the names in `src/routes/` and `src/routeTree.gen.ts`; Python files stay snake_case. Never give a `.ts` and a `.tsx` file in one folder the same name.
 - TypeScript strict (`strict` + `noUnusedLocals` + `noUnusedParameters`, all enforced in tsconfig), written as TypeScript:
   - one declaration per `const`;
   - descriptive names;
   - named object types instead of data tuples (`ParamGroup` is `{ title, params }`), while vectors and matrices stay numeric tuples;
   - no `any`;
   - export only what another file imports.
+- Oxlint is type-aware (`oxlint-tsgolint`): floating and misused promises, unsafe `any`, needless assertions and unhandled union members are errors. Off on purpose: `consistent-return` (`noImplicitReturns` covers it) and `no-unsafe-type-assertion` (saved data and typed `Object.keys` need narrowing). `tsc` still does the type check, because oxlint's `--type-check` ignores `tsconfig.node.json`.
 - `noUncheckedIndexedAccess` would raise 726 errors today: a separate decision, so don't turn it on as a side effect.
 
 ## Where to change what (go straight there; Grep with -n, then Read with offset)
