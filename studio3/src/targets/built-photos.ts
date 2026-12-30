@@ -4,7 +4,7 @@ import type { MediaItem } from '../model/types.ts';
 import { fetchFile } from '../server/request.ts';
 import { photoFiles } from './depth-layers.ts';
 
-type StoredShape = Pick<TargetData, 'gain' | 'maskW' | 'maskH' | 'zs' | 'fp'>;
+type StoredShape = Pick<TargetData, 'gain' | 'maskW' | 'maskH' | 'zs' | 'fp' | 'thicknessShare'>;
 
 const thisBuild = BUILT_PHOTOS.cachePrefix + new URL(import.meta.url).pathname;
 
@@ -36,8 +36,8 @@ async function dropOtherBuilds() {
 }
 
 export async function storePhoto(key: string, target: TargetData): Promise<void> {
-  const { pos, col, mask, gain, maskW, maskH, zs, fp } = target;
-  const shape: StoredShape = { gain, maskW, maskH, zs, fp };
+  const { pos, col, mask, gain, maskW, maskH, zs, fp, thicknessShare } = target;
+  const shape: StoredShape = { gain, maskW, maskH, zs, fp, thicknessShare };
   const parts = [pos, col, mask ?? new Uint8Array(0)].map(part => part.slice());
   const headers = { [BUILT_PHOTOS.shapeHeader]: JSON.stringify(shape) };
   const response = new Response(new Blob(parts), { headers });

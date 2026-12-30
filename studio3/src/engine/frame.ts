@@ -210,11 +210,18 @@ export function drawFrame(
     return { slot, t: time, frameState, formReady, emittersReady };
   }
 
+  function thicknessAt({ a, b, mix }: FrameState, time: number): number {
+    const from = gpuTargets[a]?.thicknessShare ?? 0;
+    const to = gpuTargets[b]?.thicknessShare ?? 0;
+    return (from + (to - from) * mix) * Math.max(0, compiled.val('thick', time));
+  }
+
   function drawStep(newer: Sample, older: Sample, step: number) {
     const formReady = newer.formReady && older.formReady;
     const middle = (newer.t + older.t) / 2;
     const middleView = camMats(compiled, middle, width, height);
-    engine.frontDepth(newer.slot, older.slot, compiled, middleView, count, middle, formReady);
+    const thickness = thicknessAt(newer.frameState, middle);
+    engine.frontDepth(newer.slot, older.slot, compiled, middleView, count, thickness, formReady);
     engine.beginDraw();
     const weight = 1 / (slices * steps);
     for (let slice = 0; slice < slices; slice++) {

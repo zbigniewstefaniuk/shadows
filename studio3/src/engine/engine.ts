@@ -84,6 +84,7 @@ export interface TargetData {
   maskH?: number;
   zs?: number[];
   fp?: number[];
+  thicknessShare?: number;
 }
 export interface GpuTarget {
   g: number;
@@ -93,6 +94,7 @@ export interface GpuTarget {
   mask: WebGLTexture;
   zs: number[];
   fp: number[] | null;
+  thicknessShare: number;
 }
 interface Program {
   p: WebGLProgram;
@@ -159,7 +161,7 @@ export interface Engine {
     compiled: Compiled,
     cm: CamMats,
     count: number,
-    t: number,
+    thickness: number,
     hasForm: boolean,
   ): void;
   beginDraw(): void;
@@ -425,6 +427,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
             : zeroMask,
         zs: targetData.zs || [0, 0],
         fp: targetData.fp || null,
+        thicknessShare: targetData.thicknessShare ?? 1,
       };
       if (g.video && !g.video.tex)
         g.video.tex = mkTex(1, 1, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]), gl.LINEAR);
@@ -525,7 +528,6 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         ['uBell', frameState.bell],
         ['uDebris', frameState.debris / 100],
         ['uDepth', val('depth')],
-        ['uThick', val('thick')],
         ['uOpacity', val('opacity') / 100],
         ['uSizeVar', sc.sizeVar / 100],
         ['uGrip', val('grip') / MPH],
@@ -561,6 +563,8 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         targetA.mask && targetA.mask !== zeroMask ? 1 : 0,
         targetB.mask && targetB.mask !== zeroMask ? 1 : 0,
       );
+      const thick = val('thick');
+      gl.uniform2f(pr.u('uThick'), thick * targetA.thicknessShare, thick * targetB.thicknessShare);
       gl.uniform3f(pr.u('uEye'), eyeLocal[0], eyeLocal[1], eyeLocal[2]);
       gl.uniform3f(pr.u('uC'), 0, 0.1, 0.12);
       const sw = frameState.sw || ZERO_VEC4;
@@ -680,16 +684,15 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       return true;
     },
-    frontDepth(cur, prev, compiled, cm, count, t, hasForm) {
+    frontDepth(cur, prev, compiled, cm, count, thickness, hasForm) {
       const solid = compiled.project.scene.solid / 100;
       const { z, zTmp } = targets();
-      const thick = Math.max(0, compiled.val('thick', t));
       occ = [
         hasForm && solid > 0 ? 1 : 0,
         Z_FAR,
-        OCCLUSION_EPSILON + thick,
+        OCCLUSION_EPSILON + thickness,
         0.05 / Math.max(solid, 0.05),
-        OCCLUSION_EPSILON + 0.35 * thick,
+        OCCLUSION_EPSILON + 0.35 * thickness,
       ];
       if (!occ[0]) return;
       const set = evalSets[cur];

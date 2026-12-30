@@ -11,6 +11,7 @@ import {
   MARGIN_DENSITY,
   MARGIN_FADE_START,
   MAX_LAYER_SIZE,
+  MEASURED_THICKNESS_SHARE,
   MAX_PARTICLE_SIZE,
   MAX_PARTICLES,
   PLATE_PICK_SEED,
@@ -183,5 +184,6 @@ export function portrait(image: ImageBitmap, depth: LoadedDepth, focusX?: number
   target.maskW = layers.maskWidth;
   target.maskH = layers.maskHeight;
   target.zs = layers.occlusionDepths;
+  if (layers.realScale) target.thicknessShare = MEASURED_THICKNESS_SHARE;
   return target;
 }

@@ -99,7 +99,7 @@ const formShader = (effect: string): string => `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
 uniform sampler2D uPA,uCA,uPB,uCB,uVA,uVB,uMaskA,uMaskB;
 uniform float uMix,uStagger,uBurst,uTurb,uSwirl,uLift,uCollapse,uW,uT,uGlow,uRing,uRingR,uGA,uGB,uBg,uMono,uGain,uBell,uDebris;
-uniform float uDepth,uThick,uOpacity,uSizeVar,uGrip,uGripVar,uTearMax,uInherit,uLife,uLifeVar,uReform,uNST;
+uniform float uDepth,uOpacity,uSizeVar,uGrip,uGripVar,uTearMax,uInherit,uLife,uLifeVar,uReform,uNST;
 uniform vec3 uC,uTint,uAcc; uniform vec2 uZsA,uZsB; uniform vec3 uEye; uniform float uDref;
 uniform int uMode; uniform float uLocal,uIgn,uFo,uSeed,uLo,uHand,uCrest,uWave,uCurl,uFz,uDepthOrder; uniform vec4 uSw,uFl; uniform vec2 uSwC;
 uniform float uTurbA,uSwirlA,uLiftA,uGlowA,uDustK;
@@ -107,7 +107,7 @@ uniform float uPush,uPushSwirl,uPushFade;
 uniform float uSpray,uSprayLength,uSprayFrom,uSprayLife;
 uniform float uSubjectHold,uBgDissolve,uBgDrift,uGlint,uGlintSharp; uniform vec3 uGlintLight,uGlintColor;
 uniform float uBreathe,uTwinkle;
-uniform float uFeather; uniform vec2 uEdge,uWidest;
+uniform float uFeather; uniform vec2 uEdge,uWidest,uThick;
 uniform float uMaskOcc;
 uniform vec2 uHasMask;
 
@@ -152,12 +152,12 @@ float bodyK(vec3 q,sampler2D M,float has){
 
 const float VOL_PARALLAX=0.25;
 
-vec3 relief(vec3 q,float sm,float fl,float r,float body,float kind){
+vec3 relief(vec3 q,float sm,float fl,float r,float body,float kind,float thick){
   float dW=smoothstep(1.6,2.2,sm)*step(0.99,fl), pW=clamp((fl-0.25)/0.75,0.0,1.0);
   float k=mix(uDepth,1.0,dW), z1=q.z*k;
   if(kind>0.5){ float z0=kind<1.5?q.z:0.0; q.xy*=max(uDref-z1,0.2)/max(uDref-z0,0.2); }
   q.z=z1;
-  float off=(r-0.5)*uThick*(1.0-dW)*(0.35+0.65*pW)*mix(1.0,body,pW);
+  float off=(r-0.5)*thick*(1.0-dW)*(0.35+0.65*pW)*mix(1.0,body,pW);
   vec3 ray=uEye-q; float rz=abs(ray.z)<0.2?(ray.z<0.0?-0.2:0.2):ray.z;
   vec3 dir=mix(ray/rz,vec3(0.0,0.0,1.0),VOL_PARALLAX);
   return q+dir*off; }
@@ -229,7 +229,7 @@ void main(){
   float fi=float(i),r1=hh(fi*0.1031+1.7),r2=hh(fi*0.1173+3.1),r3=hh(fi*0.1379+5.3),r4=hh(fi*0.1559+7.9),r5=hh(fi*0.1733+9.1),r6=hh(fi*0.1913+11.3),r7=hh(fi*0.2087+13.1),r8=hh(fi*0.2269+15.7),r9=hh(fi*0.2441+17.9);
 
   float smA=CA.a*4.0, smB=CB.a*4.0;
-  vec3 qa=relief(A.xyz,smA,A.w,r9,bodyK(A.xyz,uMaskA,uHasMask.x),uEdge.x), qb=same?qa:relief(B.xyz,smB,B.w,r9,bodyK(B.xyz,uMaskB,uHasMask.y),uEdge.y);
+  vec3 qa=relief(A.xyz,smA,A.w,r9,bodyK(A.xyz,uMaskA,uHasMask.x),uEdge.x,uThick.x), qb=same?qa:relief(B.xyz,smB,B.w,r9,bodyK(B.xyz,uMaskB,uHasMask.y),uEdge.y,uThick.y);
 
   bool needO=uMode==1||(uMix>0.0&&uMix<1.0), needLift=uLift!=0.0||uLiftA!=0.0;
   float nA=0.5,oA=0.0;

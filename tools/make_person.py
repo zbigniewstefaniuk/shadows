@@ -36,7 +36,5 @@ class Cutout:
         return np.asarray(Image.fromarray(output).resize(photo.size, Image.BILINEAR), np.float32).clip(0, 1)
 
 
-def bake(photo: Image.Image, cutout: Cutout, out_dir: str, photo_id: str) -> dict:
-    alpha = cutout(photo)
+def save(alpha: np.ndarray, out_dir: str, photo_id: str) -> None:
     Image.fromarray((alpha * 255).round().astype(np.uint8)).save(os.path.join(out_dir, photo_id + "_person.png"))
-    return {"ok": True, "share": round(float(alpha.mean()), 3)}
