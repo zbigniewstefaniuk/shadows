@@ -7,6 +7,7 @@ import {
   DEPTH_LAYERS_TUNED_HEIGHT,
   DEPTH_REFERENCE_DISTANCE,
   DETAIL_DENSITY,
+  FEATURE_DENSITY,
   GEO_SUBJECT_Z,
   MARGIN_DENSITY,
   MARGIN_FADE_START,
@@ -18,9 +19,12 @@ import {
   PORTRAIT_GRID_HEIGHT,
   PORTRAIT_GRID_WIDTH,
   PORTRAIT_OVERSCAN,
+  STRAND_PICK_SEED,
   VOLUME_DENSITY,
 } from '../constants.ts';
-import { coverDepth, depthLayers, type FrameGeo, type LoadedDepth } from './depth-layers.ts';
+import type { FrameGeo } from './depth-cleanup.ts';
+import { depthLayers } from './depth-layers.ts';
+import { coverDepth, coverMap, GREEN_SHARE, type LoadedDepth, RED_SHARE } from './photo-files.ts';
 import { buildInverseCdf, coverPixels, hash01, newTarget, sampleInverseCdf, setParticle } from './sampling.ts';
 
 const mirrorIndex = (q: number, size: number): number => {
@@ -49,6 +53,8 @@ export function portrait(image: ImageBitmap, depth: LoadedDepth, focusX?: number
   const width = PORTRAIT_GRID_WIDTH;
   const height = PORTRAIT_GRID_HEIGHT;
   const count = width * height;
+  const { person, labels } = depth;
+  const features = labels && coverMap(labels, GREEN_SHARE, width, height, focusX, focusY);
   const layers = depthLayers(
     coverPixels(image, width, height, focusX, focusY),
     coverDepth(depth, width, height, focusX, focusY),
@@ -56,7 +62,10 @@ export function portrait(image: ImageBitmap, depth: LoadedDepth, focusX?: number
     height,
     frameGeo(depth),
     height / DEPTH_LAYERS_TUNED_HEIGHT,
-    depth.person && coverDepth({ bitmap: depth.person, packed: false }, width, height, focusX, focusY),
+    person && {
+      matte: coverMap(person, RED_SHARE, width, height, focusX, focusY),
+      hair: labels && coverMap(labels, RED_SHARE, width, height, focusX, focusY),
+    },
   );
   const target = newTarget();
   const marginX = Math.round(PORTRAIT_OVERSCAN * width);
@@ -65,7 +74,8 @@ export function portrait(image: ImageBitmap, depth: LoadedDepth, focusX?: number
   const extendedHeight = height + 2 * marginY;
   const volumeShare = (k: number): number =>
     layers.volume && layers.volume[k] > 0 ? VOLUME_DENSITY * smooth(layers.volume[k] / 0.12) : 0;
-  const detailShare = (k: number): number => DETAIL_DENSITY * layers.detail[k];
+  const featureShare = (k: number): number => (features ? FEATURE_DENSITY * features[k] : 0);
+  const detailShare = (k: number): number => DETAIL_DENSITY * layers.detail[k] + featureShare(k);
   const underlap = layers.underlap;
   const underlapShare = (k: number): number => (underlap ? BODY_UNDERLAP_DENSITY * underlap.share[k] : 0);
   const density = new Float32Array(extendedWidth * extendedHeight);
@@ -131,18 +141,25 @@ export function portrait(image: ImageBitmap, depth: LoadedDepth, focusX?: number
     const volume = volumeShare(k);
     const detail = detailShare(k);
     const behind = underlapShare(k);
-    const pick = hash01(i * PLATE_PICK_SEED + 11.3) * (BACKGROUND_DENSITY + behind + front + volume + detail);
-    const onPlate = front > 0.5 && pick < BACKGROUND_DENSITY;
-    const hidden = !onPlate && behind > 0 && pick < BACKGROUND_DENSITY + behind ? underlap : null;
-    const inVolume = !onPlate && !hidden && volume > 0 && pick < BACKGROUND_DENSITY + behind + volume;
-    const usePlate = onPlate || (!hidden && layers.ring[k] === 1);
-    const source = usePlate ? plate : (hidden?.color ?? (inVolume ? layers.fill : layers.color));
+    const here = BACKGROUND_DENSITY + behind + front + volume + detail;
+    const strandShare = layers.strands?.share[k] ?? front;
+    const inFringe = layers.strands !== null && strandShare > 0 && strandShare < 1;
+    const onStrand = inFringe && hash01(i * STRAND_PICK_SEED + 3.1) < strandShare;
+    const strand = onStrand ? layers.strands : null;
+    const pick = hash01(i * PLATE_PICK_SEED + 11.3) * here;
+    const onPlate = front > 0.5 && !onStrand && (inFringe || pick < BACKGROUND_DENSITY);
+    const hidden = !onPlate && !strand && behind > 0 && pick < BACKGROUND_DENSITY + behind ? underlap : null;
+    const inVolume = !onPlate && !strand && !hidden && volume > 0 && pick < BACKGROUND_DENSITY + behind + volume;
+    const usePlate = onPlate || (!hidden && !strand && layers.ring[k] === 1);
+    const source = usePlate ? plate : (strand?.color ?? hidden?.color ?? (inVolume ? layers.fill : layers.color));
     const sourceIndex = usePlate ? 4 * k : 3 * k;
     const depthIntoBody = inVolume ? hash01(i * 1.618 + 4.2) : 0;
     const shade = 1 - 0.15 * depthIntoBody;
     const z = onPlate
       ? plate[4 * k + 3]
-      : (hidden?.z[k] ?? layers.z[k] - depthIntoBody * (inVolume && layers.volume ? layers.volume[k] : 0));
+      : (strand?.z[k] ??
+        hidden?.z[k] ??
+        layers.z[k] - depthIntoBody * (inVolume && layers.volume ? layers.volume[k] : 0));
     const rayScale = (DEPTH_REFERENCE_DISTANCE - z) / DEPTH_REFERENCE_DISTANCE;
     const r = source[sourceIndex];
     const g = source[sourceIndex + 1];
@@ -151,20 +168,22 @@ export function portrait(image: ImageBitmap, depth: LoadedDepth, focusX?: number
       x: (u * 2 - 1) * 0.75 * rayScale,
       y: (1 - 2 * v) * rayScale,
       z,
-      w: onPlate ? 0.25 : 0.25 + 0.75 * front,
+      w: onPlate ? 0.25 : strand ? 1 : 0.25 + 0.75 * front,
       r: r * shade,
       g: g * shade,
       b: b * shade,
       size: sizeAt(
-        onPlate
-          ? BACKGROUND_DENSITY
-          : hidden
-            ? BODY_UNDERLAP_DENSITY
-            : inVolume
-              ? volume
-              : front > 0.5
-                ? front + detail
-                : BACKGROUND_DENSITY + front + detail,
+        inFringe
+          ? here
+          : onPlate
+            ? BACKGROUND_DENSITY
+            : hidden
+              ? BODY_UNDERLAP_DENSITY
+              : inVolume
+                ? volume
+                : front > 0.5
+                  ? front + detail
+                  : BACKGROUND_DENSITY + front + detail,
         z,
       ),
     });

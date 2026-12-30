@@ -19,6 +19,7 @@ import traceback
 import typing
 import urllib.parse
 import zlib
+from dataclasses import dataclass
 
 APP_NAME = "Particle Studio"
 ROOT = FRAMES = APP_DIR = ""
@@ -28,7 +29,7 @@ DEPTH_TOOL = ANALYSE_PY = ""
 
 LOCK = threading.Lock()
 JOBS: dict[str, str] = {}
-DEPTH_Q: "queue.Queue[tuple]" = queue.Queue()
+DEPTH_BATCH_MAX = 8
 IMG_EXT = {".jpg", ".jpeg", ".png", ".webp"}
 VID_EXT = {".mp4", ".mov", ".m4v", ".webm"}
 PICKUP_BAR = -1
@@ -149,7 +150,7 @@ def flat_depth_png(path: str, v: int = 128) -> None:
 
 
 MADE_FROM = (
-    r"(_depth\.png|_depthL\.png|_geo\.json|_person\.png|_rgbd\.mp4|_rgbd\.json|_rgbdp\.mp4|_rgbdp\.json"
+    r"(_depth\.png|_depthL\.png|_geo\.json|_person\.png|_labels\.png|_rgbd\.mp4|_rgbd\.json|_rgbdp\.mp4|_rgbdp\.json"
     r"|_fgL\.png|_bgL\.png|_fg\.jpg|_plate\.jpg|\.[A-Za-z0-9]+)$"
 )
 
@@ -178,45 +179,74 @@ def probe_duration(path: str) -> float:
         return 8.0
 
 
-def depth_job(mid: str, src: str, out_dir: str, pid: str, video: bool, timeout: float) -> None:
-    JOBS[mid] = "running"
+@dataclass
+class DepthJob:
+    media_id: str
+    source: str
+    out_dir: str
+    file_id: str
+    video: bool
+    timeout: float
+
+
+DEPTH_Q: "queue.Queue[DepthJob]" = queue.Queue()
+
+
+def make_depth(jobs: list[DepthJob]) -> None:
+    if not (os.path.isfile(DEPTH_PY) and os.path.isfile(DEPTH_TOOL)):
+        raise RuntimeError("depth tool not installed")
+    files = [name for job in jobs for name in (job.source, job.out_dir, job.file_id)]
+    r = subprocess.run(
+        [DEPTH_PY, "-I", DEPTH_TOOL, *(["--video"] if jobs[0].video else []), *files],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=sum(job.timeout for job in jobs),
+        check=False,
+    )
+    line = (r.stdout.strip().splitlines() or ["{}"])[-1]
     try:
-        if not (os.path.isfile(DEPTH_PY) and os.path.isfile(DEPTH_TOOL)):
-            raise RuntimeError("depth tool not installed")
-        args = ["--video", src, out_dir, pid] if video else [src, out_dir, pid]
-        r = subprocess.run(
-            [DEPTH_PY, "-I", DEPTH_TOOL, *args],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout,
-            check=False,
-        )
-        line = (r.stdout.strip().splitlines() or ["{}"])[-1]
-        try:
-            res = json.loads(line)
-        except ValueError:
-            res = {}
-        if r.returncode != 0 or not res.get("ok"):
-            raise RuntimeError(res.get("error") or r.stderr[-300:] or f"exit code {r.returncode}")
-        JOBS[mid] = "ready"
+        res = json.loads(line)
+    except ValueError:
+        res = {}
+    if r.returncode != 0 or not res.get("ok"):
+        raise RuntimeError(res.get("error") or r.stderr[-300:] or f"exit code {r.returncode}")
+
+
+def run_depth_jobs(jobs: list[DepthJob]) -> None:
+    ids = [job.media_id for job in jobs]
+    JOBS.update(dict.fromkeys(ids, "running"))
+    try:
+        make_depth(jobs)
+        JOBS.update(dict.fromkeys(ids, "ready"))
     except Exception as e:
-        JOBS[mid] = "error"
-        print("depth job failed", mid, e, flush=True)
-    finally:
-        with LOCK:
-            if not any(x.get("id") == mid for x in read_media()):
+        print("depth job failed", *ids, e, flush=True)
+        if len(jobs) > 1:
+            for job in jobs:
+                run_depth_jobs([job])
+            return
+        JOBS[ids[0]] = "error"
+    with LOCK:
+        listed = {x.get("id") for x in read_media()}
+        for mid in ids:
+            if mid not in listed:
                 trash_files(mid)
                 JOBS.pop(mid, None)
 
 
+def next_depth_jobs() -> list[DepthJob]:
+    jobs = [DEPTH_Q.get()]
+    while len(jobs) < DEPTH_BATCH_MAX and not jobs[0].video and DEPTH_Q.queue and not DEPTH_Q.queue[0].video:
+        jobs.append(DEPTH_Q.get())
+    return jobs
+
+
 def depth_worker() -> None:
     while True:
-        job = DEPTH_Q.get()
         try:
-            depth_job(*job)
+            run_depth_jobs(next_depth_jobs())
         except Exception:
             traceback.print_exc()
 
@@ -231,7 +261,7 @@ def queue_depth(e: dict) -> None:
     else:
         out_dir, pid, timeout = MEDIA_DIR, mid, 1200
     JOBS[mid] = "queued"
-    DEPTH_Q.put((mid, src, out_dir, pid, video, timeout))
+    DEPTH_Q.put(DepthJob(mid, src, out_dir, pid, video, timeout))
 
 
 def song_audio(sid: object) -> str:

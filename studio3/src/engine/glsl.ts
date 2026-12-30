@@ -2,8 +2,11 @@ import {
   BACKGROUND_FLIGHT_OPACITY,
   BURST_PHOTO_OPACITY,
   COVERAGE_EVENING,
+  COVERAGE_HEALING,
   FLIGHT_VIVIDNESS,
   FRONT_DEPTH_KERNEL_RADIUS,
+  GOLDEN_ANGLE_RADIANS,
+  HIDING_BORDER_SOFTNESS_SHARE,
   LIFE_CURVE_SAMPLES,
   MAX_SHAFTS,
   PICTURE_SHARPENING,
@@ -506,6 +509,8 @@ out vec2 vL; out float vHL; out float vR; out vec3 vCol; out float vK;
 out float vD; flat out float vOcc; out float vCover; out vec2 vFrontUv;
 float gOcc=1.0,gCover=0.0;
 void hide(){ gl_Position=vec4(2.0,2.0,2.0,1.0); vCol=vec3(0.0); vL=vec2(0.0); vHL=0.0; vR=1.0; vK=0.0; vD=0.0; vOcc=0.0; vCover=0.0; vFrontUv=vec2(0.0); }
+vec2 hidingBorderShift(){ float particle=float(gl_InstanceID),turn=6.2831853*fract(sin(particle*0.0137)*43758.5453),far=sqrt(fract(sin(particle*0.0291+2.0)*24634.6345));
+  return ${HIDING_BORDER_SOFTNESS_SHARE.toFixed(6)}*far*vec2(cos(turn)*uRes.y/uRes.x,sin(turn)); }
 
 void emit(vec3 p1,vec3 p0,float rad,vec3 col,float tk){
   vec4 c1=uVP1*vec4(p1,1.0),c0=uVP0*vec4(p0,1.0);
@@ -524,7 +529,7 @@ void emit(vec3 p1,vec3 p0,float rad,vec3 col,float tk){
   if(dot(vCol,vec3(1.0))+vCover<1e-5){ hide(); return; }
   float sx=(gl_VertexID&1)==0?-1.0:1.0,sy=(gl_VertexID&2)==0?-1.0:1.0;
   vec2 middle=0.5*(s0+s1),loc=vec2(sx*(0.5*L+r),sy*r),sp=middle+u*loc.x+n*loc.y;
-  vFrontUv=(middle+u*sx*(0.5*L+sharp)+n*sy*sharp)/uRes;
+  vFrontUv=(middle+u*sx*(0.5*L+sharp)+n*sy*sharp)/uRes+hidingBorderShift();
   vK=spk*Lf/(Lf+2.0*r+0.001);
   vL=loc; vHL=0.5*L; vR=r; gl_Position=vec4(sp/uRes*2.0-1.0,0.0,1.0);
 }`;
@@ -601,6 +606,13 @@ export const FS_UP = `#version 300 es
 precision highp float; uniform sampler2D uT; uniform vec2 uTx; uniform float uK; in vec2 vUv; out vec4 o;
 void main(){ vec2 t=uTx; vec3 c=texture(uT,vUv+vec2(-2.0*t.x,0.0)).rgb+texture(uT,vUv+vec2(2.0*t.x,0.0)).rgb+texture(uT,vUv+vec2(0.0,-2.0*t.y)).rgb+texture(uT,vUv+vec2(0.0,2.0*t.y)).rgb;
   c+=(texture(uT,vUv+vec2(-t.x,t.y)).rgb+texture(uT,vUv+vec2(t.x,t.y)).rgb+texture(uT,vUv+vec2(-t.x,-t.y)).rgb+texture(uT,vUv+vec2(t.x,-t.y)).rgb)*2.0; o=vec4(c/12.0*uK,0.0); }`;
+const healingTaps = Array.from({ length: COVERAGE_HEALING.taps }, (_, tap) => {
+  const turn = tap * GOLDEN_ANGLE_RADIANS;
+  const distance = Math.sqrt((tap + 0.5) / COVERAGE_HEALING.taps);
+  const place = [distance * Math.cos(turn), distance * Math.sin(turn), COVERAGE_HEALING.centreWeight - distance];
+  return `vec3(${place.map(value => value.toFixed(5)).join()})`;
+}).join();
+
 export const FS_COMP = `#version 300 es
 precision highp float; uniform sampler2D uH,uB,uCoverage; uniform float uBI,uEx,uGrain,uT,uFade,uFlash,uAsp,uCVB,uVib,uHot,uCA; uniform vec2 uCore; uniform vec3 uAcc,uCV; in vec2 vUv; out vec4 o;
 uniform float uPal,uSplit; uniform vec3 uLook;
@@ -636,10 +648,17 @@ vec3 filmLeak(vec2 uv){
   return mix(col,vec3(1.0,0.88,0.7),smoothstep(0.55,0.95,leak))*leak*uLeak.w; }
 vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0); }
 float h(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233))+uT)*43758.5453); }
+const vec3 HEALING_TAPS[${COVERAGE_HEALING.taps}]=vec3[](${healingTaps});
+vec3 colorNearby(vec2 uv){
+  vec2 reach=${COVERAGE_HEALING.reachShare.toFixed(6)}*vec2(1.0/uAsp,1.0); vec4 sum=vec4(0.0);
+  for(int k=0;k<${COVERAGE_HEALING.taps};k++) sum+=texture(uH,uv+reach*HEALING_TAPS[k].xy)*HEALING_TAPS[k].z;
+  return sum.rgb/max(sum.a,1e-4); }
 vec3 evened(vec2 uv){
-  vec4 s=texture(uH,uv); float around=texture(uCoverage,uv).a;
-  float evening=clamp(around/max(s.a,1e-4),${COVERAGE_EVENING.weakest.toFixed(2)},${COVERAGE_EVENING.strongest.toFixed(2)});
-  return s.rgb*mix(1.0,evening,smoothstep(0.0,${COVERAGE_EVENING.denseFrom.toFixed(2)},around)); }
+  vec4 s=texture(uH,uv); float around=texture(uCoverage,uv).a,strongest=${COVERAGE_EVENING.strongest.toFixed(2)};
+  float evening=clamp(around/max(s.a,1e-4),${COVERAGE_EVENING.weakest.toFixed(2)},strongest);
+  float dense=smoothstep(0.0,${COVERAGE_EVENING.denseFrom.toFixed(2)},around),missing=(around-strongest*s.a)*dense;
+  vec3 lit=s.rgb*mix(1.0,evening,dense);
+  return missing>0.0?lit+missing*colorNearby(uv):lit; }
 float sharpening(vec2 uv){
   vec2 size=vec2(textureSize(uH,0)),reach=vec2(${PICTURE_SHARPENING.radiusShare.toFixed(6)}*size.y)/size;
   vec3 near=(evened(uv+vec2(reach.x,0.0))+evened(uv-vec2(reach.x,0.0))+evened(uv+vec2(0.0,reach.y))+evened(uv-vec2(0.0,reach.y)))*0.25;

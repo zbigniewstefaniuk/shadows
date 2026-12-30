@@ -6,6 +6,7 @@ select = ["E", "F", "W", "B", "UP", "SIM", "PL", "RUF"]
 ignore = [
   "PLR2004",
   "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917",
+  "PLC0415",
   "PLW0603",
   "SIM105",
   "SIM115",

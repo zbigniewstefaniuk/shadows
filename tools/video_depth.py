@@ -8,8 +8,8 @@ import tempfile
 import numpy as np
 import torch
 import torch.nn.functional as F
+from photo_depth.settings import DEPTH_HOME
 
-DEPTH_HOME = r"D:\depth-ai"
 VDA_HOME = os.path.join(DEPTH_HOME, "Video-Depth-Anything")
 VDA_WEIGHTS = os.path.join(DEPTH_HOME, "models", "vda", "video_depth_anything_vits.pth")
 VDA_CONFIG = {"encoder": "vits", "features": 64, "out_channels": [48, 96, 192, 384]}

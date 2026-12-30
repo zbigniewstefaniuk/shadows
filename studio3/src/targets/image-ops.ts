@@ -70,6 +70,10 @@ export function boxBlur(source: Float32Array, width: number, height: number, rad
   return out;
 }
 
+export function blurTwice(values: Float32Array, width: number, height: number, radius: number): Float32Array {
+  return boxBlur(boxBlur(values, width, height, radius), width, height, radius);
+}
+
 export function softenSteps(
   z: Float32Array,
   member: Membership,

@@ -2,7 +2,7 @@ import { BUILT_PHOTOS, MAX_PARTICLES } from '../constants.ts';
 import type { TargetData } from '../engine/engine.ts';
 import type { MediaItem } from '../model/types.ts';
 import { fetchFile } from '../server/request.ts';
-import { photoFiles } from './depth-layers.ts';
+import { photoFiles } from './photo-files.ts';
 
 type StoredShape = Pick<TargetData, 'gain' | 'maskW' | 'maskH' | 'zs' | 'fp' | 'thicknessShare'>;
 
