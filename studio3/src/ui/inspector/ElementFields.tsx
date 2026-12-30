@@ -10,7 +10,7 @@ export function particleOptions(subject: string, media: MediaItem[]): Record<str
   const current = elementOf(subject);
   return Object.fromEntries([
     [NEBULA_SUBJECT, 'Particle nebula'],
-    ...ELEMENT_KINDS.map(kind => [
+    ...ELEMENT_KINDS.map((kind): [string, string] => [
       current?.kind === kind ? subject : elementSubject(defaultElement(kind, media)),
       ELEMENTS[kind],
     ]),

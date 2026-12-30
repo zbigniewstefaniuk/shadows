@@ -19,7 +19,7 @@ export function Segmented<T extends string>({
       value={[value]}
       onValueChange={pressed => {
         const next = pressed.find(v => v !== value);
-        if (next != null) onChange(next as T);
+        if (next != null) onChange(next);
       }}
     >
       {(Object.entries(options) as [T, ReactNode][]).map(([key, label]) => (

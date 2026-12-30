@@ -231,7 +231,7 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
     aspect,
     fillPercent: sc.fill ?? 50,
     floatAmount: (t: number) => val('float', t),
-    floatSpeed: Number(sc.floatSpeed) || 1,
+    floatSpeed: sc.floatSpeed || 1,
   };
   const flight =
     sc.camMode === 'targets'
@@ -603,7 +603,7 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
 
   const prevEm = new Map<string, CompiledEmitter>(prev ? prev.emitters.map(e => [e.id, e]) : []);
   const emitters = project.emitters
-    .filter(e => e.enabled !== false)
+    .filter(e => e.enabled)
     .slice(0, 6)
     .map((e): CompiledEmitter => {
       const animSig = Object.keys(project.anim)

@@ -100,16 +100,16 @@ export interface EditorSlice {
   view: View;
   drag: DragReadout | null;
 
-  setDrag(d: DragReadout | null): void;
-  open(project: Project, place: Place): void;
-  close(): void;
-  setImporting(importing: ImportState): void;
-  setUnreadable(subject: string, reason: string | null): void;
-  setStatus(s: string): void;
-  setError(e: string): void;
-  setView(patch: Partial<View>): void;
-  select(kind: 'clip' | 'emitter', id: string): void;
-  setFocusParam(path: string): void;
+  setDrag: (d: DragReadout | null) => void;
+  open: (project: Project, place: Place) => void;
+  close: () => void;
+  setImporting: (importing: ImportState) => void;
+  setUnreadable: (subject: string, reason: string | null) => void;
+  setStatus: (s: string) => void;
+  setError: (e: string) => void;
+  setView: (patch: Partial<View>) => void;
+  select: (kind: 'clip' | 'emitter', id: string) => void;
+  setFocusParam: (path: string) => void;
 }
 
 export interface HistorySlice {
@@ -118,71 +118,71 @@ export interface HistorySlice {
   lastTag: string | null;
   lastTagAt: number;
 
-  edit(fn: (p: Project) => void, tag?: string | null): void;
-  undo(): void;
-  redo(): void;
+  edit: (fn: (p: Project) => void, tag?: string | null) => void;
+  undo: () => void;
+  redo: () => void;
 }
 
 export interface ParamsSlice {
-  valueAt(path: string, tSec: number): ParamValue;
-  setParam(path: string, value: ParamValue, tSec: number, tag?: string | null): void;
-  toggleKey(path: string, tSec: number): void;
-  clearKeys(path: string, tSec: number): void;
-  setFallOff(patch: Partial<FallOff>, tag?: string | null): void;
+  valueAt: (path: string, tSec: number) => ParamValue;
+  setParam: (path: string, value: ParamValue, tSec: number, tag?: string | null) => void;
+  toggleKey: (path: string, tSec: number) => void;
+  clearKeys: (path: string, tSec: number) => void;
+  setFallOff: (patch: Partial<FallOff>, tag?: string | null) => void;
 }
 
 export interface KeyframesSlice {
   keyClipboard: ClipboardKey[] | null;
   valueClipboard: ValueClipboard | null;
 
-  copyKeyValue(id: string): ValueClipboard | null;
-  pasteKeyValue(ids: string[], what?: PasteWhat): void;
-  selectKeys(ids: string[], path?: string | null, additive?: boolean): void;
-  addKeyAt(path: string, tSec: number, value?: number | null): string | null;
-  dragKeys(base: KeyDragBase[], dBar: number, dVal: number, valPath: string | null, tag: string | null): void;
-  stretchKeys(base: KeyDragBase[], anchor: number, factor: number, tag: string | null): void;
-  settleKeys(ids: string[], tag: string | null): void;
-  setKeyFields(id: string, patch: Partial<Omit<Key, 'id'>>, tag?: string | null): void;
-  setKeysFields(ids: string[], patch: Partial<Omit<Key, 'id' | 't'>>, tag?: string | null): void;
-  setKeysEase(ids: string[], preset: EasePreset | 'hold'): void;
-  smoothKeys(ids: string[]): void;
-  deleteKeys(ids: string[]): void;
-  copyKeys(ids: string[]): number;
-  cutKeys(ids: string[]): number;
-  pasteKeys(tSec: number, ontoPath?: string | null): number;
-  duplicateKeys(ids: string[]): number;
-  selectAllKeys(path?: string | null): number;
-  nudgeKeys(ids: string[], dBar: number): void;
-  keyNav(path: string, tSec: number, dir: number): number | null;
+  copyKeyValue: (id: string) => ValueClipboard | null;
+  pasteKeyValue: (ids: string[], what?: PasteWhat) => void;
+  selectKeys: (ids: string[], path?: string | null, additive?: boolean) => void;
+  addKeyAt: (path: string, tSec: number, value?: number | null) => string | null;
+  dragKeys: (base: KeyDragBase[], dBar: number, dVal: number, valPath: string | null, tag: string | null) => void;
+  stretchKeys: (base: KeyDragBase[], anchor: number, factor: number, tag: string | null) => void;
+  settleKeys: (ids: string[], tag: string | null) => void;
+  setKeyFields: (id: string, patch: Partial<Omit<Key, 'id'>>, tag?: string | null) => void;
+  setKeysFields: (ids: string[], patch: Partial<Omit<Key, 'id' | 't'>>, tag?: string | null) => void;
+  setKeysEase: (ids: string[], preset: EasePreset | 'hold') => void;
+  smoothKeys: (ids: string[]) => void;
+  deleteKeys: (ids: string[]) => void;
+  copyKeys: (ids: string[]) => number;
+  cutKeys: (ids: string[]) => number;
+  pasteKeys: (tSec: number, ontoPath?: string | null) => number;
+  duplicateKeys: (ids: string[]) => number;
+  selectAllKeys: (path?: string | null) => number;
+  nudgeKeys: (ids: string[], dBar: number) => void;
+  keyNav: (path: string, tSec: number, dir: number) => number | null;
 }
 
 export interface ClipsSlice {
   clipClipboard: CopiedClip | null;
 
-  setClip(id: string, patch: ClipPatch, tag?: string | null): void;
-  setTransKind(id: string, kind: TransKind): void;
-  moveBoundary(index: number, bar: number, keyIds: readonly string[], tag: string): void;
-  splitAt(bar: number): void;
-  moveClip(id: string, gap: number): void;
-  swapClips(firstId: string, secondId: string): void;
-  deleteClip(id: string): void;
-  copyClip(id: string): void;
-  cutClip(id: string): void;
-  pasteClip(tSec: number): void;
-  duplicateClip(id: string): void;
-  insertPicture(subject: string, spot: ClipSpot | null): void;
-  assignSubject(id: string, subject: string): void;
+  setClip: (id: string, patch: ClipPatch, tag?: string | null) => void;
+  setTransKind: (id: string, kind: TransKind) => void;
+  moveBoundary: (index: number, bar: number, keyIds: readonly string[], tag: string) => void;
+  splitAt: (bar: number) => void;
+  moveClip: (id: string, gap: number) => void;
+  swapClips: (firstId: string, secondId: string) => void;
+  deleteClip: (id: string) => void;
+  copyClip: (id: string) => void;
+  cutClip: (id: string) => void;
+  pasteClip: (tSec: number) => void;
+  duplicateClip: (id: string) => void;
+  insertPicture: (subject: string, spot: ClipSpot | null) => void;
+  assignSubject: (id: string, subject: string) => void;
 }
 
 export interface EmittersSlice {
-  addEmitter(preset: EmitterPreset, tSec: number): void;
-  setEmitter(id: string, patch: Partial<Emitter>, tag?: string | null): void;
-  deleteEmitter(id: string): void;
-  duplicateEmitter(id: string): void;
+  addEmitter: (preset: EmitterPreset, tSec: number) => void;
+  setEmitter: (id: string, patch: Partial<Emitter>, tag?: string | null) => void;
+  deleteEmitter: (id: string) => void;
+  duplicateEmitter: (id: string) => void;
 }
 
 export interface MotionPresetsSlice {
-  applyMotionPreset(clipId: string, kind: MotionPreset): void;
+  applyMotionPreset: (clipId: string, kind: MotionPreset) => void;
 }
 
 export interface StudioState

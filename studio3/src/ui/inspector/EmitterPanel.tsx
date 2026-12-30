@@ -11,7 +11,7 @@ import {
   type EmitterPreset,
 } from '../../model/project.ts';
 import { BAR_END } from '../../model/song.ts';
-import type { Emitter, SelectSpec } from '../../model/types.ts';
+import type { Emitter } from '../../model/types.ts';
 import { NumRow } from './NumRow.tsx';
 import { Activity, EmitterColorStops, EmitterSizeCurve, RateFollow } from './EmitterExtras.tsx';
 import { curveShapeName } from './LifeCurves.tsx';
@@ -29,9 +29,10 @@ const isHidden = (e: Emitter, key: string) =>
   (!isShape(e) && (key === 'sizeX' || key === 'sizeY' || key === 'sizeZ')) ||
   (e.dir !== 'directional' && (key === 'dirX' || key === 'dirY')) ||
   (e.colorMode !== 'single' && key === 'color');
-const optionLabel = (e: Emitter, key: keyof Emitter) => {
-  const spec = paramSpec(`em:x.${key}`) as SelectSpec | undefined;
-  return spec?.options[String(e[key])] ?? String(e[key]);
+const optionLabel = (e: Emitter, key: 'type' | 'rateSource' | 'dir' | 'colorMode') => {
+  const spec = paramSpec(`em:x.${key}`);
+  const chosen = e[key];
+  return spec?.type === 'select' ? (spec.options[chosen] ?? chosen) : chosen;
 };
 const n2 = (v: number) => (Math.round(v * 100) / 100).toString();
 interface GroupUi {
@@ -92,7 +93,7 @@ export function EmitterPanel({ id }: { id: string }) {
           <input
             type="checkbox"
             className="check"
-            checked={emitter.enabled !== false}
+            checked={emitter.enabled}
             onChange={ev => setEmitter(id, { enabled: ev.target.checked })}
           />
           On

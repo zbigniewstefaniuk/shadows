@@ -254,7 +254,7 @@ function syncProject(force = false) {
 }
 const clipSubjects = (p: Project) => ['nebula', ...p.clips.map(c => c.subject)];
 function subjectsOf(p: Project) {
-  const drawsLogo = p.emitters.some(e => e.type === 'logo' && e.enabled !== false);
+  const drawsLogo = p.emitters.some(e => e.type === 'logo' && e.enabled);
   return new Set(drawsLogo ? [...clipSubjects(p), LOGO_EMITTER_SUBJECT] : clipSubjects(p));
 }
 function fromPlayhead(p: Project, subjects: string[]) {

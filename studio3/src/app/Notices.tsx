@@ -29,6 +29,7 @@ function NoticeActions({ data, onDone }: NoticeActionsProps) {
 }
 
 function ImportedSongActions({ song, onDone }: { song: SongMap; onDone: () => void }) {
+  // oxlint-disable-next-line typescript/no-unsafe-assignment
   const { projectId } = useParams({ strict: false });
   const change = useChangeSong();
   return (

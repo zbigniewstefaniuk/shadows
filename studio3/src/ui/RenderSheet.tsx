@@ -32,7 +32,7 @@ function lastChoice(): { range: string; quality: RenderPresetName } {
       localStorage.getItem(RENDER_SETTINGS_KEY) ?? localStorage.getItem(LEGACY_STORAGE.renderKey) ?? 'null',
     );
     if (v && typeof v === 'object' && 'range' in v && 'quality' in v) {
-      const { range, quality } = v as { range: unknown; quality: unknown };
+      const { range, quality } = v;
       if (typeof range === 'string' && (quality === 'draft' || quality === 'final' || quality === 'master'))
         return { range, quality };
     }
@@ -231,7 +231,7 @@ export function RenderSheet({ onClose }: { onClose: () => void }) {
                 Close
               </button>
             )}
-            <button className="tb prominent" disabled={busy || isSilent} onClick={start}>
+            <button className="tb prominent" disabled={busy || isSilent} onClick={() => void start()}>
               Render
             </button>
           </div>

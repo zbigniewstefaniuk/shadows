@@ -62,11 +62,11 @@ export function EmitterLane({ emitter }: { emitter: Emitter }) {
     <div className="lane" style={{ height: LANE_HEIGHT.em }}>
       <LaneHead
         title={emitter.name}
-        tone={'emitter' + (on ? ' on' : '') + (emitter.enabled === false ? ' off' : '')}
+        tone={'emitter' + (on ? ' on' : '') + (emitter.enabled ? '' : ' off')}
         hint={`${emitter.name} · click its bar to edit it in the Inspector`}
       />
       <div
-        className={'ebar' + (on ? ' on' : '') + (emitter.enabled === false ? ' off' : '')}
+        className={'ebar' + (on ? ' on' : '') + (emitter.enabled ? '' : ' off')}
         style={{ left: toX(emitter.start), width: Math.max(14, toX(emitter.end) - toX(emitter.start)), top: 3 }}
         onPointerDown={e => {
           select('emitter', emitter.id);

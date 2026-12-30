@@ -22,7 +22,7 @@ export function Slider({
       min={min}
       max={max}
       step={step}
-      onValueChange={v => onChange(Array.isArray(v) ? v[0] : v)}
+      onValueChange={v => onChange(typeof v === 'number' ? v : v[0])}
       onValueCommitted={() => onCommit?.()}
     >
       <BaseSlider.Control className="sl-control">

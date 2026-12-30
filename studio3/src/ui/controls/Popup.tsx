@@ -33,10 +33,10 @@ export function Popup<T extends string>({
   );
   return (
     <Select.Root
-      value={value as string}
+      value={value}
       items={items}
       onValueChange={v => {
-        if (v != null && v !== value) onChange(v as T);
+        if (v != null && v !== value) onChange(v);
       }}
     >
       <Select.Trigger className="pop">

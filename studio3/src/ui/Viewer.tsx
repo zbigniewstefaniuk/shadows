@@ -62,7 +62,7 @@ function Hud() {
   const [, , sectionName] = sectionAt(tBar(t));
   const share = tearShare(speed, grip, gripVar, tearMax);
   const bar = tBar(t);
-  const armed = emitters.filter(e => e.enabled !== false && e.rateSource === 'layer' && bar >= e.start && bar <= e.end);
+  const armed = emitters.filter(e => e.enabled && e.rateSource === 'layer' && bar >= e.start && bar <= e.end);
   const firing = armed.filter(e => layer >= e.rateStartMph);
   if (!showPhysics)
     return (

@@ -26,7 +26,7 @@ export function Activity({ e }: { e: Emitter }) {
   const t0 = barT(e.start);
   const t1 = barT(e.end);
   const span = Math.max(t1 - t0, 1e-3);
-  if (e.enabled === false) return <div className="activity off">Off: not drawn.</div>;
+  if (!e.enabled) return <div className="activity off">Off: not drawn.</div>;
   if (!ce) return <div className="activity">Compiling…</div>;
   const segs: [number, number][] = [];
   for (let k = 0; k < ce.live.length; k += 2) segs.push([ce.live[k], ce.live[k + 1]]);

@@ -33,7 +33,7 @@ interface StopDrag {
   startY: number;
 }
 
-const pointerShare = (event: PointerEvent<Element>) => {
+const pointerShare = (event: PointerEvent) => {
   const box = event.currentTarget.getBoundingClientRect();
   return {
     across: Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)),

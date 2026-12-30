@@ -265,8 +265,8 @@ export interface TargetFlightSettings extends CameraSettings {
 }
 
 export interface TargetFlight {
-  camAt(t: number): CameraPose;
-  placeAt(t: number): ClipPlace;
+  camAt: (t: number) => CameraPose;
+  placeAt: (t: number) => ClipPlace;
 }
 
 interface Stop {

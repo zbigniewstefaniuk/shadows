@@ -151,7 +151,7 @@ function ValueControl({
       </>
     );
   return (
-    <Checkbox.Root className="bcheck" checked={!!value} onCheckedChange={checked => onChange(!!checked)}>
+    <Checkbox.Root className="bcheck" checked={!!value} onCheckedChange={checked => onChange(checked)}>
       <Checkbox.Indicator className="bcheck-ind">
         <Check />
       </Checkbox.Indicator>

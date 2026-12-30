@@ -1451,8 +1451,8 @@ export function templateProject({
 export function setAccent(project: Project, hex: string) {
   const { scene, emitters, fallOff, meta } = project;
   const recolour = (color: string) => (color === meta.accent.hex ? hex : color);
-  scene.cvcol = recolour(String(scene.cvcol));
-  scene.spdcol = recolour(String(scene.spdcol));
+  scene.cvcol = recolour(scene.cvcol);
+  scene.spdcol = recolour(scene.spdcol);
   for (const stop of [...fallOff.colorStops, ...emitters.flatMap(emitter => emitter.colorStops)])
     stop.color = recolour(stop.color);
   meta.accent = accentOf(hex);

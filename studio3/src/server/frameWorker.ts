@@ -42,6 +42,6 @@ async function save({ picture, url }: FrameJob): Promise<FrameReply> {
   }
 }
 
-self.addEventListener('message', async (event: MessageEvent<FrameJob>) => {
-  self.postMessage(await save(event.data), { transfer: [] });
+self.addEventListener('message', ({ data }: MessageEvent<FrameJob>) => {
+  void save(data).then(reply => self.postMessage(reply, { transfer: [] }));
 });
