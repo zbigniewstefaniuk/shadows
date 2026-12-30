@@ -503,9 +503,9 @@ void main(){
 const EMIT = `
 uniform mat4 uVP1,uVP0; uniform vec2 uRes; uniform float uPx,uFocus,uAper,uMaxLen,uFog,uSpark,uSegN;
 out vec2 vL; out float vHL; out float vR; out vec3 vCol; out float vK;
-out float vD; flat out float vOcc; out float vCover;
+out float vD; flat out float vOcc; out float vCover; out vec2 vFrontUv;
 float gOcc=1.0,gCover=0.0;
-void hide(){ gl_Position=vec4(2.0,2.0,2.0,1.0); vCol=vec3(0.0); vL=vec2(0.0); vHL=0.0; vR=1.0; vK=0.0; vD=0.0; vOcc=0.0; vCover=0.0; }
+void hide(){ gl_Position=vec4(2.0,2.0,2.0,1.0); vCol=vec3(0.0); vL=vec2(0.0); vHL=0.0; vR=1.0; vK=0.0; vD=0.0; vOcc=0.0; vCover=0.0; vFrontUv=vec2(0.0); }
 
 void emit(vec3 p1,vec3 p0,float rad,vec3 col,float tk){
   vec4 c1=uVP1*vec4(p1,1.0),c0=uVP0*vec4(p0,1.0);
@@ -516,14 +516,15 @@ void emit(vec3 p1,vec3 p0,float rad,vec3 col,float tk){
   if(L>uMaxLen){ L=uMaxLen; s0=s1-u*L; }
   float d=c1.w,rb=rad*uPx/d,coc=0.5*uAper*uPx*abs(d-uFocus)/d;
   float spk=clamp(tk*uSpark,0.0,1.0), Lf=L*max(uSegN,1.0), thin=spk*smoothstep(1.5,10.0,Lf/max(rb,0.3));
-  float r=clamp(rb*(1.0-0.55*thin)+coc,0.5,0.094*uRes.y);
+  float sharp=rb*(1.0-0.55*thin), r=clamp(sharp+coc,0.5,0.094*uRes.y); sharp=clamp(sharp,0.5,r);
   float energy=rb*rb/(r*r+r*L);
   energy*=1.0-0.45*smoothstep(0.03*uRes.y,0.09*uRes.y,r);
   float fog=mix(1.0,exp(-max(d-uFocus,0.0)*0.45),uFog)*smoothstep(0.25,0.9,d);
   vCol=col*energy*fog; vCover=gCover*energy*fog;
   if(dot(vCol,vec3(1.0))+vCover<1e-5){ hide(); return; }
   float sx=(gl_VertexID&1)==0?-1.0:1.0,sy=(gl_VertexID&2)==0?-1.0:1.0;
-  vec2 loc=vec2(sx*(0.5*L+r),sy*r),sp=0.5*(s0+s1)+u*loc.x+n*loc.y;
+  vec2 middle=0.5*(s0+s1),loc=vec2(sx*(0.5*L+r),sy*r),sp=middle+u*loc.x+n*loc.y;
+  vFrontUv=(middle+u*sx*(0.5*L+sharp)+n*sy*sharp)/uRes;
   vK=spk*Lf/(Lf+2.0*r+0.001);
   vL=loc; vHL=0.5*L; vR=r; gl_Position=vec4(sp/uRes*2.0-1.0,0.0,1.0);
 }`;
@@ -553,12 +554,12 @@ void main(){
   emit(mix(P1.xyz,P0.xyz,uSlice.x)+shift,mix(P1.xyz,P0.xyz,uSlice.y)+shift,0.5*uSize*C.a,col*a*uWt,smoothstep(uSpdLo,uSpdHi,spd));
 }`;
 export const FS_STREAK = `#version 300 es
-precision highp float; precision highp sampler2D; in vec2 vL; in float vHL; in float vR; in vec3 vCol; in float vK; in float vD; flat in float vOcc; in float vCover; out vec4 o;
-uniform sampler2D uFront; uniform vec2 uRes; uniform vec4 uOccP; uniform float uOccPlate; uniform float uSegI,uSegN;
+precision highp float; precision highp sampler2D; in vec2 vL; in float vHL; in float vR; in vec3 vCol; in float vK; in float vD; flat in float vOcc; in float vCover; in vec2 vFrontUv; out vec4 o;
+uniform sampler2D uFront; uniform vec4 uOccP; uniform float uOccPlate; uniform float uSegI,uSegN;
 void main(){ float ax=max(abs(vL.x)-vHL,0.0); float d2=(ax*ax+vL.y*vL.y)/(vR*vR); if(d2>1.0) discard;
   float occ=1.0;
   if(uOccP.x>0.5&&vOcc>0.5){
-    float zf=texture(uFront,gl_FragCoord.xy/uRes).r*uOccP.y, eps=vOcc>1.5?uOccPlate:uOccP.z;
+    float zf=texture(uFront,vFrontUv).r*uOccP.y, eps=vOcc>1.5?uOccPlate:uOccP.z;
     occ=exp(-max(vD-zf-eps,0.0)/uOccP.w); if(occ<0.003) discard; }
   float g=exp(-d2*3.2)*occ;
   vec3 c=vCol*g;
