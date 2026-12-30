@@ -1,8 +1,6 @@
 import { clamp } from '../model/song.ts';
 import { type TargetData } from '../engine/engine.ts';
-import { DUST_SIZE, MAX_PARTICLES, R2_STEP_U, R2_STEP_V } from '../constants.ts';
-
-export type PixelSource = HTMLImageElement | ImageBitmap;
+import { CDF_GUIDE_STEPS, DUST_SIZE, MAX_PARTICLES, R2_STEP_U, R2_STEP_V } from '../constants.ts';
 
 export const r2u = (index: number): number => (0.5 + R2_STEP_U * index) % 1;
 
@@ -13,15 +11,6 @@ export function hash01(seed: number): number {
   return s - Math.floor(s);
 }
 
-export function loadImageElement(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const image = new Image();
-    image.addEventListener('load', () => resolve(image), { once: true });
-    image.addEventListener('error', () => reject(new Error('could not load ' + src)), { once: true });
-    image.src = src;
-  });
-}
-
 export async function loadBitmap(src: string): Promise<ImageBitmap> {
   const response = await fetch(src);
   if (!response.ok) throw new Error('could not load ' + src);
@@ -29,7 +18,7 @@ export async function loadBitmap(src: string): Promise<ImageBitmap> {
 }
 
 export function coverPixels(
-  source: PixelSource,
+  source: ImageBitmap,
   width: number,
   height: number,
   focusX = 0.5,
@@ -110,6 +99,8 @@ export function dust(
 interface InverseCdf {
   rows: Float64Array;
   columns: Float32Array;
+  rowGuide: Uint16Array;
+  columnGuide: Uint16Array;
   width: number;
   height: number;
 }
@@ -129,7 +120,26 @@ export function buildInverseCdf(density: Float32Array | Float64Array, width: num
   }
   const total = rows[height] ?? 1;
   for (let y = 1; y <= height; y++) rows[y] = (rows[y] ?? 0) / total;
-  return { rows, columns, width, height };
+  const rowGuide = new Uint16Array(CDF_GUIDE_STEPS + 1);
+  const rowEnds = rows.subarray(1);
+  writeGuide(rowEnds, 0, height, rowGuide, 0);
+  const columnGuide = new Uint16Array(height * (CDF_GUIDE_STEPS + 1));
+  for (let y = 0; y < height; y++) writeGuide(columns, y * width, width, columnGuide, y * (CDF_GUIDE_STEPS + 1));
+  return { rows, columns, rowGuide, columnGuide, width, height };
+}
+
+function writeGuide(
+  shares: Float64Array | Float32Array,
+  start: number,
+  length: number,
+  guide: Uint16Array,
+  guideStart: number,
+) {
+  let index = 0;
+  for (let step = 0; step <= CDF_GUIDE_STEPS; step++) {
+    while (index < length - 1 && shares[start + index] < step / CDF_GUIDE_STEPS) index++;
+    guide[guideStart + step] = index;
+  }
 }
 
 interface SamplePoint {
@@ -142,8 +152,9 @@ interface SamplePoint {
 export function sampleInverseCdf(cdf: InverseCdf, index: number): SamplePoint {
   const a = r2v(index);
   const b = r2u(index);
-  let low = 0;
-  let high = cdf.height - 1;
+  const rowStep = Math.floor(a * CDF_GUIDE_STEPS);
+  let low = cdf.rowGuide[rowStep];
+  let high = cdf.rowGuide[rowStep + 1];
   while (low < high) {
     const middle = (low + high) >> 1;
     if ((cdf.rows[middle + 1] ?? 0) < a) low = middle + 1;
@@ -153,8 +164,9 @@ export function sampleInverseCdf(cdf: InverseCdf, index: number): SamplePoint {
   const offset = row * cdf.width;
   const rowStart = cdf.rows[row] ?? 0;
   const fractionY = clamp((a - rowStart) / Math.max(1e-12, (cdf.rows[row + 1] ?? 0) - rowStart), 0, 1);
-  let left = 0;
-  let right = cdf.width - 1;
+  const columnStep = row * (CDF_GUIDE_STEPS + 1) + Math.floor(b * CDF_GUIDE_STEPS);
+  let left = cdf.columnGuide[columnStep];
+  let right = cdf.columnGuide[columnStep + 1];
   while (left < right) {
     const middle = (left + right) >> 1;
     if ((cdf.columns[offset + middle] ?? 0) < b) left = middle + 1;

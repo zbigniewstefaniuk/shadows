@@ -5,12 +5,12 @@ import {
   LEGACY_STORAGE,
   UNKNOWN_BROWSER_LABEL,
 } from '../constants.ts';
-import { FILM_IDS, filmProject, filmSongId, isFilmId, type FilmId } from '../model/films.ts';
+import { FILM_IDS, filmProject, isFilmId, type FilmId } from '../model/films.ts';
 import { fromV2, sanitize } from '../model/project.ts';
 import { freeName } from '../model/projectList.ts';
 import type { Section, SongMap } from '../model/song.ts';
 import type { Project } from '../model/types.ts';
-import { createProject, fetchProjects, type ProjectList } from '../store/projectServer.ts';
+import { createProject, type ProjectList } from '../server/projects.ts';
 
 interface BrowserSave {
   key: string;
@@ -18,10 +18,6 @@ interface BrowserSave {
   film: FilmId;
   songId: string | null;
   studio2: boolean;
-}
-interface ImportResult {
-  names: string[];
-  openFirst: string | null;
 }
 type SectionsOf = (songId: string) => Promise<readonly Section[] | null>;
 
@@ -84,20 +80,10 @@ function projectFromFile(data: unknown, mediaIds: string[], taken: ReadonlySet<s
   return project && { ...project, meta: { ...project.meta, name: freeName([project.meta.name], taken) } };
 }
 
-export async function importProjectFile(file: File, mediaIds: string[]): Promise<string> {
-  const { projects } = await fetchProjects();
-  const taken = new Set(projects.map(entry => entry.name));
-  const project = projectFromFile(parsed(await file.text()), mediaIds, taken);
+export async function importProjectFile(file: File, mediaIds: string[], names: string[]): Promise<string> {
+  const project = projectFromFile(parsed(await file.text()), mediaIds, new Set(names));
   if (!project) throw new Error(`${file.name} is damaged, or it is not a studio project`);
   return createProject(project, []);
-}
-
-function legacyOpen(): { key: string; film: FilmId } {
-  const remembered = localStorage.getItem(LEGACY_STORAGE.variantKey) ?? '';
-  const film = isFilmId(remembered) ? remembered : FILM_IDS[0];
-  const songId = localStorage.getItem(LEGACY_STORAGE.songKey);
-  const ownSong = !songId || songId === filmSongId(film);
-  return { key: LEGACY_STORAGE.projectPrefix + film + (ownSong ? '' : LEGACY_STORAGE.songSeparator + songId), film };
 }
 
 export async function importBrowserSaves(
@@ -105,16 +91,14 @@ export async function importBrowserSaves(
   songs: SongMap[],
   mediaIds: string[],
   sectionsOf: SectionsOf,
-): Promise<ImportResult> {
+): Promise<string[]> {
   const imported = new Set(list.imported);
   const taken = new Set(list.projects.map(project => project.name));
   const names: string[] = [];
-  const created = new Map<string, string>();
   const add = async (project: Project, sources: string[]) => {
-    const id = await createProject(project, sources);
+    await createProject(project, sources);
     for (const source of sources) imported.add(source);
     taken.add(project.meta.name);
-    return id;
   };
   for (const save of browserSaves()) {
     const source = await saveSource(save);
@@ -128,17 +112,16 @@ export async function importBrowserSaves(
     const project = await projectOfSave(save, { ...film, meta: { ...film.meta, name, songId } }, mediaIds, sectionsOf);
     if (!project) continue;
     const claimsFilm = ownSong && !imported.has(filmSource(save.film));
-    created.set(save.key, await add(project, claimsFilm ? [source, filmSource(save.film)] : [source]));
+    await add(project, claimsFilm ? [source, filmSource(save.film)] : [source]);
     names.push(name);
   }
-  const nothingLeft = list.projects.length === 0 && created.size === 0;
+  const nothingLeft = list.projects.length === 0 && names.length === 0;
   for (const id of FILM_IDS) {
     const unseen = !imported.has(filmSource(id));
     if (!unseen && !nothingLeft) continue;
     const film = filmProject(id, mediaIds);
     const name = freeName([film.meta.name], taken);
-    created.set(filmSource(id), await add({ ...film, meta: { ...film.meta, name } }, unseen ? [filmSource(id)] : []));
+    await add({ ...film, meta: { ...film.meta, name } }, unseen ? [filmSource(id)] : []);
   }
-  const open = legacyOpen();
-  return { names, openFirst: created.get(open.key) ?? created.get(filmSource(open.film)) ?? null };
+  return names;
 }

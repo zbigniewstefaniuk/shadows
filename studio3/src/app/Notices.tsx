@@ -1,15 +1,25 @@
 import { Toast } from '@base-ui/react/toast';
+import { Link } from '@tanstack/react-router';
 import { NOTICE_MS } from '../constants.ts';
-import { notices } from './notices.ts';
+import { notices, type NoticeData } from './notices.ts';
 
 function NoticeList() {
-  const { toasts } = Toast.useToastManager();
+  const { toasts } = Toast.useToastManager<NoticeData>();
   return toasts.map(toast => (
     <Toast.Root key={toast.id} toast={toast} className="notice">
       <Toast.Content className="notice-body">
         <Toast.Title className="notice-title" />
         <Toast.Description className="notice-text" />
-        <Toast.Action className="tb prominent notice-action" />
+        {toast.data && (
+          <Link
+            className="tb prominent notice-action"
+            to="/new"
+            search={{ song: toast.data.songId }}
+            onClick={() => notices.close(toast.id)}
+          >
+            New project with this song
+          </Link>
+        )}
       </Toast.Content>
       <Toast.Close className="notice-close" aria-label="Close this message">
         ×

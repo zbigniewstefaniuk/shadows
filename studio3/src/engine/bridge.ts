@@ -4,9 +4,9 @@ import type { Engine, GpuTarget } from './engine.ts';
 import type { Compiled } from '../model/derive.ts';
 import type { MediaItem, Rgb } from '../model/types.ts';
 import { playedSpan, videoDuration } from '../model/videoTrim.ts';
+import { NEBULA_SUBJECT } from '../constants.ts';
 import { errMsg } from '../util.ts';
-import { buildTarget, forgetVideo, setTargetAccent as setAccent, setTargetMedia } from '../targets/index.ts';
-import { nebula } from '../targets/shapes.ts';
+import { buildTarget, forgetVideo, isMissing, setTargetAccent as setAccent, setTargetMedia } from '../targets/index.ts';
 
 export const setMedia = (list: MediaItem[]): void => setTargetMedia(list);
 
@@ -18,57 +18,81 @@ export const forgetVideos = (ids: string[]): void => {
 
 export interface Targets {
   gpuTargets: Record<string, GpuTarget>;
-  ensure(id: string): Promise<GpuTarget>;
   ensureAll(ids: string[]): Promise<void>;
   drop(ids: string[]): void;
-  readonly building: number;
+  keepOnly(ids: ReadonlySet<string>): string[];
 }
 
 interface TargetReports {
   onStatus: (status: string) => void;
   onUnreadable: (subject: string, reason: string | null) => void;
+  onBuilt: () => void;
 }
 
-export function createTargets(engine: Engine, { onStatus, onUnreadable }: TargetReports): Targets {
+interface Building {
+  readonly cancel: AbortController;
+  readonly done: Promise<void>;
+}
+
+export function createTargets(engine: Engine, { onStatus, onUnreadable, onBuilt }: TargetReports): Targets {
   const built: Record<string, GpuTarget> = {};
-  const pending: Record<string, Promise<GpuTarget>> = {};
+  const underway = new Map<string, Building>();
+
+  function finish(id: string, target: GpuTarget) {
+    built[id] = target;
+    underway.delete(id);
+    onStatus(underway.size ? `Building ${underway.size} more…` : '');
+    onBuilt();
+  }
+
+  async function standIn(id: string, signal: AbortSignal) {
+    await ensure(NEBULA_SUBJECT);
+    if (!signal.aborted) finish(id, built[NEBULA_SUBJECT]);
+  }
+
+  async function build(id: string, signal: AbortSignal) {
+    try {
+      const data = await buildTarget(id, signal);
+      if (!signal.aborted) finish(id, engine.upload(data));
+    } catch (error) {
+      if (signal.aborted) return;
+      onUnreadable(id, errMsg(error));
+      if (id !== NEBULA_SUBJECT) await standIn(id, signal);
+    }
+  }
+
+  function ensure(id: string): Promise<void> {
+    if (built[id]) return Promise.resolve();
+    const started = underway.get(id);
+    if (started) return started.done;
+    onStatus(`Building ${subjectLabel(id)}…`);
+    const cancel = new AbortController();
+    const done = isMissing(id) ? standIn(id, cancel.signal) : build(id, cancel.signal);
+    underway.set(id, { cancel, done });
+    return done;
+  }
+
+  function drop(ids: string[]) {
+    for (const id of ids) {
+      underway.get(id)?.cancel.abort();
+      underway.delete(id);
+      onUnreadable(id, null);
+      const target = built[id];
+      if (target && target !== built[NEBULA_SUBJECT]) engine.free(target);
+      delete built[id];
+    }
+  }
+
   return {
     gpuTargets: built,
-    ensure(id) {
-      const ready = built[id];
-      if (ready) return Promise.resolve(ready);
-      if (!pending[id]) {
-        onStatus(`Building ${subjectLabel(id)}…`);
-        pending[id] = buildTarget(id)
-          .catch((error: unknown) => {
-            onUnreadable(id, errMsg(error));
-            return nebula();
-          })
-          .then(data => {
-            const uploaded = engine.upload(data);
-            built[id] = uploaded;
-            delete pending[id];
-            const left = Object.keys(pending).length;
-            onStatus(left ? `Building ${left} more…` : '');
-            return uploaded;
-          });
-      }
-      return pending[id];
-    },
     async ensureAll(ids) {
-      await Promise.all(ids.map(id => this.ensure(id)));
+      await Promise.all(ids.map(ensure));
     },
-    drop(ids) {
-      for (const id of ids) {
-        const target = built[id];
-        if (!target) continue;
-        engine.free(target);
-        delete built[id];
-        onUnreadable(id, null);
-      }
-    },
-    get building() {
-      return Object.keys(pending).length;
+    drop,
+    keepOnly(ids) {
+      const unwanted = [...Object.keys(built), ...underway.keys()].filter(id => !ids.has(id));
+      drop(unwanted);
+      return unwanted;
     },
   };
 }

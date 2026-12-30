@@ -1,21 +1,21 @@
-import { defineConfig } from 'vite';
+import { tanstackRouter } from '@tanstack/router-plugin/vite';
 import react from '@vitejs/plugin-react';
+import { defineConfig } from 'vite';
 
 const logDiagnostics = process.env.REACT_COMPILER_LOG === '1';
+const serverPaths = ['/api', '/assets', '/frames', '/renders', '/clear', '/encode', '/master'];
 
 export default defineConfig({
-  plugins: [react({ compiler: logDiagnostics ? { logDiagnostics: true } : true })],
-  base: '/studio3/dist/',
-  build: { outDir: 'dist', emptyOutDir: true, target: 'es2022', chunkSizeWarningLimit: 2000 },
-  server: {
-    port: 5173,
-    proxy: {
-      '/assets': 'http://127.0.0.1:8771',
-      '/js': 'http://127.0.0.1:8771',
-      '/frames': 'http://127.0.0.1:8771',
-      '/clear': 'http://127.0.0.1:8771',
-      '/encode': 'http://127.0.0.1:8771',
-      '/api': 'http://127.0.0.1:8771',
-    },
-  },
+  plugins: [
+    tanstackRouter({
+      target: 'react',
+      autoCodeSplitting: true,
+      addExtensions: true,
+      quoteStyle: 'single',
+      semicolons: true,
+    }),
+    react({ compiler: logDiagnostics ? { logDiagnostics: true } : true }),
+  ],
+  build: { outDir: 'dist', assetsDir: 'app', emptyOutDir: true, target: 'es2022' },
+  server: { port: 5173, proxy: Object.fromEntries(serverPaths.map(path => [path, 'http://127.0.0.1:8771'])) },
 });

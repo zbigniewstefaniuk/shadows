@@ -1,25 +1,34 @@
-import { useStudio } from '../../store.ts';
-import { takeOutOfTrash, type ProjectEntry } from '../../store/projectServer.ts';
+import { useIsMutating, useMutation } from '@tanstack/react-query';
+import { showProjectList, takeOutOfTrash, useProjects, type ProjectEntry } from '../../server/projects.ts';
+import { useSongs } from '../../server/songs.ts';
 import { savedAt } from '../dates.ts';
-import { useHome } from './HomeContext.ts';
+import { Subpage } from './Subpage.tsx';
 
 export function TrashPage() {
-  const { list } = useHome();
-  return list.removed.length ? (
-    <ul className="versions-list">
-      {list.removed.map(project => (
-        <TrashRow key={project.id} project={project} />
-      ))}
-    </ul>
-  ) : (
-    <p className="home-status">The trash is empty.</p>
+  const { removed } = useProjects();
+  return (
+    <Subpage title="Trash">
+      {removed.length ? (
+        <ul className="versions-list">
+          {removed.map(project => (
+            <TrashRow key={project.id} project={project} />
+          ))}
+        </ul>
+      ) : (
+        <p className="home-status">The trash is empty.</p>
+      )}
+    </Subpage>
   );
 }
 
 function TrashRow({ project }: { project: ProjectEntry }) {
-  const { busy, run, showList } = useHome();
-  const song = useStudio(s => s.songs.find(entry => entry.id === project.songId)?.name ?? 'no song');
-  const restore = () => run(`Restoring ${project.name}…`, async () => showList(await takeOutOfTrash(project.id)));
+  const song = useSongs().find(entry => entry.id === project.songId)?.name ?? 'no song';
+  const busy = useIsMutating() > 0;
+  const restore = useMutation({
+    mutationFn: () => takeOutOfTrash(project.id),
+    onSuccess: showProjectList,
+    meta: { doing: `Restoring ${project.name}…`, failed: `${project.name} was not restored` },
+  });
   return (
     <li className="versions-row">
       <span className="versions-name">
@@ -28,7 +37,7 @@ function TrashRow({ project }: { project: ProjectEntry }) {
       <span className="versions-facts">
         {song} · saved {savedAt(project.saved)}
       </span>
-      <button className="tb" disabled={busy} onClick={() => void restore()}>
+      <button className="tb" disabled={busy} onClick={() => restore.mutate()}>
         Restore
       </button>
     </li>

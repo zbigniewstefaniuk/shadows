@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useMedia } from '../../server/media.ts';
 import { useStudio } from '../../store.ts';
 import { NEBULA_SUBJECT } from '../../constants.ts';
 import { defaultElement, elementOf, elementSubject, ELEMENT_KINDS, ELEMENTS } from '../../model/elements.ts';
@@ -82,7 +83,7 @@ const PickerRow = ({ label, value, options, onChange }: PickerRowProps) => (
 );
 
 export function ElementFields({ clipId, element }: { clipId: string; element: ClipElement }) {
-  const media = useStudio(s => s.media);
+  const media = useMedia();
   const setClip = useStudio(s => s.setClip);
   const update = (next: ClipElement) => setClip(clipId, { subject: elementSubject(next) });
   if (element.kind === 'text')

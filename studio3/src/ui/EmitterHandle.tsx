@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent, type RefObject } from 'react';
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { useStudio, usePlay, useProject, playState } from '../store.ts';
 import { runtime } from '../runtime.ts';
 import { camMats } from '../engine/frame.ts';
@@ -148,7 +148,7 @@ interface Drag {
   ndcZ: number;
 }
 
-export function EmitterHandle({ canvasRef }: { canvasRef: RefObject<HTMLCanvasElement | null> }) {
+export function EmitterHandle() {
   const sel = useStudio(s => s.selection);
   const id = sel.kind === 'emitter' ? sel.id : null;
   const emitter = useProject(p => (id ? p.emitters.find(e => e.id === id) : undefined));
@@ -159,9 +159,9 @@ export function EmitterHandle({ canvasRef }: { canvasRef: RefObject<HTMLCanvasEl
   const setParam = useStudio(s => s.setParam);
   const [box, setBox] = useState<Box | null>(null);
   useEffect(() => {
-    const c = canvasRef.current;
-    const stage = c?.parentElement;
-    if (!c || !stage) return;
+    const c = runtime.canvas;
+    const stage = c.closest('.stage');
+    if (!stage) return;
     const measure = () => {
       const a = c.getBoundingClientRect();
       const b = stage.getBoundingClientRect();
@@ -172,7 +172,7 @@ export function EmitterHandle({ canvasRef }: { canvasRef: RefObject<HTMLCanvasEl
     ro.observe(c);
     ro.observe(stage);
     return () => ro.disconnect();
-  }, [canvasRef]);
+  }, []);
   const drag = useRef<Drag | null>(null);
   const [dragging, setDragging] = useState(false);
 
@@ -206,8 +206,8 @@ export function EmitterHandle({ canvasRef }: { canvasRef: RefObject<HTMLCanvasEl
   };
   const onMove = (ev: PointerEvent<HTMLDivElement>) => {
     const d = drag.current;
-    const cv = canvasRef.current;
-    if (!d || !cv) return;
+    if (!d) return;
+    const cv = runtime.canvas;
     const m = camAt(cv.width, cv.height, d.t);
     if (!m) return;
     const r = cv.getBoundingClientRect();

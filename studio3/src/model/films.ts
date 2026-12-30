@@ -7,7 +7,6 @@ const FILMS = { wyhi: whereYourHeartIs, experts: expertsOnly } as const;
 export type FilmId = keyof typeof FILMS;
 export const FILM_IDS = Object.keys(FILMS) as FilmId[];
 export const isFilmId = (id: string): id is FilmId => Object.hasOwn(FILMS, id);
-export const filmSongId = (id: FilmId) => FILMS[id].meta.songId;
 
 export function filmProject(id: FilmId, mediaIds: string[]): Project {
   const film = sanitize(FILMS[id], mediaIds);

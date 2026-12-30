@@ -1,5 +1,5 @@
 import { Icon, icons } from '../controls/icons.tsx';
-import { useStudio } from '../../store.ts';
+import { useMedia } from '../../server/media.ts';
 import { NEBULA_SUBJECT } from '../../constants.ts';
 import { defaultElement, elementSubject, ELEMENT_KINDS, ELEMENTS } from '../../model/elements.ts';
 import type { ElementKind } from '../../model/types.ts';
@@ -21,7 +21,7 @@ interface ElementItem {
 
 export function ElementsTab() {
   const assign = useAssign();
-  const media = useStudio(s => s.media);
+  const media = useMedia();
   const items: ElementItem[] = [
     { subject: NEBULA_SUBJECT, label: 'Particle nebula', description: 'Free-floating dust', icon: icons.sparkle },
     ...ELEMENT_KINDS.map(kind => ({

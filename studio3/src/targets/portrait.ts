@@ -19,15 +19,7 @@ import {
   VOLUME_DENSITY,
 } from '../constants.ts';
 import { coverDepth, depthLayers, type FrameGeo, type LoadedDepth } from './depthLayers.ts';
-import {
-  buildInverseCdf,
-  coverPixels,
-  hash01,
-  newTarget,
-  sampleInverseCdf,
-  setParticle,
-  type PixelSource,
-} from './sampling.ts';
+import { buildInverseCdf, coverPixels, hash01, newTarget, sampleInverseCdf, setParticle } from './sampling.ts';
 
 const mirrorIndex = (q: number, size: number): number => {
   const wrapped = ((q % (2 * size)) + 2 * size) % (2 * size);
@@ -51,7 +43,7 @@ function frameGeo(depth: LoadedDepth): FrameGeo | null {
   return { ...depth.geo, halfHeightTan: PORTRAIT_GRID_HEIGHT / 2 / coverScale / depth.geo.focalPixels };
 }
 
-export function portrait(image: PixelSource, depth: LoadedDepth, focusX?: number, focusY?: number): TargetData {
+export function portrait(image: ImageBitmap, depth: LoadedDepth, focusX?: number, focusY?: number): TargetData {
   const width = PORTRAIT_GRID_WIDTH;
   const height = PORTRAIT_GRID_HEIGHT;
   const count = width * height;

@@ -1,36 +1,20 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useRef, type PointerEvent } from 'react';
 import { useStudio, usePlay, playState, useProject, studio } from '../store.ts';
 import { toggleLoop } from '../app/shortcuts.ts';
-import { runtime, startRuntime, setPlaying, seek } from '../runtime.ts';
+import { runtime, setPlaying, seek, showPreviewIn } from '../runtime.ts';
 import { Icon, icons } from './controls/icons.tsx';
 import { Popup } from './controls/Popup.tsx';
-import { fmt, fmtBar, tBar, barT, BEAT, DUR, SONG, sectionAt, clamp } from '../model/song.ts';
+import { fmt, fmtBar, tBar, barT, BEAT, DUR, sectionAt, clamp } from '../model/song.ts';
 import { tearShare } from '../model/derive.ts';
-import { errMsg } from '../util.ts';
 import { EmitterHandle } from './EmitterHandle.tsx';
 
-let runtimeStarted = false;
-
 export default function Viewer() {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const audioRef = useRef<HTMLAudioElement>(null);
-  const [engineError, setEngineError] = useState('');
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const audio = audioRef.current;
-    if (runtimeStarted || !canvas || !audio) return;
-    runtimeStarted = true;
-    startRuntime(canvas, audio).catch((e: unknown) => {
-      setEngineError(errMsg(e));
-      console.error(e);
-    });
-  }, []);
   const skim = useRef<{ startX: number; startT: number; moved: boolean; wasPlaying: boolean } | null>(null);
-  const onPointerDown = (e: PointerEvent<HTMLCanvasElement>) => {
+  const onPointerDown = (e: PointerEvent<HTMLElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
     skim.current = { startX: e.clientX, startT: playState().t, moved: false, wasPlaying: playState().playing };
   };
-  const onPointerMove = (e: PointerEvent<HTMLCanvasElement>) => {
+  const onPointerMove = (e: PointerEvent<HTMLElement>) => {
     const s = skim.current;
     if (!s) return;
     const dx = e.clientX - s.startX;
@@ -51,18 +35,18 @@ export default function Viewer() {
   return (
     <div className="viewer">
       <div className="stage" style={{ '--ar': format.w / format.h }}>
-        <canvas ref={canvasRef} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} />
+        <div
+          className="screen"
+          ref={place => (place ? showPreviewIn(place) : undefined)}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+        />
         <SafeGuides w={format.w} h={format.h} />
         <Hud />
-        <EmitterHandle canvasRef={canvasRef} />
-        {engineError && (
-          <div className="toast err" style={{ bottom: 'auto', top: 40 }}>
-            Engine error: {engineError}
-          </div>
-        )}
+        <EmitterHandle />
       </div>
       <Transport />
-      <audio ref={audioRef} src={SONG.audio} preload="auto" />
     </div>
   );
 }

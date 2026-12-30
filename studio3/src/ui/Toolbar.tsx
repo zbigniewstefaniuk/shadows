@@ -1,5 +1,6 @@
+import { Link, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
-import { useStudio, currentProject } from '../store.ts';
+import { useStudio, useProject, currentProject } from '../store.ts';
 import { Icon, icons } from './controls/icons.tsx';
 import { RenderSheet } from './RenderSheet.tsx';
 import { ProjectTabs } from './ProjectTabs.tsx';
@@ -10,22 +11,23 @@ const SAVE_LABELS = { saved: 'Saved', saving: 'Saving…', failed: 'Not saved', 
 
 function SaveLabel() {
   const save = useStudio(s => s.save);
-  const setScreen = useStudio(s => s.setScreen);
+  const projectId = useProject(p => p.meta.id);
   return (
-    <button
+    <Link
+      to="/projects/$projectId/versions"
+      params={{ projectId }}
       className={'tb saved' + (save.state === 'failed' ? ' failed' : '')}
       title={
         save.state === 'failed' ? save.reason : 'Every change is saved as you work. Click to see or restore versions.'
       }
-      onClick={() => setScreen({ kind: 'versions' })}
     >
       {SAVE_LABELS[save.state]}
-    </button>
+    </Link>
   );
 }
 
 export default function Toolbar() {
-  const setScreen = useStudio(s => s.setScreen);
+  const navigate = useNavigate();
   const showLibrary = useStudio(s => s.view.showLibrary);
   const showInspector = useStudio(s => s.view.showInspector);
   const setView = useStudio(s => s.setView);
@@ -55,14 +57,10 @@ export default function Toolbar() {
         >
           <Icon d={icons.side} />
         </button>
-        <button
-          className="brand"
-          title="All projects: open, make, import or manage"
-          onClick={() => setScreen({ kind: 'projects' })}
-        >
+        <Link to="/projects" className="brand" title="All projects: open, make, import or manage">
           <i className="brand-mark" />
           <span className="title">Projects</span>
-        </button>
+        </Link>
         <ProjectTabs />
       </div>
       <div className="tb-zone center">
@@ -87,7 +85,15 @@ export default function Toolbar() {
             </svg>
           }
           items={[
-            { label: 'Versions…', description: 'save one or go back', onClick: () => setScreen({ kind: 'versions' }) },
+            {
+              label: 'Versions…',
+              description: 'save one or go back',
+              onClick: () =>
+                void navigate({
+                  to: '/projects/$projectId/versions',
+                  params: { projectId: currentProject().meta.id },
+                }),
+            },
             { label: 'Export project file…', description: 'a copy to share or keep', onClick: save },
             { label: 'Keyboard shortcuts', description: '?', onClick: () => setView({ help: true }) },
           ]}

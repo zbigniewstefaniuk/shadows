@@ -46,16 +46,5 @@ export const historySlice: StudioSlice<HistorySlice> = (set, get) => {
       set({ project: p, future: state.future.slice(1), past: [...state.past, proj()], lastTag: null });
       persist(p);
     },
-    replace(p, keepHistory = true) {
-      const state = get();
-      ensureKeyIds(p);
-      set({
-        project: p,
-        past: keepHistory && state.project ? [...state.past, state.project] : [],
-        future: [],
-        selection: { kind: 'clip', id: p.clips[0].id },
-      });
-      persist(p);
-    },
   };
 };

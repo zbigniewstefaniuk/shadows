@@ -1,64 +1,51 @@
-import { useEffect, useState } from 'react';
 import { Dialog } from '@base-ui/react/dialog';
-import { useProject, useStudio } from '../store.ts';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
+import { useVirtualizer } from '@tanstack/react-virtual';
+import { useState } from 'react';
+import { reopenProject } from '../app/openProject.ts';
+import { VERSION_ROW_HEIGHT } from '../constants.ts';
+import { queryClient } from '../server/client.ts';
+import { keepVersion, restoreVersion, versionsQuery, type ProjectVersion } from '../server/projects.ts';
+import { useProject } from '../store.ts';
 import { flushSave } from '../store/persistence.ts';
-import { fetchVersions, keepVersion, restoreVersion, type ProjectVersion } from '../store/projectServer.ts';
 import { errMsg } from '../util.ts';
 import { savedAt } from './dates.ts';
 
-type Work = { state: 'loading' } | { state: 'idle' } | { state: 'working' } | { state: 'failed'; reason: string };
-
-export function VersionsDialog() {
-  const { id, name } = useProject(p => p.meta);
-  const setScreen = useStudio(s => s.setScreen);
-  const [versions, setVersions] = useState<ProjectVersion[]>([]);
-  const [work, setWork] = useState<Work>({ state: 'loading' });
+export function VersionsDialog({ projectId }: { projectId: string }) {
+  const name = useProject(p => p.meta.name);
+  const navigate = useNavigate();
   const [label, setLabel] = useState('');
-  const busy = work.state === 'working';
+  const { data: versions, error } = useQuery(versionsQuery(projectId));
+  const close = () => navigate({ to: '/projects/$projectId', params: { projectId }, replace: true });
 
-  useEffect(() => {
-    let cancelled = false;
-    fetchVersions(id).then(
-      list => {
-        if (cancelled) return;
-        setVersions(list);
-        setWork({ state: 'idle' });
-      },
-      (e: unknown) => {
-        if (!cancelled) setWork({ state: 'failed', reason: errMsg(e) });
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [id]);
-
-  const run = async (task: () => Promise<void>) => {
-    setWork({ state: 'working' });
-    try {
+  const keep = useMutation({
+    mutationFn: async () => {
       await flushSave();
-      await task();
-      setWork({ state: 'idle' });
-    } catch (e) {
-      setWork({ state: 'failed', reason: errMsg(e) });
-    }
-  };
-  const keep = () =>
-    run(async () => {
-      setVersions(await keepVersion(id, label.trim()));
+      return keepVersion(projectId, label.trim());
+    },
+    onSuccess: list => {
+      queryClient.setQueryData(versionsQuery(projectId).queryKey, list);
       setLabel('');
-    });
-  const restore = (version: ProjectVersion) =>
-    run(async () => {
-      await restoreVersion(id, version.id);
-      location.reload();
-    });
+    },
+    meta: { doing: 'Saving this version…', failed: 'This version was not saved' },
+  });
+  const restore = useMutation({
+    mutationFn: async ({ id }: ProjectVersion) => {
+      await flushSave();
+      await restoreVersion(projectId, id);
+      await reopenProject();
+    },
+    onSuccess: close,
+    meta: { doing: 'Going back to that version…', failed: 'That version was not restored' },
+  });
+  const busy = keep.isPending || restore.isPending;
 
   return (
     <Dialog.Root
       open
       onOpenChange={open => {
-        if (!open && !busy) setScreen({ kind: 'editor' });
+        if (!open && !busy) void close();
       }}
     >
       <Dialog.Portal>
@@ -73,7 +60,7 @@ export function VersionsDialog() {
             className="versions-new"
             onSubmit={e => {
               e.preventDefault();
-              void keep();
+              keep.mutate();
             }}
           >
             <input
@@ -87,23 +74,11 @@ export function VersionsDialog() {
               Save version
             </button>
           </form>
-          {work.state === 'failed' && <p className="home-status err">{work.reason}</p>}
-          <ul className="versions-list">
-            {versions.map(version => (
-              <li key={version.id} className="versions-row">
-                <span className={'versions-name' + (version.label ? '' : ' auto')}>
-                  {version.label || 'Automatic copy'}
-                </span>
-                <span className="versions-facts">
-                  {savedAt(version.saved)} · {version.clips} clips
-                </span>
-                <button className="tb" disabled={busy} onClick={() => void restore(version)}>
-                  Restore
-                </button>
-              </li>
-            ))}
-          </ul>
-          {work.state === 'idle' && versions.length === 0 && (
+          {error && <p className="home-status err">{errMsg(error)}</p>}
+          {versions && versions.length > 0 && (
+            <VersionList versions={versions} busy={busy} onRestore={version => restore.mutate(version)} />
+          )}
+          {versions?.length === 0 && (
             <p className="versions-empty">No versions yet. The first one is made with your next change.</p>
           )}
           <div className="actions">
@@ -114,5 +89,44 @@ export function VersionsDialog() {
         </Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>
+  );
+}
+
+interface VersionListProps {
+  versions: ProjectVersion[];
+  busy: boolean;
+  onRestore: (version: ProjectVersion) => void;
+}
+
+function VersionList({ versions, busy, onRestore }: VersionListProps) {
+  'use no memo';
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+  // oxlint-disable-next-line react/incompatible-library
+  const rows = useVirtualizer({
+    count: versions.length,
+    getScrollElement: () => scroller,
+    estimateSize: () => VERSION_ROW_HEIGHT,
+  });
+  return (
+    <div ref={setScroller} className="versions-list">
+      <ul className="versions-rows" style={{ height: rows.getTotalSize() }}>
+        {rows.getVirtualItems().map(({ index, start, size }) => {
+          const version = versions[index];
+          return (
+            <li key={version.id} className="versions-row" style={{ height: size, translate: `0 ${start}px` }}>
+              <span className={'versions-name' + (version.label ? '' : ' auto')}>
+                {version.label || 'Automatic copy'}
+              </span>
+              <span className="versions-facts">
+                {savedAt(version.saved)} · {version.clips} clips
+              </span>
+              <button className="tb" disabled={busy} onClick={() => onRestore(version)}>
+                Restore
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }

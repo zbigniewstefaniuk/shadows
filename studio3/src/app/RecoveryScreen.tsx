@@ -1,46 +1,33 @@
-import { Suspense, use, useState } from 'react';
-import { rememberProject } from '../store/persistence.ts';
-import { fetchProjects, type ProjectList } from '../store/projectServer.ts';
-import { CrashGuard, useCrash } from './CrashGuard.tsx';
+import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
+import { projectsQuery } from '../server/projects.ts';
+import { errMsg } from '../util.ts';
 
-function openInstead(id: string) {
-  rememberProject(id);
-  location.reload();
-}
-
-function OtherProjects({ list }: { list: Promise<ProjectList> }) {
-  const { projects } = use(list);
+function OtherProjects() {
+  const { data, isError } = useQuery(projectsQuery);
+  if (isError) return <p>The studio server is not answering, so the projects cannot be listed.</p>;
+  if (!data) return <p>Loading the projects…</p>;
   return (
     <div className="recovery-list">
-      {projects.map(project => (
-        <button key={project.id} className="tb" onClick={() => openInstead(project.id)}>
+      {data.projects.map(project => (
+        <Link key={project.id} className="tb" to="/projects/$projectId" params={{ projectId: project.id }}>
           <i className="ptab-dot" style={{ background: project.accent.hex }} /> {project.name}
-        </button>
+        </Link>
       ))}
     </div>
   );
 }
 
-export function RecoveryScreen({ reason }: { reason: string }) {
-  const [list] = useState(fetchProjects);
+export function RecoveryScreen({ error }: { error: unknown }) {
   return (
     <main className="recovery" role="alert">
-      <h1>This project could not be opened</h1>
-      <p>{reason}</p>
-      <p>Nothing was deleted. Try again, or open another project:</p>
-      <CrashGuard fallback={<p>The studio server is not answering, so the projects cannot be listed.</p>}>
-        <Suspense fallback={<p>Loading the projects…</p>}>
-          <OtherProjects list={list} />
-        </Suspense>
-      </CrashGuard>
+      <h1>This page could not be opened</h1>
+      <p>{errMsg(error)}</p>
+      <p>Nothing was deleted. Try again, or open a project:</p>
+      <OtherProjects />
       <button className="tb prominent" onClick={() => location.reload()}>
         Try again
       </button>
     </main>
   );
-}
-
-export function CrashRecovery() {
-  const { reason } = useCrash();
-  return <RecoveryScreen reason={reason} />;
 }

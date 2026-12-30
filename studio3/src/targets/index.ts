@@ -1,21 +1,11 @@
-import {
-  COMBO_FOCUS_X,
-  COMBO_FOCUS_Y,
-  COMBO_GRID,
-  DEFAULT_ACCENT,
-  LOGO_SPAN,
-  NEBULA_SUBJECT,
-  TITLE_SPAN,
-} from '../constants.ts';
+import { DEFAULT_ACCENT, NEBULA_SUBJECT } from '../constants.ts';
 import type { TargetData } from '../engine/engine.ts';
 import { elementOf, missingMedia } from '../model/elements.ts';
 import { hexToRgb } from '../model/lifeCurves.ts';
 import type { ClipElement, MediaItem, Rgb } from '../model/types.ts';
-import { coverDepth, depthLayers, loadDepth } from './depthLayers.ts';
-import { buildPhotoInWorker } from './photoPool.ts';
-import { coverPixels, loadImageElement } from './sampling.ts';
-import { drawContained, drawTitle, fitLogo, maskTarget, nebula, type WindowPhoto } from './shapes.ts';
-import { getVideo, videoPlane } from './video.ts';
+import { buildInWorker } from './targetPool.ts';
+import type { TargetRecipe } from './targetWorker.ts';
+import { getVideo } from './video.ts';
 
 export { forgetVideo } from './video.ts';
 
@@ -30,55 +20,43 @@ export const setTargetAccent = (rgb: Rgb): void => {
   accent = rgb;
 };
 
+const fromPage = (path: string): string => new URL(path, document.baseURI).href;
+
 function libraryMedia(id: string): MediaItem {
   const media = mediaList.find(item => item.id === id);
   if (!media) throw new Error('pick an image in the Inspector');
   return media;
 }
 
-async function windowPhoto(id: string): Promise<WindowPhoto> {
+function forWorker(id: string): MediaItem {
   const media = libraryMedia(id);
-  const grid = COMBO_GRID;
-  const image = await loadImageElement(media.src);
-  const depth = await loadDepth(media, true);
-  const layers = depthLayers(
-    coverPixels(image, grid, grid, COMBO_FOCUS_X, COMBO_FOCUS_Y),
-    coverDepth(depth, grid, grid, COMBO_FOCUS_X, COMBO_FOCUS_Y),
-    grid,
-    grid,
-  );
-  return { layers, grid };
+  return { ...media, src: fromPage(media.src), depth: media.depth ? fromPage(media.depth) : undefined };
 }
 
-async function logoTarget(logoId: string, photo?: WindowPhoto): Promise<TargetData> {
-  const logo = await loadImageElement(libraryMedia(logoId).src);
-  return fitLogo(maskTarget(drawContained(logo), { span: LOGO_SPAN, depthJitter: 0.1, accent, photo }));
-}
-
-async function elementTarget(element: ClipElement): Promise<TargetData> {
+function elementRecipe(element: ClipElement): TargetRecipe {
   switch (element.kind) {
     case 'text':
-      return maskTarget(drawTitle(element.text.split('\n'), element.hot || null), {
-        span: TITLE_SPAN,
-        depthJitter: 0.03,
-        accent,
-      });
+      return { kind: 'text', lines: element.text.split('\n'), hotWord: element.hot || null, accent };
     case 'logo':
-      return logoTarget(element.logo);
+      return { kind: 'logo', logo: forWorker(element.logo), window: null, accent };
     case 'logoPhoto':
-      return logoTarget(element.logo, await windowPhoto(element.photo));
+      return { kind: 'logo', logo: forWorker(element.logo), window: forWorker(element.photo), accent };
   }
 }
 
-export async function buildTarget(id: string): Promise<TargetData> {
-  if (id === NEBULA_SUBJECT || missingMedia(id, mediaList)) return nebula();
-  const element = elementOf(id);
-  if (element) return elementTarget(element);
-  const media = libraryMedia(id);
-  if (media.type === 'photo') return buildPhotoInWorker(media);
+async function buildVideo(media: MediaItem, signal: AbortSignal): Promise<TargetData> {
   const video = await getVideo(media);
   const stack = video.rgbd ? video.rgbd.stack || 2 : 1;
-  const target = videoPlane(video.el.videoWidth / (video.el.videoHeight / stack), video.rgbd);
-  target.video = video;
-  return target;
+  const aspect = video.el.videoWidth / (video.el.videoHeight / stack);
+  return { ...(await buildInWorker({ kind: 'video', aspect, rgbd: video.rgbd }, signal)), video };
+}
+
+export const isMissing = (id: string): boolean => missingMedia(id, mediaList) !== undefined;
+
+export async function buildTarget(id: string, signal: AbortSignal): Promise<TargetData> {
+  if (id === NEBULA_SUBJECT) return buildInWorker({ kind: 'nebula' }, signal);
+  const element = elementOf(id);
+  if (element) return buildInWorker(elementRecipe(element), signal);
+  if (libraryMedia(id).type === 'video') return buildVideo(libraryMedia(id), signal);
+  return buildInWorker({ kind: 'photo', photo: forWorker(id) }, signal);
 }

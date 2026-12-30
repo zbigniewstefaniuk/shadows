@@ -17,7 +17,7 @@ import { buildInverseCdf, dust, hash01, newTarget, sampleInverseCdf, setParticle
 const GLYPH = 2;
 const INNER = 1;
 
-type Draw = (context: CanvasRenderingContext2D, size: number) => void;
+type Draw = (context: OffscreenCanvasRenderingContext2D, size: number) => void;
 
 export interface WindowPhoto {
   layers: DepthLayers;
@@ -84,9 +84,7 @@ function photoParticle(
 export function maskTarget(draw: Draw, options: MaskOptions): TargetData {
   const size = SHAPE_CANVAS_SIZE;
   const count = size * size;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
-  const context = canvas.getContext('2d', { willReadFrequently: true });
+  const context = new OffscreenCanvas(size, size).getContext('2d', { willReadFrequently: true });
   if (!context) throw new Error('no 2d canvas');
   draw(context, size);
   const pixels = context.getImageData(0, 0, size, size).data;
@@ -168,11 +166,11 @@ function fitTarget(target: TargetData, scale: number): TargetData {
 
 export const fitLogo = (target: TargetData): TargetData => fitTarget(target, LOGO_FIT);
 
-export function drawContained(image: HTMLImageElement): Draw {
+export function drawContained(image: ImageBitmap): Draw {
   return (context, size) => {
-    const scale = Math.min(size / image.naturalWidth, size / image.naturalHeight);
-    const width = image.naturalWidth * scale;
-    const height = image.naturalHeight * scale;
+    const scale = Math.min(size / image.width, size / image.height);
+    const width = image.width * scale;
+    const height = image.height * scale;
     context.drawImage(image, (size - width) / 2, (size - height) / 2, width, height);
   };
 }

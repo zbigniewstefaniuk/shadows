@@ -1,3 +1,4 @@
+import { QueryObserver } from '@tanstack/react-query';
 import { compile, type Compiled } from './model/derive.ts';
 import { createEngine, type Engine } from './engine/engine.ts';
 import { drawFrame, type FrameOptions } from './engine/frame.ts';
@@ -11,11 +12,15 @@ import {
   type Targets,
 } from './engine/bridge.ts';
 import { useStudio, usePlay, type PlayState } from './store.ts';
-import { DUR, SONG, barT, clamp, fadeOutGain, fadeOutSpan } from './model/song.ts';
-import type { Format, MediaItem, Project } from './model/types.ts';
+import { DUR, SONG, barT, clamp, fadeOutGain, fadeOutSpan, tBar } from './model/song.ts';
+import type { Clip, Format, MediaItem, Project } from './model/types.ts';
 import { formatPreset } from './model/project.ts';
 import { isElementSubject, LOGO_EMITTER_SUBJECT, usesMedia } from './model/elements.ts';
-import { errMsg, serverJson } from './util.ts';
+import { queryClient } from './server/client.ts';
+import { mediaNow, mediaQuery } from './server/media.ts';
+import { request, withJson } from './server/request.ts';
+import { errMsg } from './util.ts';
+import { followDepthJobs } from './app/depthJobs.ts';
 import { reportProblem } from './app/notices.ts';
 import {
   BASE_PARTICLES,
@@ -65,8 +70,8 @@ interface Runtime {
   engine: Engine | null;
   targets: Targets | null;
   compiled: Compiled | null;
-  canvas: HTMLCanvasElement | null;
-  audio: HTMLAudioElement | null;
+  readonly canvas: HTMLCanvasElement;
+  readonly audio: HTMLAudioElement;
   rendering: boolean;
   needDraw: boolean;
   lastProject: Project | null;
@@ -85,8 +90,8 @@ export const runtime: Runtime = {
   engine: null,
   targets: null,
   compiled: null,
-  canvas: null,
-  audio: null,
+  canvas: document.createElement('canvas'),
+  audio: new Audio(),
   rendering: false,
   needDraw: true,
   lastProject: null,
@@ -104,9 +109,8 @@ export const runtime: Runtime = {
       });
   },
   async still(t, n, { w, h, ...opts } = {}) {
-    const engine = runtime.engine;
-    const canvas = runtime.canvas;
-    if (!engine || !canvas || runtime.rendering) return 0;
+    const { engine, canvas } = runtime;
+    if (!engine || runtime.rendering) return 0;
     const half = halfSize(currentFormat());
     const giveBack = borrowEngine(engine, w ?? half[0], h ?? half[1]);
     try {
@@ -149,30 +153,64 @@ function borrowEngine(engine: Engine, w: number, h: number): () => void {
   };
 }
 
-export async function startRuntime(canvas: HTMLCanvasElement, audio: HTMLAudioElement) {
-  runtime.canvas = canvas;
-  runtime.audio = audio;
-  const engine = createEngine(canvas);
+function startRuntime() {
+  const engine = createEngine(runtime.canvas);
   sizePreview(engine, currentFormat());
   runtime.engine = engine;
   const { setStatus, setUnreadable } = useStudio.getState();
-  runtime.targets = createTargets(engine, { onStatus: setStatus, onUnreadable: setUnreadable });
-  syncProject(true);
+  runtime.targets = createTargets(engine, {
+    onStatus: setStatus,
+    onUnreadable: setUnreadable,
+    onBuilt: () => {
+      runtime.needDraw = true;
+    },
+  });
+  enterOpenProject();
   recompileOnEdits();
-  useStudio.subscribe((s, prev) => {
-    if (s.media === prev.media) return;
-    setMedia(s.media);
-    const cameOrWent = [...onlyIn(s.media, prev.media), ...onlyIn(prev.media, s.media)];
+  followMedia();
+  followDepthJobs(invalidateMedia);
+  requestAnimationFrame(loop);
+}
+
+export function showPreviewIn(place: HTMLElement) {
+  place.append(runtime.canvas);
+  try {
+    if (!runtime.engine) startRuntime();
+  } catch (e) {
+    useStudio.getState().setError(`The preview cannot start: ${errMsg(e)}`);
+  }
+  runtime.needDraw = true;
+  return () => runtime.canvas.remove();
+}
+
+function followMedia() {
+  let known = mediaNow();
+  new QueryObserver(queryClient, mediaQuery).subscribe(({ data: media = known }) => {
+    if (media === known) return;
+    const cameOrWent = [...onlyIn(media, known), ...onlyIn(known, media)];
+    known = media;
+    setMedia(media);
     if (cameOrWent.length) invalidateMedia(cameOrWent);
   });
-  requestAnimationFrame(loop);
+}
+
+function enterOpenProject() {
+  const project = useStudio.getState().project;
+  if (!project) return;
+  if (runtime.audio.getAttribute('src') !== SONG.audio) runtime.audio.src = SONG.audio;
+  if (runtime.targets) forgetVideos(runtime.targets.keepOnly(subjectsOf(project)));
+  syncProject(true);
 }
 
 function recompileOnEdits() {
   let compileQueued = false;
   let lastCompileAt = 0;
-  useStudio.subscribe(s => {
-    if (s.project === runtime.lastProject) return;
+  useStudio.subscribe((s, prev) => {
+    if (s.opening !== prev.opening) {
+      enterOpenProject();
+      return;
+    }
+    if (!s.project || s.project === runtime.lastProject) return;
     const inBurst = performance.now() < runtime.interactUntil;
     markInteraction();
     if (compileQueued) return;
@@ -189,34 +227,42 @@ function recompileOnEdits() {
 }
 
 function syncProject(force = false) {
-  const s = useStudio.getState();
-  const p = s.project;
+  const p = useStudio.getState().project;
   const targets = runtime.targets;
   if (!p || !targets || (!force && p === runtime.lastProject)) return;
-  setMedia(s.media);
+  setMedia(mediaNow());
   setTargetAccent(p.meta.accent.rgb);
   const recoloured = runtime.lastProject?.meta.accent.hex !== p.meta.accent.hex;
   runtime.lastProject = p;
   if (runtime.engine && !runtime.rendering) sizePreview(runtime.engine, p.format);
   runtime.compiled = compile(p, force ? null : runtime.compiled);
   runtime.needDraw = true;
-  const ids = new Set(clipSubjects(p));
-  if (p.emitters.some(e => e.type === 'logo' && e.enabled !== false)) ids.add(LOGO_EMITTER_SUBJECT);
+  const ids = subjectsOf(p);
   targets.drop(Object.keys(targets.gpuTargets).filter(id => isElementSubject(id) && (recoloured || !ids.has(id))));
-  if ([...ids].some(id => !targets.gpuTargets[id]))
-    void targets.ensureAll([...ids]).then(() => {
-      runtime.needDraw = true;
-    });
+  void targets.ensureAll(fromPlayhead(p, [...ids]));
 }
 const clipSubjects = (p: Project) => ['nebula', ...p.clips.map(c => c.subject)];
+function subjectsOf(p: Project) {
+  const drawsLogo = p.emitters.some(e => e.type === 'logo' && e.enabled !== false);
+  return new Set(drawsLogo ? [...clipSubjects(p), LOGO_EMITTER_SUBJECT] : clipSubjects(p));
+}
+function fromPlayhead(p: Project, subjects: string[]) {
+  const bar = tBar(usePlay.getState().t);
+  const barsAway = ({ start, end }: Clip) => Math.max(start - bar, bar - end, 0);
+  const nearest = (subject: string) =>
+    Math.min(...p.clips.filter(clip => clip.subject === subject).map(barsAway), Number.MAX_VALUE);
+  return subjects.sort((a, b) => nearest(a) - nearest(b));
+}
 
 const onlyIn = (media: MediaItem[], other: MediaItem[]) =>
   media.filter(item => !other.some(entry => entry.id === item.id)).map(item => item.id);
 
-export const invalidateMedia = (ids: string[]) => {
+const invalidateMedia = (ids: string[]) => {
   forgetVideos(ids);
   const targets = runtime.targets;
-  if (targets) targets.drop(Object.keys(targets.gpuTargets).filter(subject => ids.some(id => usesMedia(subject, id))));
+  const project = useStudio.getState().project;
+  if (targets && project)
+    targets.drop([...subjectsOf(project)].filter(subject => ids.some(id => usesMedia(subject, id))));
   syncProject(true);
 };
 
@@ -226,10 +272,10 @@ const markInteraction = () => {
 };
 function loop() {
   const play = usePlay.getState();
-  if (play.playing && runtime.audio) followAudio(play, runtime.audio);
+  if (play.playing) followAudio(play, runtime.audio);
   const interacting = !play.playing && performance.now() < runtime.interactUntil;
   if (!interacting && runtime.draftShown) runtime.needDraw = true;
-  if (play.playing || runtime.needDraw) drawPreview(interacting);
+  if (runtime.canvas.isConnected && (play.playing || runtime.needDraw)) drawPreview(interacting);
   requestAnimationFrame(loop);
 }
 function followAudio(play: PlayState, audio: HTMLAudioElement) {
@@ -297,7 +343,7 @@ usePlay.subscribe((s, prev) => {
 export function setPlaying(on: boolean) {
   const play = usePlay.getState();
   const audio = runtime.audio;
-  if (on === play.playing || !audio) return;
+  if (on === play.playing) return;
   if (on) {
     audio.currentTime = play.t;
     audio
@@ -321,7 +367,7 @@ export function setPlaying(on: boolean) {
 export function seek(t: number) {
   const play = usePlay.getState();
   play.setT(t);
-  if (play.playing && runtime.audio) runtime.audio.currentTime = clamp(t, 0, DUR - 0.01);
+  if (play.playing) runtime.audio.currentTime = clamp(t, 0, DUR - 0.01);
   runtime.needDraw = true;
 }
 
@@ -337,7 +383,7 @@ function pauseAllVideos(targets: Targets) {
 function previewVideos(t: number, engine: Engine, targets: Targets, compiled: Compiled): boolean {
   let seeking = false;
   const on = shownSubjects(compiled, t);
-  const media = useStudio.getState().media;
+  const media = mediaNow();
   const playing = usePlay.getState().playing;
   for (const id in targets.gpuTargets) {
     const g = targets.gpuTargets[id];
@@ -373,7 +419,7 @@ function holdVideoAt(el: HTMLVideoElement, vt: number): boolean {
 async function seekVideos(t: number) {
   const { engine, targets, compiled } = runtime;
   if (!engine || !targets || !compiled) return;
-  const media = useStudio.getState().media;
+  const media = mediaNow();
   const showFrame = async (id: string) => {
     const el = targets.gpuTargets[id]?.video?.el;
     if (!el) return;
@@ -464,8 +510,8 @@ async function uploadJpegFrame(f: number, blob: Blob) {
 }
 
 export async function measureRender(opts: RenderOptions, t: number): Promise<number | null> {
-  const { engine, targets, compiled, canvas } = runtime;
-  if (runtime.rendering || !engine || !targets || !compiled || !canvas) return null;
+  const { engine, targets, compiled } = runtime;
+  if (runtime.rendering || !engine || !targets || !compiled) return null;
   setPlaying(false);
   const giveBack = borrowEngine(engine, opts.w, opts.h);
   try {
@@ -495,7 +541,7 @@ export async function renderRange(
   onProgress?: (p: RenderProgress) => void,
 ): Promise<RenderState | null> {
   const { engine, targets, canvas, compiled: C0 } = runtime;
-  if (runtime.rendering || !engine || !targets || !canvas || !C0) return null;
+  if (runtime.rendering || !engine || !targets || !C0) return null;
   setPlaying(false);
   const { fps, sub, w, h, count, name, passes = 1, output = 'h264' } = opts;
   const master = output === 'prores';
@@ -510,14 +556,9 @@ export async function renderRange(
   try {
     await targets.ensureAll([...new Set(clipSubjects(C0.project))]);
     if (master) {
-      await serverJson(
-        await fetch(SERVER.masterStart, {
-          method: 'POST',
-          body: JSON.stringify({ w, h, fps, t0, t1, name, fade, song: SONG.id }),
-        }),
-      );
+      await request(SERVER.masterStart, withJson('POST', { w, h, fps, t0, t1, name, fade, song: SONG.id }));
       streaming = true;
-    } else await serverJson(await fetch(SERVER.clearFrames, { method: 'POST' }));
+    } else await request(SERVER.clearFrames, { method: 'POST' });
     for (let f = 0; f < total; f++) {
       if (render.stop) throw new Error('stopped');
       const t = t0 + f / fps;
@@ -527,7 +568,7 @@ export async function renderRange(
       if (engine.gl.isContextLost())
         throw new Error('the GPU reset (WebGL context lost): reload the studio and render again');
       if (master) {
-        await serverJson(await fetch(SERVER.masterFrame, { method: 'PUT', body: new Blob([engine.readFrame16()]) }));
+        await request(SERVER.masterFrame, { method: 'PUT', body: new Blob([engine.readFrame16()]) });
       } else await uploadJpegFrame(f, await jpegOf(canvas, 0.94));
       render.done = f + 1;
       onProgress?.(progressAfter(f + 1, total, started));
@@ -535,18 +576,17 @@ export async function renderRange(
     onProgress?.({ done: total, total, encoding: true });
     if (master) {
       streaming = false;
-      const r = await serverJson<{ path?: string; delivery?: string; delivery_error?: string }>(
-        await fetch(SERVER.masterFinish, { method: 'POST', body: JSON.stringify({ delivery: true }) }),
+      const r = await request<{ path?: string; delivery?: string; delivery_error?: string }>(
+        SERVER.masterFinish,
+        withJson('POST', { delivery: true }),
       );
       render.file = r.path;
       render.delivery = r.delivery;
       if (r.delivery_error) throw new Error('the master is done, but the MP4 copy failed: ' + r.delivery_error);
     } else {
-      const r = await serverJson<{ path?: string }>(
-        await fetch(SERVER.encode, {
-          method: 'POST',
-          body: JSON.stringify({ t0, t1, fps, name, fade, song: SONG.id }),
-        }),
+      const r = await request<{ path?: string }>(
+        SERVER.encode,
+        withJson('POST', { t0, t1, fps, name, fade, song: SONG.id }),
       );
       render.file = r.path;
     }

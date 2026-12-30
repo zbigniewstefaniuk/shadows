@@ -1,16 +1,11 @@
-import { IMPORT_EXTENSIONS, SERVER } from '../constants.ts';
-import type { SongMap } from '../model/song.ts';
-import type { MediaItem } from '../model/types.ts';
+import { IMPORT_EXTENSIONS } from '../constants.ts';
+import { uploadMedia } from '../server/media.ts';
+import { uploadSong } from '../server/songs.ts';
 import { studio } from '../store.ts';
-import { errMsg, serverJson } from '../util.ts';
+import { errMsg } from '../util.ts';
 import { notices, reportProblem } from './notices.ts';
-import { fetchSongs } from './useBootProject.ts';
 
 type ImportKind = keyof typeof IMPORT_EXTENSIONS;
-interface MediaReply {
-  media: MediaItem[];
-  entry: MediaItem;
-}
 
 const IMPORT_KINDS = Object.keys(IMPORT_EXTENSIONS) as ImportKind[];
 const USABLE_FILES = IMPORT_KINDS.map(kind => `${kind}s (${IMPORT_EXTENSIONS[kind].join(', ')})`).join(', ');
@@ -23,15 +18,6 @@ function kindOf(file: File): ImportKind {
   const kind = IMPORT_KINDS.find(name => IMPORT_EXTENSIONS[name].some(known => known === extension));
   if (!kind) throw new Error(`The studio can use ${USABLE_FILES}.`);
   return kind;
-}
-
-async function upload<T>(url: string, file: File): Promise<T> {
-  const response = await fetch(`${url}?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file }).catch(
-    () => {
-      throw new Error('The studio server is not answering. Start it, then import the file again.');
-    },
-  );
-  return serverJson<T>(response);
 }
 
 async function checkPhoto(file: File) {
@@ -61,33 +47,20 @@ async function checkVideo(file: File) {
 }
 
 async function importMedia(file: File) {
-  const { media, entry } = await upload<MediaReply>(SERVER.mediaUpload, file);
-  studio().setMedia(media);
+  const entry = await uploadMedia(file);
   studio().setView({ library: 'media' });
   studio().setStatus(`Imported ${entry.label}. Its AI depth is being made; until then it looks flat.`);
-}
-
-export async function uploadSong(file: File): Promise<SongMap> {
-  const song = await upload<SongMap>(SERVER.songUpload, file);
-  studio().setSongs(await fetchSongs());
-  return song;
 }
 
 async function importSong(file: File) {
   const song = await uploadSong(file);
   const sections = song.sections.length;
-  const notice = notices.add({
+  notices.add({
     type: 'done',
     title: `Imported ${song.name}`,
     description: `${song.bpm} BPM, ${sections} ${sections === 1 ? 'section' : 'sections'}. A song belongs to a project, so start one on it.`,
     timeout: 0,
-    actionProps: {
-      children: 'New project with this song',
-      onClick: () => {
-        notices.close(notice);
-        studio().setScreen({ kind: 'newProject', songId: song.id });
-      },
-    },
+    data: { songId: song.id },
   });
 }
 

@@ -1,15 +1,20 @@
 import { AlertDialog } from '@base-ui/react/alert-dialog';
-import { currentProject, studio, useProject } from '../store.ts';
-import { overwriteOtherWindow, takeOtherWindow } from '../store/persistence.ts';
-import { errMsg } from '../util.ts';
-
-const keepThisWindow = () =>
-  overwriteOtherWindow(currentProject()).catch((e: unknown) =>
-    studio().setStatus(`This window's version was not saved yet (${errMsg(e)}).`),
-  );
+import { useMutation } from '@tanstack/react-query';
+import { reopenProject } from '../app/openProject.ts';
+import { currentProject, useProject } from '../store.ts';
+import { overwriteOtherWindow } from '../store/persistence.ts';
 
 export function OtherWindowDialog() {
   const name = useProject(p => p.meta.name);
+  const keepThis = useMutation({
+    mutationFn: () => overwriteOtherWindow(currentProject()),
+    meta: { doing: 'Saving…', failed: "This window's version was not saved yet" },
+  });
+  const takeNewer = useMutation({
+    mutationFn: reopenProject,
+    meta: { doing: 'Loading…', failed: 'The newer version was not loaded' },
+  });
+  const busy = keepThis.isPending || takeNewer.isPending;
   return (
     <AlertDialog.Root open>
       <AlertDialog.Portal>
@@ -21,10 +26,10 @@ export function OtherWindowDialog() {
             stays in Versions.
           </AlertDialog.Description>
           <div className="actions">
-            <button className="tb" onClick={() => void keepThisWindow()}>
+            <button className="tb" disabled={busy} onClick={() => keepThis.mutate()}>
               Keep this window's version
             </button>
-            <button className="tb prominent" autoFocus onClick={takeOtherWindow}>
+            <button className="tb prominent" autoFocus disabled={busy} onClick={() => takeNewer.mutate()}>
               Load the newer version
             </button>
           </div>

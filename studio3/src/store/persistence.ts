@@ -1,32 +1,21 @@
 import {
   ANY_REVISION,
   AUTOSAVE_DELAY_MS,
-  PROJECT_STORAGE_KEY,
   RECENT_PROJECTS_KEY,
   RECENT_PROJECTS_MAX,
   SAVE_RETRY_MS,
-  SESSION_STARTED_KEY,
   STALE_REVISION_STATUS,
 } from '../constants.ts';
 import type { Project } from '../model/types.ts';
-import { errMsg, ServerError } from '../util.ts';
-import { fetchProject, saveProject, survivesLeaving } from './projectServer.ts';
+import { fetchProject, saveProject, survivesLeaving } from '../server/projects.ts';
+import { ServerError } from '../server/request.ts';
+import { errMsg } from '../util.ts';
 
 export type SaveStatus =
   | { state: 'saved' }
   | { state: 'saving' }
   | { state: 'failed'; reason: string }
   | { state: 'conflict' };
-
-export const rememberedProjectId = () =>
-  sessionStorage.getItem(PROJECT_STORAGE_KEY) ?? localStorage.getItem(PROJECT_STORAGE_KEY);
-export function rememberProject(id: string) {
-  sessionStorage.setItem(PROJECT_STORAGE_KEY, id);
-  localStorage.setItem(PROJECT_STORAGE_KEY, id);
-}
-
-export const firstLoadOfSession = sessionStorage.getItem(SESSION_STARTED_KEY) === null;
-sessionStorage.setItem(SESSION_STARTED_KEY, '1');
 
 export function recentProjectIds(): string[] {
   try {
@@ -48,15 +37,14 @@ let pending: Project | null = null;
 let saveTimer = 0;
 let saving: Promise<void> = Promise.resolve();
 let connection: 'idle' | 'sending' = 'idle';
-let revision: string = ANY_REVISION;
 let status: SaveStatus = { state: 'saved' };
 let notify: (status: SaveStatus) => void = () => undefined;
+const revisions = new Map<string, string>();
+
+const revisionOf = ({ meta }: Project) => revisions.get(meta.id) ?? ANY_REVISION;
 
 export const onSaveStatus = (listener: (status: SaveStatus) => void) => {
   notify = listener;
-};
-export const openedAt = (opened: string) => {
-  revision = opened;
 };
 function setStatus(next: SaveStatus) {
   status = next;
@@ -70,7 +58,7 @@ function saveAfter(delayMs: number) {
 async function store(project: Project) {
   connection = 'sending';
   try {
-    revision = await saveProject(project, revision);
+    revisions.set(project.meta.id, await saveProject(project, revisionOf(project)));
     if (!pending) setStatus({ state: 'saved' });
   } catch (e) {
     pending ??= project;
@@ -100,17 +88,27 @@ export function persist(project: Project) {
   saveAfter(AUTOSAVE_DELAY_MS);
 }
 
+export function startFrom(id: string, revision: string) {
+  if (pending?.meta.id === id) pending = null;
+  saving = saving.catch(() => undefined);
+  revisions.set(id, revision);
+  if (pending) void flushSave().catch(() => undefined);
+  else setStatus({ state: 'saved' });
+}
+
 const allSaved = () => pending === null && connection === 'idle' && status.state === 'saved';
+
+export const isNewerThanOpen = (id: string, revision: string) => allSaved() && revisions.get(id) !== revision;
 
 export async function lookForOtherWindow(id: string) {
   if (!allSaved()) return;
-  const known = revision;
+  const known = revisions.get(id);
   const stored = await fetchProject(id);
-  if (allSaved() && revision === known && stored.revision !== known) setStatus({ state: 'conflict' });
+  if (revisions.get(id) === known && isNewerThanOpen(id, stored.revision)) setStatus({ state: 'conflict' });
 }
 
 export function overwriteOtherWindow(project: Project): Promise<void> {
-  revision = ANY_REVISION;
+  revisions.set(project.meta.id, ANY_REVISION);
   setStatus({ state: 'saving' });
   pending = project;
   return flushSave();
@@ -119,27 +117,10 @@ export function overwriteOtherWindow(project: Project): Promise<void> {
 export function savedBeforeLeaving(): boolean {
   if (status.state === 'conflict') return pending === null;
   if (!pending) return status.state !== 'failed';
-  saveProject(pending, connection === 'sending' ? ANY_REVISION : revision).then(
-    saved => {
-      revision = saved;
-    },
+  const project = pending;
+  saveProject(project, connection === 'sending' ? ANY_REVISION : revisionOf(project)).then(
+    saved => revisions.set(project.meta.id, saved),
     () => undefined,
   );
-  return status.state !== 'failed' && survivesLeaving(pending);
-}
-
-export function takeOtherWindow() {
-  pending = null;
-  location.reload();
-}
-
-export async function reloadStudio() {
-  await flushSave();
-  location.reload();
-}
-
-export async function openProject(id: string) {
-  await flushSave();
-  rememberProject(id);
-  location.reload();
+  return status.state !== 'failed' && survivesLeaving(project);
 }

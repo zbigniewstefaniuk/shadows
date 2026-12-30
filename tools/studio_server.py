@@ -18,7 +18,7 @@ import urllib.parse
 import zlib
 
 APP_NAME = "Particle Studio"
-ROOT = FRAMES = ""
+ROOT = FRAMES = APP_DIR = ""
 MEDIA_JSON = MEDIA_DIR = SONGS_DIR = PROJECTS_DIR = IMPORTS_JSON = RENDERS = ""
 DEPTH_PY = os.environ.get("WYHI_DEPTH_PY", r"D:\depth-ai\venv\Scripts\python.exe")
 DEPTH_TOOL = ANALYSE_PY = ""
@@ -42,6 +42,9 @@ PROJECT_VERSION = 3
 VERSION_GAP_S = 600
 ANY_REVISION = "*"
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
+PUBLIC_DIRS = {"assets", "frames", "renders"}
+BUILT_DIR = "app"
+OLD_APP_URL = "/studio3/"
 USAGE = "usage: python -I studio_server.py <film_dir> <frames_dir> <port>"
 
 
@@ -52,10 +55,12 @@ class HttpError(Exception):
 
 
 def configure(argv: list[str]) -> int:
-    global ROOT, FRAMES, MEDIA_JSON, MEDIA_DIR, SONGS_DIR, PROJECTS_DIR, IMPORTS_JSON, RENDERS, DEPTH_TOOL, ANALYSE_PY
+    global ROOT, FRAMES, APP_DIR, MEDIA_JSON, MEDIA_DIR, SONGS_DIR, PROJECTS_DIR, IMPORTS_JSON, RENDERS
+    global DEPTH_TOOL, ANALYSE_PY
     if len(argv) != 4:
         sys.exit(USAGE)
     ROOT, FRAMES = os.path.abspath(argv[1]), os.path.abspath(argv[2])
+    APP_DIR = os.path.join(ROOT, "studio3", "dist")
     MEDIA_JSON = os.path.join(ROOT, "assets", "media.json")
     MEDIA_DIR = os.path.join(ROOT, "assets", "media")
     SONGS_DIR = os.path.join(ROOT, "assets", "songs")
@@ -797,31 +802,44 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 if code >= 400:
                     self.close_connection = True
                 return self._json(code, obj)
-        if self.command in ("GET", "HEAD"):
-            return super().do_GET() if self.command == "GET" else super().do_HEAD()
-        self.close_connection = True
-        return self._json(404, {"error": "unknown"})
+        if self.command not in ("GET", "HEAD") or path.startswith("/api/"):
+            self.close_connection = True
+            return self._json(404, {"error": "unknown"})
+        if path.startswith(OLD_APP_URL):
+            return self.redirect("/")
+        return super().do_GET() if self.command == "GET" else super().do_HEAD()
 
     do_GET = do_HEAD = do_PUT = do_POST = do_PATCH = do_DELETE = dispatch
 
+    def redirect(self, url: str) -> None:
+        self.send_response(302)
+        self.send_header("Location", url)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def translate_path(self, path):
+        found = super().translate_path(path)
+        inside = os.path.relpath(found, ROOT)
+        folder = inside.split(os.sep)[0]
+        if folder in PUBLIC_DIRS:
+            return found
+        is_page = folder != BUILT_DIR and not os.path.splitext(inside)[1]
+        return os.path.join(APP_DIR, "index.html" if is_page or inside == os.curdir else inside)
+
     def send_head(self):
         self._range = None
-        url = urllib.parse.urlsplit(self.path).path
-        self._cache = (
-            "public, max-age=31536000, immutable"
-            if url.startswith("/studio3/dist/assets/")
-            else "no-store"
-            if url.startswith(("/frames/", "/renders/"))
-            else "no-cache"
-        )
+        self._cache = "no-store"
         path = self.translate_path(self.path)
-        if not os.path.isfile(path):
-            return super().send_head()
         try:
             f = open(path, "rb")
         except OSError:
             self.send_error(404, "File not found")
             return None
+        url = urllib.parse.urlsplit(self.path).path
+        if url.startswith(f"/{BUILT_DIR}/"):
+            self._cache = "public, max-age=31536000, immutable"
+        elif not url.startswith(("/frames/", "/renders/")):
+            self._cache = "no-cache"
         try:
             st = os.fstat(f.fileno())
             size = st.st_size
@@ -1278,7 +1296,7 @@ def main() -> None:
                 sys.exit(f"port {port} is in use: is the studio already running? ({e})")
             time.sleep(0.5)
     threading.Thread(target=depth_worker, daemon=True).start()
-    print(f"studio server on http://127.0.0.1:{port}/studio3/dist/index.html", flush=True)
+    print(f"studio server on http://127.0.0.1:{port}/", flush=True)
     httpd.serve_forever()
 
 

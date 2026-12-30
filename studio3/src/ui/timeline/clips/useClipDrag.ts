@@ -1,6 +1,7 @@
 import { DRAG_START_DISTANCE } from '../../../constants.ts';
 import { clipLabel } from '../../../model/elements.ts';
 import type { Clip } from '../../../model/types.ts';
+import { mediaNow } from '../../../server/media.ts';
 import { currentProject, studio } from '../../../store.ts';
 import { captureDrag } from '../pointer.ts';
 import { clipDropAt, type ClipDrop } from './clipDrop.ts';
@@ -14,7 +15,7 @@ interface ClipLift {
 function dropText(drop: ClipDrop | null): string {
   if (!drop) return 'Onto a clip: swap · between clips: move';
   const { clips } = currentProject();
-  const nameOf = (clip: Clip) => clipLabel(clip.subject, studio().media);
+  const nameOf = (clip: Clip) => clipLabel(clip.subject, mediaNow());
   if (drop.kind === 'swap')
     return clips
       .filter(clip => clip.id === drop.id)

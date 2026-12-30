@@ -2,20 +2,19 @@ import { useEffect } from 'react';
 import { playState, studio } from '../store.ts';
 import { rememberLayout, rememberPlace } from '../store/viewMemory.ts';
 
-function remember() {
+export function rememberView() {
   const { project, view, selection } = studio();
-  if (!project) return;
   rememberLayout(view);
-  rememberPlace(project.meta.id, playState().t, view, selection);
+  if (project) rememberPlace(project.meta.id, playState().t, view, selection);
 }
 
 export function useRememberedView() {
   useEffect(() => {
-    window.addEventListener('pagehide', remember);
-    document.addEventListener('visibilitychange', remember);
+    window.addEventListener('pagehide', rememberView);
+    document.addEventListener('visibilitychange', rememberView);
     return () => {
-      window.removeEventListener('pagehide', remember);
-      document.removeEventListener('visibilitychange', remember);
+      window.removeEventListener('pagehide', rememberView);
+      document.removeEventListener('visibilitychange', rememberView);
     };
   }, []);
 }

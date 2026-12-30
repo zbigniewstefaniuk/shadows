@@ -1,4 +1,8 @@
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState, useRef } from 'react';
+import { spotAt } from '../../model/arrange.ts';
+import { tBar } from '../../model/song.ts';
+import { jobsQuery, remakeDepth, useMedia } from '../../server/media.ts';
 import { currentProject, playState, studio, useStudio } from '../../store.ts';
 import { Icon, icons } from '../controls/icons.tsx';
 import { ContextMenu, type MenuEntry } from '../controls/ContextMenu.tsx';
@@ -8,47 +12,19 @@ import { MediaDialog, type MediaAsk } from './MediaDialog.tsx';
 import { MediaTile } from './MediaTile.tsx';
 import { useAssign } from './useAssign.ts';
 
-interface MediaReply {
-  media?: MediaItem[];
-  error?: string;
-}
-import { SERVER } from '../../constants.ts';
-import { spotAt } from '../../model/arrange.ts';
-import { tBar } from '../../model/song.ts';
-
 export function MediaTab() {
-  const media = useStudio(s => s.media);
-  const jobs = useStudio(s => s.jobs);
-  const setMedia = useStudio(s => s.setMedia);
-  const setStatus = useStudio(s => s.setStatus);
+  const media = useMedia();
+  const { data: jobs } = useQuery(jobsQuery);
   const assign = useAssign();
   const importing = useStudio(s => s.importing);
   const fileInput = useRef<HTMLInputElement>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; m: MediaItem } | null>(null);
   const [ask, setAsk] = useState<MediaAsk | null>(null);
-  const rename = async (m: MediaItem, label: string) => {
-    const res = await fetch(`${SERVER.media}/${m.id}`, { method: 'PATCH', body: JSON.stringify({ label }) });
-    const reply = (await res.json()) as MediaReply;
-    if (res.ok && reply.media) setMedia(reply.media);
-    else setStatus(`Could not rename ${m.label}: ${reply.error || res.statusText}`);
-  };
-  const remove = async (m: MediaItem) => {
-    const res = await fetch(`${SERVER.media}/${m.id}`, { method: 'DELETE' });
-    const reply = (await res.json()) as MediaReply;
-    if (!res.ok || !reply.media) {
-      setStatus(`Could not remove ${m.label}: ${reply.error || res.statusText}`);
-      return;
-    }
-    setMedia(reply.media);
-    setStatus(`Removed ${m.label}. Its files are in assets/media/_removed.`);
-  };
-  const remakeDepth = async (m: MediaItem) => {
-    const res = await fetch(`${SERVER.media}/${m.id}/depth`, { method: 'POST' });
-    const reply = (await res.json()) as MediaReply;
-    setStatus(
-      res.ok ? `Making the AI depth for ${m.label} again…` : `Could not restart: ${reply.error || res.statusText}`,
-    );
-  };
+  const depth = useMutation({
+    mutationFn: ({ id }: MediaItem) => remakeDepth(id),
+    onSuccess: (_reply, { label }) => studio().setStatus(`Making the AI depth for ${label} again…`),
+    meta: { doing: 'Starting the AI depth…', failed: 'The AI depth was not started' },
+  });
   const insertAtPlayhead = (m: MediaItem) => {
     const spot = spotAt(currentProject().clips, tBar(playState().t), studio().view.snap);
     studio().insertPicture(m.id, spot);
@@ -59,8 +35,8 @@ export function MediaTab() {
     { label: 'Rename…', shortcut: 'Double-click the name', onClick: () => setAsk({ kind: 'rename', m }) },
     {
       label: m.type === 'video' ? 'Make AI depth (RGB-D) again' : 'Make AI depth again',
-      disabled: jobs[m.id] === 'queued' || jobs[m.id] === 'running',
-      onClick: () => void remakeDepth(m),
+      disabled: jobs?.[m.id] === 'queued' || jobs?.[m.id] === 'running',
+      onClick: () => depth.mutate(m),
     },
     '-',
     { label: 'Remove from library…', danger: true, onClick: () => setAsk({ kind: 'remove', m }) },
@@ -102,16 +78,16 @@ export function MediaTab() {
           <MediaTile
             key={m.id}
             item={m}
-            job={jobs[m.id]}
+            job={jobs?.[m.id]}
             onAssign={() => assign(m.id)}
             onRename={() => setAsk({ kind: 'rename', m })}
             onMenu={(x, y) => setMenu({ x, y, m })}
-            onRetryDepth={() => void remakeDepth(m)}
+            onRetryDepth={() => depth.mutate(m)}
           />
         ))}
       </div>
       {menu && <ContextMenu x={menu.x} y={menu.y} items={tileMenu(menu.m)} onClose={() => setMenu(null)} />}
-      {ask && <MediaDialog ask={ask} onClose={() => setAsk(null)} onRename={rename} onRemove={remove} />}
+      {ask && <MediaDialog ask={ask} onClose={() => setAsk(null)} />}
     </div>
   );
 }

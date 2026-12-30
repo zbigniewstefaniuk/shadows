@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react';
 import { Dialog } from '@base-ui/react/dialog';
-import { useProject, useStudio } from '../../store.ts';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { clipsUsing, otherUsesQuery, type MediaUse } from '../../app/mediaUses.ts';
 import type { MediaItem } from '../../model/types.ts';
-import { clipsUsing, otherProjectsUsing, type MediaUse } from '../../app/mediaUses.ts';
+import { removeMedia, renameMedia } from '../../server/media.ts';
+import { studio, useProject } from '../../store.ts';
 import { errMsg } from '../../util.ts';
 
 export interface MediaAsk {
@@ -10,68 +12,84 @@ export interface MediaAsk {
   m: MediaItem;
 }
 
-export function MediaDialog({
-  ask,
-  onClose,
-  onRename,
-  onRemove,
-}: {
-  ask: MediaAsk;
+interface AskProps {
+  item: MediaItem;
   onClose: () => void;
-  onRename: (m: MediaItem, label: string) => Promise<void>;
-  onRemove: (m: MediaItem) => Promise<void>;
-}) {
-  const { kind, m } = ask;
-  const [label, setLabel] = useState(m.label);
-  const [busy, setBusy] = useState(false);
-  const submit = async () => {
-    setBusy(true);
-    if (kind === 'rename') {
-      const trimmed = label.trim();
-      if (trimmed && trimmed !== m.label) await onRename(m, trimmed);
-    } else await onRemove(m);
-    onClose();
-  };
+}
+
+export function MediaDialog({ ask, onClose }: { ask: MediaAsk; onClose: () => void }) {
+  return ask.kind === 'rename' ? (
+    <RenameMedia item={ask.m} onClose={onClose} />
+  ) : (
+    <RemoveMedia item={ask.m} onClose={onClose} />
+  );
+}
+
+function RenameMedia({ item, onClose }: AskProps) {
+  const [label, setLabel] = useState(item.label);
+  const rename = useMutation({
+    mutationFn: (next: string) => renameMedia(item.id, next),
+    onSuccess: onClose,
+    meta: { doing: 'Renaming…', failed: `${item.label} was not renamed` },
+  });
   return (
-    <Dialog.Root
-      open
-      onOpenChange={open => {
-        if (!open && !busy) onClose();
-      }}
-    >
+    <Dialog.Root open onOpenChange={onClose}>
       <Dialog.Portal>
         <Dialog.Backdrop className="scrim" />
         <Dialog.Popup className="sheet">
-          <Dialog.Title className="sheet-title">{kind === 'rename' ? 'Rename' : `Remove “${m.label}”?`}</Dialog.Title>
+          <Dialog.Title className="sheet-title">Rename</Dialog.Title>
           <Dialog.Description className="sheet-desc">
-            {kind === 'rename'
-              ? 'The name shown in the library and on the timeline.'
-              : 'Its files move to assets/media/_removed, so nothing is lost.'}
+            The name shown in the library and on the timeline.
           </Dialog.Description>
-          {kind === 'rename' ? (
+          <form
+            onSubmit={e => {
+              e.preventDefault();
+              rename.mutate(label.trim());
+            }}
+          >
             <input
-              className="num"
+              className="num home-text"
+              aria-label="Name"
               autoFocus
               value={label}
               onChange={e => setLabel(e.target.value)}
-              onKeyDown={e => {
-                if (e.key === 'Enter') void submit();
-              }}
-              style={{ width: '100%', textAlign: 'left', fontFamily: 'var(--font)' }}
             />
-          ) : (
-            <MediaUses mediaId={m.id} />
-          )}
+            <div className="actions">
+              <Dialog.Close className="tb">Cancel</Dialog.Close>
+              <button type="submit" className="tb prominent" disabled={rename.isPending || !label.trim()}>
+                Rename
+              </button>
+            </div>
+          </form>
+        </Dialog.Popup>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+function RemoveMedia({ item, onClose }: AskProps) {
+  const remove = useMutation({
+    mutationFn: () => removeMedia(item.id),
+    onSuccess: () => {
+      studio().setStatus(`Removed ${item.label}. Its files are in assets/media/_removed.`);
+      onClose();
+    },
+    meta: { doing: `Removing ${item.label}…`, failed: `${item.label} was not removed` },
+  });
+  return (
+    <Dialog.Root open onOpenChange={onClose}>
+      <Dialog.Portal>
+        <Dialog.Backdrop className="scrim" />
+        <Dialog.Popup className="sheet">
+          <Dialog.Title className="sheet-title">Remove “{item.label}”?</Dialog.Title>
+          <Dialog.Description className="sheet-desc">
+            Its files move to assets/media/_removed, so nothing is lost.
+          </Dialog.Description>
+          <MediaUses mediaId={item.id} />
           <div className="actions">
-            <button className="tb" disabled={busy} onClick={onClose}>
-              Cancel
-            </button>
-            <button
-              className={'tb prominent' + (kind === 'remove' ? ' danger' : '')}
-              disabled={busy}
-              onClick={() => void submit()}
-            >
-              {kind === 'rename' ? 'Rename' : busy ? 'Removing…' : 'Remove'}
+            <Dialog.Close className="tb">Cancel</Dialog.Close>
+            <button className="tb prominent danger" disabled={remove.isPending} onClick={() => remove.mutate()}>
+              {remove.isPending ? 'Removing…' : 'Remove'}
             </button>
           </div>
         </Dialog.Popup>
@@ -81,31 +99,14 @@ export function MediaDialog({
 }
 
 function MediaUses({ mediaId }: { mediaId: string }) {
-  const current = useProject(p => p);
-  const media = useStudio(s => s.media);
-  const [others, setOthers] = useState<MediaUse[] | null>(null);
-  const [failure, setFailure] = useState('');
-  const { id: openId, name } = current.meta;
-  useEffect(() => {
-    let cancelled = false;
-    otherProjectsUsing(mediaId, openId, media).then(
-      uses => {
-        if (!cancelled) setOthers(uses);
-      },
-      (e: unknown) => {
-        if (!cancelled) setFailure(errMsg(e));
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [mediaId, openId, media]);
+  const { meta, clips } = useProject(p => p);
+  const others = useQuery(otherUsesQuery(mediaId, meta.id));
   const here: MediaUse = {
-    projectId: openId,
-    name: `${name} (open now)`,
-    clipCount: clipsUsing(current.clips, mediaId),
+    projectId: meta.id,
+    name: `${meta.name} (open now)`,
+    clipCount: clipsUsing(clips, mediaId),
   };
-  const uses = [here, ...(others ?? [])].filter(use => use.clipCount > 0);
+  const uses = [here, ...(others.data ?? [])].filter(use => use.clipCount > 0);
   return (
     <div className="media-uses">
       {uses.length > 0 && (
@@ -120,9 +121,11 @@ function MediaUses({ mediaId }: { mediaId: string }) {
           </ul>
         </>
       )}
-      {others?.length === 0 && !uses.length && <p>No project uses it.</p>}
-      {!others && !failure && <p>Checking your other projects…</p>}
-      {failure && <p className="media-uses-failed">Could not check your other projects ({failure}).</p>}
+      {others.isSuccess && !uses.length && <p>No project uses it.</p>}
+      {others.isPending && <p>Checking your other projects…</p>}
+      {others.isError && (
+        <p className="media-uses-failed">Could not check your other projects ({errMsg(others.error)}).</p>
+      )}
     </div>
   );
 }

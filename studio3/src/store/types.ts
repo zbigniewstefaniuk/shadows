@@ -4,16 +4,13 @@ import type { EmitterPreset } from '../model/project.ts';
 import type { EasePreset } from '../model/ease.ts';
 import type { ProjectOrder } from '../model/projectList.ts';
 import type { SnapTarget } from '../model/snapping.ts';
-import type { SongMap } from '../model/song.ts';
 import type {
   Clip,
   Emitter,
   FallOff,
   Interp,
-  Jobs,
   Key,
   KeyShape,
-  MediaItem,
   ParamValue,
   Project,
   Selection,
@@ -88,21 +85,13 @@ export type ClipPatch = Partial<Omit<Clip, 'id' | 'trans'>> & { trans?: Partial<
 export type MotionPreset = 'spin-left' | 'spin-right' | 'whip' | 'swing' | 'tilt' | 'push' | 'reset';
 export type PasteWhat = 'value' | 'ease' | 'both';
 
-export type Screen =
-  | { kind: 'editor' }
-  | { kind: 'projects' }
-  | { kind: 'newProject'; songId: string }
-  | { kind: 'versions' };
 export type ImportState = { state: 'idle' } | { state: 'working'; fileName: string };
 
 export interface EditorSlice {
-  screen: Screen;
+  opening: number;
   project: Project | null;
-  media: MediaItem[];
-  songs: SongMap[];
   importing: ImportState;
   unreadable: Record<string, string>;
-  jobs: Jobs;
   status: string;
   error: string;
   save: SaveStatus;
@@ -112,16 +101,13 @@ export interface EditorSlice {
   drag: DragReadout | null;
 
   setDrag(d: DragReadout | null): void;
-  init(project: Project, media: MediaItem[], songs: SongMap[], place: Place): void;
-  setScreen(screen: Screen): void;
-  setSongs(songs: SongMap[]): void;
+  open(project: Project, place: Place): void;
+  close(): void;
   setImporting(importing: ImportState): void;
   setUnreadable(subject: string, reason: string | null): void;
   setStatus(s: string): void;
   setError(e: string): void;
   setView(patch: Partial<View>): void;
-  setMedia(media: MediaItem[]): void;
-  setJobs(jobs: Jobs): void;
   select(kind: 'clip' | 'emitter', id: string): void;
   setFocusParam(path: string): void;
 }
@@ -135,7 +121,6 @@ export interface HistorySlice {
   edit(fn: (p: Project) => void, tag?: string | null): void;
   undo(): void;
   redo(): void;
-  replace(p: Project, keepHistory?: boolean): void;
 }
 
 export interface ParamsSlice {

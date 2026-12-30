@@ -19,8 +19,6 @@ export interface KeyClick {
   readonly drag: boolean;
 }
 
-export const addsToSelection = (e: Modifiers) => e.shiftKey || e.ctrlKey || e.metaKey;
-
 export function clickKey(selectedIds: string[], id: string, e: Modifiers): KeyClick {
   const selected = selectedIds.includes(id);
   if (e.ctrlKey || e.metaKey)

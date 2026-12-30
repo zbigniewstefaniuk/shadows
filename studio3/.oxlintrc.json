@@ -38,5 +38,5 @@
       }
     ]
   },
-  "ignorePatterns": ["dist/**", "node_modules/**"]
+  "ignorePatterns": ["dist/**", "node_modules/**", "src/routeTree.gen.ts"]
 }

@@ -6,6 +6,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { Checkbox } from '@base-ui/react/checkbox';
+import { useMedia } from '../../server/media.ts';
 import { useStudio, useProject, usePlay, playState, currentProject } from '../../store.ts';
 import { runtime, seek, setPlaying } from '../../runtime.ts';
 import { videoTime } from '../../engine/bridge.ts';
@@ -100,7 +101,7 @@ function createFramePainter(video: HTMLVideoElement, canvas: HTMLCanvasElement) 
 
 function NowMarker({ clip, item, duration }: { clip: Clip; item: MediaItem; duration: number }) {
   const t = usePlay(s => Math.round(s.t * 15) / 15);
-  const media = useStudio(s => s.media);
+  const media = useMedia();
   const compiled = runtime.compiled;
   const inClip = t >= barT(clip.start) - BAR && t < barT(clip.end);
   if (!compiled || !inClip) return null;

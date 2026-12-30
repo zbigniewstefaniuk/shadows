@@ -1,26 +1,30 @@
 import { clamp } from '../model/song.ts';
+import { columnMin, rowMin } from './slidingMin.ts';
+
+const RANGE_LIMIT = 2;
+const NOT_A_MEMBER = 9;
 
 type Membership = (index: number) => boolean;
 
 export function blur121(source: Float32Array, width: number, height: number, channels: number): Float32Array {
   const temp = new Float32Array(source.length);
   const out = new Float32Array(source.length);
-  for (let y = 0; y < height; y++)
-    for (let x = 0; x < width; x++) {
-      const center = (y * width + x) * channels;
-      const left = (y * width + Math.max(0, x - 1)) * channels;
-      const right = (y * width + Math.min(width - 1, x + 1)) * channels;
-      for (let c = 0; c < channels; c++)
-        temp[center + c] = (source[left + c] + 2 * source[center + c] + source[right + c]) * 0.25;
+  const stride = width * channels;
+  for (let y = 0; y < height; y++) {
+    const start = y * stride;
+    const end = start + stride;
+    for (let i = start; i < end; i++) {
+      const left = i - channels < start ? i : i - channels;
+      const right = i + channels < end ? i + channels : i;
+      temp[i] = (source[left] + 2 * source[i] + source[right]) * 0.25;
     }
-  for (let y = 0; y < height; y++)
-    for (let x = 0; x < width; x++) {
-      const center = (y * width + x) * channels;
-      const up = (Math.max(0, y - 1) * width + x) * channels;
-      const down = (Math.min(height - 1, y + 1) * width + x) * channels;
-      for (let c = 0; c < channels; c++)
-        out[center + c] = (temp[up + c] + 2 * temp[center + c] + temp[down + c]) * 0.25;
-    }
+  }
+  for (let y = 0; y < height; y++) {
+    const start = y * stride;
+    const up = y > 0 ? -stride : 0;
+    const down = y < height - 1 ? stride : 0;
+    for (let i = start; i < start + stride; i++) out[i] = (temp[i + up] + 2 * temp[i] + temp[i + down]) * 0.25;
+  }
   return out;
 }
 
@@ -96,31 +100,6 @@ export function softenSteps(
     }
 }
 
-function directionalMin(
-  source: Float32Array,
-  width: number,
-  height: number,
-  radius: number,
-  dx: number,
-  dy: number,
-): Float32Array {
-  const out = new Float32Array(width * height);
-  for (let y = 0; y < height; y++)
-    for (let x = 0; x < width; x++) {
-      if (source[y * width + x] > 5) continue;
-      let minimum = 9;
-      for (let step = 1; step <= radius; step++) {
-        const xx = x + dx * step;
-        const yy = y + dy * step;
-        if (xx < 0 || xx >= width || yy < 0 || yy >= height) break;
-        const value = source[yy * width + xx];
-        if (value < minimum) minimum = value;
-      }
-      out[y * width + x] = minimum;
-    }
-  return out;
-}
-
 export function capThin(
   z: Float32Array,
   member: Membership,
@@ -132,11 +111,14 @@ export function capThin(
   const count = width * height;
   const values = new Float32Array(count);
   let moved = 0;
-  for (let k = 0; k < count; k++) values[k] = member(k) ? z[k] : 9;
-  const left = directionalMin(values, width, height, reach, -1, 0);
-  const right = directionalMin(values, width, height, reach, 1, 0);
-  const up = directionalMin(values, width, height, reach, 0, -1);
-  const down = directionalMin(values, width, height, reach, 0, 1);
+  for (let k = 0; k < count; k++) values[k] = member(k) ? z[k] : NOT_A_MEMBER;
+  const grid = { width, height };
+  const before = { from: -reach, to: -1 };
+  const after = { from: 1, to: reach };
+  const left = rowMin(values, grid, before);
+  const right = rowMin(values, grid, after);
+  const up = columnMin(values, grid, before);
+  const down = columnMin(values, grid, after);
   for (let k = 0; k < count; k++) {
     if (values[k] > 5) continue;
     const horizontal = left[k] < 5 && right[k] < 5 ? Math.max(left[k], right[k]) : 9;
@@ -152,38 +134,25 @@ export function capThin(
   return moved;
 }
 
+function negated(values: Float32Array): Float32Array {
+  const out = new Float32Array(values.length);
+  for (let k = 0; k < values.length; k++) out[k] = -values[k];
+  return out;
+}
+
 interface Range {
   min: Float32Array;
   max: Float32Array;
 }
 
 export function rangeFilter(source: Float32Array, width: number, height: number, radius: number): Range {
-  const count = width * height;
-  const rowMin = new Float32Array(count);
-  const rowMax = new Float32Array(count);
-  const min = new Float32Array(count).fill(2);
-  const max = new Float32Array(count).fill(-2);
-  for (let y = 0; y < height; y++)
-    for (let x = 0; x < width; x++) {
-      let low = 2;
-      let high = -2;
-      for (let j = Math.max(0, x - radius), end = Math.min(width - 1, x + radius); j <= end; j++) {
-        const value = source[y * width + j];
-        if (value < low) low = value;
-        if (value > high) high = value;
-      }
-      rowMin[y * width + x] = low;
-      rowMax[y * width + x] = high;
-    }
-  for (let y = 0; y < height; y++) {
-    const row = y * width;
-    for (let j = Math.max(0, y - radius), end = Math.min(height - 1, y + radius); j <= end; j++) {
-      const near = j * width;
-      for (let x = 0; x < width; x++) {
-        if (rowMin[near + x] < min[row + x]) min[row + x] = rowMin[near + x];
-        if (rowMax[near + x] > max[row + x]) max[row + x] = rowMax[near + x];
-      }
-    }
+  const grid = { width, height };
+  const around = { from: -radius, to: radius };
+  const min = columnMin(rowMin(source, grid, around), grid, around);
+  const max = columnMin(rowMin(negated(source), grid, around), grid, around);
+  for (let k = 0; k < min.length; k++) {
+    min[k] = Math.min(min[k], RANGE_LIMIT);
+    max[k] = Math.max(-max[k], -RANGE_LIMIT);
   }
   return { min, max };
 }

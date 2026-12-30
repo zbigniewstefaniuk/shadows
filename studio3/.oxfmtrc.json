@@ -6,5 +6,5 @@
   "semi": true,
   "trailingComma": "all",
   "arrowParens": "avoid",
-  "ignorePatterns": ["dist/**", "node_modules/**", "package-lock.json"]
+  "ignorePatterns": ["dist/**", "node_modules/**", "package-lock.json", "src/routeTree.gen.ts"]
 }

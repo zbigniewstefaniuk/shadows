@@ -1,53 +1,42 @@
-import { useEffect, useState } from 'react';
-import { SONG } from '../../model/song.ts';
+import { queryOptions, useQuery } from '@tanstack/react-query';
 import { PEAK_HZ } from '../../constants.ts';
+import { SONG } from '../../model/song.ts';
+import { send } from '../../server/request.ts';
 
-let peaksPromise: Promise<Float32Array> | null = null;
-
-function loadPeaks(): Promise<Float32Array> {
-  peaksPromise ??= (async () => {
-    const res = await fetch(SONG.audio);
-    if (!res.ok) throw new Error('the song file is missing');
-    const song = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(await res.arrayBuffer());
-    const n = Math.ceil(song.duration * PEAK_HZ);
-    const out = new Float32Array(n * 2);
-    const step = song.sampleRate / PEAK_HZ;
-    const channels = Array.from({ length: song.numberOfChannels }, (_, c) => song.getChannelData(c));
-    for (let i = 0; i < n; i++) {
-      const a = Math.floor(i * step);
-      const b = Math.min(song.length, Math.floor((i + 1) * step));
-      let lo = 0;
-      let hi = 0;
-      for (const data of channels)
-        for (let s = a; s < b; s++) {
-          const v = data[s];
-          if (v < lo) lo = v;
-          if (v > hi) hi = v;
-        }
-      out[2 * i] = lo;
-      out[2 * i + 1] = hi;
-    }
-    return out;
-  })();
-  return peaksPromise;
+function peaksOf(song: AudioBuffer): Float32Array {
+  const count = Math.ceil(song.duration * PEAK_HZ);
+  const peaks = new Float32Array(count * 2);
+  const step = song.sampleRate / PEAK_HZ;
+  const channels = Array.from({ length: song.numberOfChannels }, (_, c) => song.getChannelData(c));
+  for (let i = 0; i < count; i++) {
+    const from = Math.floor(i * step);
+    const to = Math.min(song.length, Math.floor((i + 1) * step));
+    let low = 0;
+    let high = 0;
+    for (const data of channels)
+      for (let s = from; s < to; s++) {
+        const value = data[s];
+        if (value < low) low = value;
+        if (value > high) high = value;
+      }
+    peaks[2 * i] = low;
+    peaks[2 * i + 1] = high;
+  }
+  return peaks;
 }
 
+const peaksQuery = (audioUrl: string) =>
+  queryOptions({
+    queryKey: ['song-peaks', audioUrl],
+    queryFn: async () => {
+      const audio = await (await send(audioUrl)).arrayBuffer();
+      return peaksOf(await new OfflineAudioContext(1, 1, 44100).decodeAudioData(audio));
+    },
+    staleTime: Infinity,
+    gcTime: Infinity,
+  });
+
 export function useSongPeaks() {
-  const [peaks, setPeaks] = useState<Float32Array | null>(null);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    let live = true;
-    loadPeaks().then(
-      p => {
-        if (live) setPeaks(p);
-      },
-      () => {
-        if (live) setFailed(true);
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, []);
+  const { data: peaks, isError: failed } = useQuery(peaksQuery(SONG.audio));
   return { peaks, failed };
 }

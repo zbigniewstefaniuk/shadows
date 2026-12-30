@@ -1,4 +1,5 @@
 import { Checkbox } from '@base-ui/react/checkbox';
+import { useMedia } from '../../server/media.ts';
 import { useStudio, useProject, type MotionPreset } from '../../store.ts';
 import { Section } from '../controls/Section.tsx';
 import { ParamRow } from '../controls/ParamRow.tsx';
@@ -30,7 +31,7 @@ const mediaOptions = (media: MediaItem[], type: MediaItem['type']) =>
 
 export function ClipPanel() {
   const clip = useCurrentClip();
-  const media = useStudio(s => s.media);
+  const media = useMedia();
   const setClip = useStudio(s => s.setClip);
   const setTransKind = useStudio(s => s.setTransKind);
   const applyMotionPreset = useStudio(s => s.applyMotionPreset);

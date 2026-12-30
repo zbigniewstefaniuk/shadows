@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
+import { queryOptions, useQuery } from '@tanstack/react-query';
 import { PROJECT_CARD_THUMBS } from '../../constants.ts';
 import { elementOf } from '../../model/elements.ts';
 import { ratioLabel, sanitize } from '../../model/project.ts';
 import type { MediaItem } from '../../model/types.ts';
-import { useStudio } from '../../store.ts';
-import { fetchProject } from '../../store/projectServer.ts';
+import { useMedia } from '../../server/media.ts';
+import { fetchProject, type ProjectEntry } from '../../server/projects.ts';
 
 interface CardSummary {
   facts: string[];
@@ -13,6 +13,13 @@ interface CardSummary {
 
 const NOTHING_YET: CardSummary = { facts: [], thumbs: [] };
 
+const savedProjectQuery = ({ id, saved }: ProjectEntry) =>
+  queryOptions({
+    queryKey: ['saved-project', id, saved],
+    queryFn: async () => (await fetchProject(id)).data,
+    staleTime: Infinity,
+  });
+
 function mediaIdOf(subject: string): string {
   const element = elementOf(subject);
   if (!element) return subject;
@@ -20,12 +27,9 @@ function mediaIdOf(subject: string): string {
   return element.kind === 'logo' ? element.logo : '';
 }
 
-async function summarize(id: string, media: MediaItem[]): Promise<CardSummary> {
-  const { data } = await fetchProject(id);
-  const project = sanitize(
-    data,
-    media.map(item => item.id),
-  );
+function summarize(stored: unknown, media: MediaItem[]): CardSummary {
+  const mediaIds = media.map(item => item.id);
+  const project = sanitize(stored, mediaIds);
   if (!project) return { facts: ['cannot be read'], thumbs: [] };
   const subjects = [...new Set(project.clips.map(clip => mediaIdOf(clip.subject)))];
   const thumbs = subjects.flatMap(subject => media.find(item => item.id === subject) ?? []);
@@ -35,20 +39,8 @@ async function summarize(id: string, media: MediaItem[]): Promise<CardSummary> {
   };
 }
 
-export function useCardSummary(id: string): CardSummary {
-  const media = useStudio(s => s.media);
-  const [summary, setSummary] = useState(NOTHING_YET);
-  useEffect(() => {
-    let cancelled = false;
-    summarize(id, media).then(
-      loaded => {
-        if (!cancelled) setSummary(loaded);
-      },
-      () => undefined,
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [id, media]);
-  return summary;
+export function useCardSummary(project: ProjectEntry): CardSummary {
+  const media = useMedia();
+  const { data } = useQuery(savedProjectQuery(project));
+  return data === undefined ? NOTHING_YET : summarize(data, media);
 }

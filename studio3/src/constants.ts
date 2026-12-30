@@ -134,6 +134,7 @@ export const FORMAT_DESTINATIONS: Record<string, string> = {
 };
 export const DEFAULT_ACCENT = '#ff2a3d';
 export const DEPTH_JOB_POLL_MS = 2000;
+export const SERVER_DATA_FRESH_MS = 2000;
 export const STATUS_CLEAR_MS = 5000;
 export const NOTICE_MS = 8000;
 export const IMPORT_EXTENSIONS = {
@@ -143,20 +144,17 @@ export const IMPORT_EXTENSIONS = {
 } as const;
 export const APP_NAME = 'Particle Studio';
 export const STORAGE_PREFIX = `${APP_NAME.toLowerCase().replaceAll(' ', '-')}-`;
-export const PROJECT_STORAGE_KEY = `${STORAGE_PREFIX}project`;
 export const RECENT_PROJECTS_KEY = `${STORAGE_PREFIX}recent-projects`;
 export const RECENT_PROJECTS_MAX = 5;
-export const SESSION_STARTED_KEY = `${STORAGE_PREFIX}session`;
 export const LAYOUT_STORAGE_KEY = `${STORAGE_PREFIX}layout`;
 export const PLACE_STORAGE_PREFIX = `${STORAGE_PREFIX}place-`;
 export const FIRST_OPENED_AT_S = 30;
+export const VERSION_ROW_HEIGHT = 40;
 export const PROJECT_CARD_THUMBS = 4;
 export const LEGACY_STORAGE = {
   projectPrefix: 'wyhi-studio3-',
   v2Prefix: 'wyhi-studio2-',
   songSeparator: '@',
-  variantKey: 'wyhi-studio3-variant',
-  songKey: 'wyhi-studio3-song',
   renderKey: 'wyhi-studio3-render',
 } as const;
 export const IMPORT_SOURCE = { browser: 'browser:', film: 'film:' } as const;
@@ -189,9 +187,6 @@ export const SERVER = {
   masterFrame: '/master/frame',
   masterFinish: '/master/finish',
   masterAbort: '/master/abort',
-} as const;
-export const ASSETS = {
-  mediaLibrary: '/assets/media.json',
 } as const;
 export const MAX_BEATS_PER_BAR = 12;
 export const NEUTRAL_SONG = { bpm: 120, beatsPerBar: 4, firstDownbeat: 0, seconds: 64 } as const;
@@ -240,7 +235,8 @@ export const PERSON_OUTLINE_BLUR = 16;
 export const PERSON_BACKDROP_COVERAGE = 2;
 export const PERSON_BACK_SHARE = 0.7;
 export const BITMAP_OPTIONS: ImageBitmapOptions = { colorSpaceConversion: 'none', premultiplyAlpha: 'none' };
-export const PHOTO_WORKER_LIMIT = 4;
+export const TARGET_WORKER_LIMIT = 4;
+export const CDF_GUIDE_STEPS = 256;
 export const VIDEO_MIN_SPAN = 0.5;
 export const VIDEO_FALLBACK_SECONDS = 8;
 export const VIDEO_END_GUARD = 0.05;

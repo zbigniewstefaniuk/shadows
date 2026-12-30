@@ -1,5 +1,6 @@
 import { useState, type PointerEvent } from 'react';
 import { Checkbox } from '@base-ui/react/checkbox';
+import { useMedia } from '../../server/media.ts';
 import { useStudio, useProject } from '../../store.ts';
 import { Section } from '../controls/Section.tsx';
 import { Check } from '../controls/icons.tsx';
@@ -19,7 +20,7 @@ const percent = (share: number) => `${(50 + 50 * share).toFixed(2)}%`;
 const round = (value: number) => Math.round(value * 100) / 100;
 
 export function CameraTargets({ clip }: { clip: Clip }) {
-  const media = useStudio(s => s.media);
+  const media = useMedia();
   const setClip = useStudio(s => s.setClip);
   const clips = useProject(p => p.clips);
   const layout = useProject(p => p.scene.targetLayout);

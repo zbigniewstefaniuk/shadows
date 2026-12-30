@@ -1,7 +1,10 @@
+import { queryOptions } from '@tanstack/react-query';
 import { usesMedia } from '../model/elements.ts';
 import { sanitize } from '../model/project.ts';
-import type { Clip, MediaItem } from '../model/types.ts';
-import { fetchProject, fetchProjects } from '../store/projectServer.ts';
+import type { Clip } from '../model/types.ts';
+import { queryClient } from '../server/client.ts';
+import { mediaNow } from '../server/media.ts';
+import { fetchProject, projectsQuery } from '../server/projects.ts';
 
 export interface MediaUse {
   projectId: string;
@@ -12,9 +15,9 @@ export interface MediaUse {
 export const clipsUsing = (clips: Clip[], mediaId: string) =>
   clips.filter(clip => usesMedia(clip.subject, mediaId)).length;
 
-export async function otherProjectsUsing(mediaId: string, openId: string, media: MediaItem[]): Promise<MediaUse[]> {
-  const { projects } = await fetchProjects();
-  const mediaIds = media.map(item => item.id);
+async function findOtherUses(mediaId: string, openId: string): Promise<MediaUse[]> {
+  const { projects } = await queryClient.fetchQuery(projectsQuery);
+  const mediaIds = mediaNow().map(item => item.id);
   const uses = await Promise.all(
     projects
       .filter(entry => entry.id !== openId)
@@ -25,3 +28,10 @@ export async function otherProjectsUsing(mediaId: string, openId: string, media:
   );
   return uses.filter(use => use.clipCount > 0);
 }
+
+export const otherUsesQuery = (mediaId: string, openId: string) =>
+  queryOptions({
+    queryKey: ['media-uses', mediaId, openId],
+    queryFn: () => findOtherUses(mediaId, openId),
+    staleTime: 0,
+  });

@@ -1,14 +1,16 @@
+import { useIsMutating, useMutation } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { useRef, useState } from 'react';
-import { useStudio, playState } from '../../store.ts';
-import { reloadStudio } from '../../store/persistence.ts';
+import { useStudio, playState, studio } from '../../store.ts';
+import { flushSave } from '../../store/persistence.ts';
 import { acceptOf, importFiles } from '../../app/importFiles.ts';
-import { reportProblem } from '../../app/notices.ts';
+import { reopenProject } from '../../app/openProject.ts';
+import { detectSong, removeSong, saveSongMap, useSongs } from '../../server/songs.ts';
 import { SONG, BAR, BEAT, T0, DUR, fmt, SECTION_KINDS, type SectionKind, type SongMap } from '../../model/song.ts';
 import { NumField } from '../controls/NumField.tsx';
 import { Popup } from '../controls/Popup.tsx';
 import { Section } from '../controls/Section.tsx';
-import { errMsg, serverJson } from '../../util.ts';
-import { MAX_BEATS_PER_BAR, SERVER } from '../../constants.ts';
+import { MAX_BEATS_PER_BAR } from '../../constants.ts';
 import { RemoveSongDialog } from './RemoveSongDialog.tsx';
 
 type SongSection = SongMap['sections'][number];
@@ -27,58 +29,45 @@ const draftOf = (s: SongMap): Draft => ({
 const sameDraft = (a: Draft, b: Draft) => JSON.stringify(a) === JSON.stringify(b);
 
 export function SongTab() {
-  const setStatus = useStudio(s => s.setStatus);
-  const songs = useStudio(s => s.songs);
-  const setSongs = useStudio(s => s.setSongs);
-  const setScreen = useStudio(s => s.setScreen);
+  const songs = useSongs();
   const importing = useStudio(s => s.importing);
   const [draft, setDraft] = useState<Draft>(() => draftOf(SONG));
-  const [task, setTask] = useState('');
-  const busy = importing.state === 'working' ? `Importing “${importing.fileName}”…` : task;
+  const busy = useIsMutating() > 0 || importing.state === 'working';
   const [removing, setRemoving] = useState<SongMap | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const taps = useRef<number[]>([]);
   const changed = !sameDraft(draft, draftOf(SONG));
   const bar = (60 / draft.bpm) * draft.beatsPerBar;
 
-  const run = async (label: string, work: () => Promise<void>) => {
-    setTask(label);
-    try {
-      await work();
-    } catch (e) {
-      reportProblem('The song was not changed', errMsg(e));
-      setTask('');
-    }
-  };
-  const apply = () =>
-    run('Saving the song map…', async () => {
-      await serverJson(
-        await fetch(`${SERVER.songs}/${SONG.id}`, {
-          method: 'PUT',
-          body: JSON.stringify({
-            bpm: draft.bpm,
-            beatsPerBar: draft.beatsPerBar,
-            t0: draft.t0,
-            sections: draft.sections,
-          }),
-        }),
-      );
-      await reloadStudio();
-    });
-  const removeSong = (song: SongMap) =>
-    run(`Removing ${song.name}…`, async () => {
-      const remaining = await serverJson<SongMap[]>(await fetch(`${SERVER.songs}/${song.id}`, { method: 'DELETE' }));
-      if (song.id === SONG.id) return reloadStudio();
-      setSongs(remaining);
+  const apply = useMutation({
+    mutationFn: async (map: Draft) => {
+      await flushSave();
+      await saveSongMap(SONG.id, map);
+      await reopenProject();
+    },
+    meta: { doing: 'Saving the song map…', failed: 'The song was not changed' },
+  });
+  const redetect = useMutation({
+    mutationFn: async () => {
+      await flushSave();
+      await detectSong(SONG.id);
+      await reopenProject();
+    },
+    meta: { doing: 'Analysing the song again…', failed: 'The song was not analysed' },
+  });
+  const remove = useMutation({
+    mutationFn: async ({ id }: SongMap) => {
+      const wasPlayed = id === SONG.id;
+      await flushSave();
+      await removeSong(id);
+      if (wasPlayed) await reopenProject();
+    },
+    onSuccess: (_reply, { name }) => {
+      studio().setStatus(`Removed ${name}. Its files are in assets/songs/_removed.`);
       setRemoving(null);
-      setTask('');
-      setStatus(`Removed ${song.name}. Its files are in assets/songs/_removed.`);
-    });
-  const redetect = () =>
-    run('Analysing the song again…', async () => {
-      await serverJson(await fetch(`${SERVER.songs}/${SONG.id}/detect`, { method: 'POST' }));
-      await reloadStudio();
-    });
+    },
+    meta: { doing: 'Removing the song…', failed: 'The song was not removed' },
+  });
 
   const tap = () => {
     const now = performance.now();
@@ -122,7 +111,8 @@ export function SongTab() {
           void importFiles(files);
         }}
       />
-      {busy && <p className="help song-busy">{busy}</p>}
+      {importing.state === 'working' && <p className="help song-busy">Importing “{importing.fileName}”…</p>}
+      {redetect.isPending && <p className="help song-busy">Analysing the song again…</p>}
 
       <Section title="Songs" remember="songs">
         {songs.map(s => (
@@ -137,22 +127,15 @@ export function SongTab() {
                 {s.bpm} BPM · {fmt(s.id === SONG.id ? DUR : s.duration)} · {s.sections.length} sections
               </div>
             </div>
-            <button
-              className="tb"
-              title={`Start a project on ${s.name}`}
-              onClick={() => setScreen({ kind: 'newProject', songId: s.id })}
-            >
+            <Link className="tb" title={`Start a project on ${s.name}`} to="/new" search={{ song: s.id }}>
               New project
-            </button>
+            </Link>
             <button
               className="li-remove"
               title={`Remove ${s.name}`}
               aria-label={`Remove ${s.name}`}
-              disabled={!!busy}
-              onClick={e => {
-                e.stopPropagation();
-                setRemoving(s);
-              }}
+              disabled={busy}
+              onClick={() => setRemoving(s)}
             >
               <svg viewBox="0 0 16 16" aria-hidden>
                 <path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5M7 7v4M9 7v4" />
@@ -161,7 +144,7 @@ export function SongTab() {
           </div>
         ))}
         <div className="actions song-actions">
-          <button className="tb prominent" disabled={!!busy} onClick={() => fileInput.current?.click()}>
+          <button className="tb prominent" disabled={busy} onClick={() => fileInput.current?.click()}>
             Import song…
           </button>
         </div>
@@ -173,9 +156,9 @@ export function SongTab() {
       {removing && (
         <RemoveSongDialog
           song={removing}
-          busy={!!busy}
+          busy={busy}
           onCancel={() => setRemoving(null)}
-          onRemove={song => void removeSong(song)}
+          onRemove={song => remove.mutate(song)}
         />
       )}
 
@@ -235,7 +218,12 @@ export function SongTab() {
           <button className="tb" onClick={downbeatAtPlayhead} title="Scrub to a bar's first beat, then click">
             Downbeat at playhead
           </button>
-          <button className="tb" disabled={!!busy} onClick={redetect} title="Find tempo and sections again">
+          <button
+            className="tb"
+            disabled={busy}
+            onClick={() => redetect.mutate()}
+            title="Find tempo and sections again"
+          >
             Detect again
           </button>
         </div>
@@ -282,10 +270,10 @@ export function SongTab() {
       {changed && (
         <div className="actions song-actions song-apply">
           <span className="song-changed">Unsaved timing changes</span>
-          <button className="tb" disabled={!!busy} onClick={() => setDraft(draftOf(SONG))}>
+          <button className="tb" disabled={busy} onClick={() => setDraft(draftOf(SONG))}>
             Revert
           </button>
-          <button className="tb prominent" disabled={!!busy} onClick={apply}>
+          <button className="tb prominent" disabled={busy} onClick={() => apply.mutate(draft)}>
             Apply
           </button>
         </div>

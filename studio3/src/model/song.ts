@@ -21,7 +21,7 @@ export interface SongMap {
   sections: { bar: number; label: string; kind: SectionKind }[];
   audio: string;
 }
-const NO_SONG: SongMap = {
+export const NO_SONG: SongMap = {
   id: '',
   name: 'No song',
   duration: NEUTRAL_SONG.seconds,
