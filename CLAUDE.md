@@ -57,6 +57,8 @@ It began as a fan motion-graphics film for John Summit's "Where Your Heart Is"; 
 | Rearranging clips (swap, move, insert, duplicate, paste, delete) | pure functions in `src/model/arrange.ts`: clips stay contiguous and the song length never changes; `motion.*` keys travel with their clip, `wind` and emitter keys stay with the song. Actions in `src/store/slices/clips.ts` |
 | Inspector panels | `src/ui/inspector/*.tsx` (ClipPanel, EmitterPanel, EmitterExtras, KeyPanel, ParamGroups) |
 | Library (media, songs, emitters, elements) | `src/ui/library/*.tsx` |
+| Changing the song of the open project: keeps a version first, then fits the edit (`kept` = same bars, `squeezed` = every cut, key and emitter moves with its clip when the new song is too short) | `changeSong` in `src/app/openProject.ts` (use it through `useChangeSong`), rules in `src/model/songFit.ts` |
+| Selecting several pictures in Media (drag box, Ctrl-click, Delete). It runs on HTML5 drag events, so the same drag becomes carrying one picture when it leaves the library | `src/ui/library/useMediaPicking.ts` |
 | Importing photos, videos and songs (buttons and dropping anywhere in the window) | one importer, `src/app/importFiles.ts`, checks that the browser can read the file before it uploads; window drop `src/app/FileDrop.tsx`; messages `src/app/notices.ts` + `Notices.tsx` |
 | What happens when something breaks: a panel crash shows in its own panel, a project that will not open shows the recovery screen, an unreadable picture draws the nebula and is marked | `src/app/CrashGuard.tsx`, `PanelGuard.tsx`, `RecoveryScreen.tsx`, `onUnreadable` in `src/engine/bridge.ts`, `src/ui/useSubjectView.ts` |
 | Reusable controls (Slider, NumField, ParamRow, Popup, ContextMenu) | `src/ui/controls/` |

@@ -3,7 +3,7 @@ import { MOTION_PARAMS, TRANS_LEN, uid } from './project.ts';
 import { BEATS_PER_BAR, clamp, snapBar } from './song.ts';
 import type { Anim, Clip, Key, Project, SnapMode, Transition } from './types.ts';
 
-interface Span {
+export interface Span {
   start: number;
   end: number;
 }
@@ -26,7 +26,7 @@ export interface ClipSpot {
 const FULL_TURN = 360;
 const TURNING_PATHS: ReadonlySet<string> = new Set(['motion.rotY', 'motion.rotX', 'motion.rotZ']);
 const tidyBar = (bar: number) => Math.round(bar * 1e6) / 1e6;
-const lengthOf = (span: Span) => span.end - span.start;
+export const lengthOf = (span: Span) => span.end - span.start;
 const sameSpan = (a: Span, b: Span) => Math.abs(a.start - b.start) < SAME_BAR && Math.abs(a.end - b.end) < SAME_BAR;
 
 export const softCut = (): Transition => ({
@@ -65,13 +65,15 @@ function motionOf(anim: Anim, clips: readonly Clip[], index: number): ClipMotion
   return { span: musicalSpan(clips, index), tracks };
 }
 
-function fitKey(key: Key, from: Span, to: Span): Key {
+export const barWithin = (bar: number, from: Span, to: Span) =>
+  tidyBar(to.start + clamp((bar - from.start) / lengthOf(from), 0, 1) * lengthOf(to));
+
+export function fitKey(key: Key, from: Span, to: Span): Key {
   if (sameSpan(from, to)) return { ...key };
   const stretch = lengthOf(to) / lengthOf(from);
-  const share = clamp((key.t - from.start) / lengthOf(from), 0, 1);
   return {
     ...key,
-    t: tidyBar(to.start + share * lengthOf(to)),
+    t: barWithin(key.t, from, to),
     ...(key.speedIn === undefined ? {} : { speedIn: key.speedIn / stretch }),
     ...(key.speedOut === undefined ? {} : { speedOut: key.speedOut / stretch }),
   };

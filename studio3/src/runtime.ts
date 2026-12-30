@@ -21,7 +21,7 @@ import { mediaNow, mediaQuery } from './server/media.ts';
 import { request, withJson } from './server/request.ts';
 import { errMsg } from './util.ts';
 import { followDepthJobs } from './app/depthJobs.ts';
-import { reportProblem } from './app/notices.ts';
+import { notices, reportProblem } from './app/notices.ts';
 import {
   BASE_PARTICLES,
   COMPILE_EVERY_MS,
@@ -128,6 +128,7 @@ export const runtime: Runtime = {
   play: usePlay,
 };
 
+const SONG_PROBLEM = 'The song cannot be played';
 const currentFormat = (): Format => useStudio.getState().project?.format ?? PHONE_FORMAT;
 const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
 function previewSize(f: Format): [number, number] {
@@ -197,7 +198,10 @@ function followMedia() {
 function enterOpenProject() {
   const project = useStudio.getState().project;
   if (!project) return;
-  if (runtime.audio.getAttribute('src') !== SONG.audio) runtime.audio.src = SONG.audio;
+  if (runtime.audio.getAttribute('src') !== SONG.audio) {
+    runtime.audio.src = SONG.audio;
+    notices.close(SONG_PROBLEM);
+  }
   if (runtime.targets) forgetVideos(runtime.targets.keepOnly(subjectsOf(project)));
   syncProject(true);
 }
@@ -261,8 +265,7 @@ const invalidateMedia = (ids: string[]) => {
   forgetVideos(ids);
   const targets = runtime.targets;
   const project = useStudio.getState().project;
-  if (targets && project)
-    targets.drop([...subjectsOf(project)].filter(subject => ids.some(id => usesMedia(subject, id))));
+  if (targets && project) targets.drop([...subjectsOf(project)].filter(subject => usesMedia(subject, ids)));
   syncProject(true);
 };
 
@@ -352,9 +355,8 @@ export function setPlaying(on: boolean) {
       .catch((e: unknown) => {
         play.setPlaying(false);
         if (audio.error)
-          reportProblem('The song cannot be played', `${SONG.name}: its audio file is missing or damaged.`);
-        else if (!(e instanceof DOMException && e.name === 'AbortError'))
-          reportProblem('The song cannot be played', errMsg(e));
+          reportProblem(SONG_PROBLEM, `${SONG.name}: its audio file is missing or damaged.`, { kind: 'song-silent' });
+        else if (!(e instanceof DOMException && e.name === 'AbortError')) reportProblem(SONG_PROBLEM, errMsg(e));
       });
     play.setPlaying(true);
   } else {

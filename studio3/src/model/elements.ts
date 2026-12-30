@@ -65,7 +65,8 @@ function mediaIdsOf(subject: string): string[] {
   return (element.kind === 'logo' ? [element.logo] : [element.logo, element.photo]).filter(Boolean);
 }
 
-export const usesMedia = (subject: string, mediaId: string): boolean => mediaIdsOf(subject).includes(mediaId);
+export const usesMedia = (subject: string, mediaIds: readonly string[]): boolean =>
+  mediaIdsOf(subject).some(id => mediaIds.includes(id));
 
 export const missingMedia = (subject: string, media: MediaItem[]): string | undefined =>
   mediaIdsOf(subject).find(id => !media.some(item => item.id === id));

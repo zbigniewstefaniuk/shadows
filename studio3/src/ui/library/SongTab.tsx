@@ -1,17 +1,17 @@
 import { useIsMutating, useMutation } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
 import { useRef, useState } from 'react';
 import { useStudio, playState, studio } from '../../store.ts';
 import { flushSave } from '../../store/persistence.ts';
 import { acceptOf, importFiles } from '../../app/importFiles.ts';
 import { reopenProject } from '../../app/openProject.ts';
 import { detectSong, removeSong, saveSongMap, useSongs } from '../../server/songs.ts';
-import { SONG, BAR, BEAT, T0, DUR, fmt, SECTION_KINDS, type SectionKind, type SongMap } from '../../model/song.ts';
+import { SONG, BAR, BEAT, T0, SECTION_KINDS, type SectionKind, type SongMap } from '../../model/song.ts';
 import { NumField } from '../controls/NumField.tsx';
 import { Popup } from '../controls/Popup.tsx';
 import { Section } from '../controls/Section.tsx';
 import { MAX_BEATS_PER_BAR } from '../../constants.ts';
 import { RemoveSongDialog } from './RemoveSongDialog.tsx';
+import { SongRow } from './SongRow.tsx';
 
 type SongSection = SongMap['sections'][number];
 interface Draft {
@@ -115,33 +115,8 @@ export function SongTab() {
       {redetect.isPending && <p className="help song-busy">Analysing the song again…</p>}
 
       <Section title="Songs" remember="songs">
-        {songs.map(s => (
-          <div
-            key={s.id}
-            className={'li' + (s.id === SONG.id ? ' on' : '')}
-            title={s.id === SONG.id ? "The open project's song" : undefined}
-          >
-            <div className="li-main">
-              <div className="nm">{s.name}</div>
-              <div className="ds">
-                {s.bpm} BPM · {fmt(s.id === SONG.id ? DUR : s.duration)} · {s.sections.length} sections
-              </div>
-            </div>
-            <Link className="tb" title={`Start a project on ${s.name}`} to="/new" search={{ song: s.id }}>
-              New project
-            </Link>
-            <button
-              className="li-remove"
-              title={`Remove ${s.name}`}
-              aria-label={`Remove ${s.name}`}
-              disabled={busy}
-              onClick={() => setRemoving(s)}
-            >
-              <svg viewBox="0 0 16 16" aria-hidden>
-                <path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5M7 7v4M9 7v4" />
-              </svg>
-            </button>
-          </div>
+        {songs.map(song => (
+          <SongRow key={song.id} song={song} busy={busy} onRemove={() => setRemoving(song)} />
         ))}
         <div className="actions song-actions">
           <button className="tb prominent" disabled={busy} onClick={() => fileInput.current?.click()}>
@@ -149,8 +124,8 @@ export function SongTab() {
           </button>
         </div>
         <p className="help">
-          You can also drop a song anywhere in the window. Each project has its own song, picked when you make the
-          project.
+          You can also drop a song anywhere in the window. “Use here” changes the song of the open project and keeps the
+          edit as it was in Versions.
         </p>
       </Section>
       {removing && (

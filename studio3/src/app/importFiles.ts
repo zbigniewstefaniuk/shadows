@@ -58,9 +58,9 @@ async function importSong(file: File) {
   notices.add({
     type: 'done',
     title: `Imported ${song.name}`,
-    description: `${song.bpm} BPM, ${sections} ${sections === 1 ? 'section' : 'sections'}. A song belongs to a project, so start one on it.`,
+    description: `${song.bpm} BPM, ${sections} ${sections === 1 ? 'section' : 'sections'}.`,
     timeout: 0,
-    data: { songId: song.id },
+    data: { kind: 'song-imported', song },
   });
 }
 

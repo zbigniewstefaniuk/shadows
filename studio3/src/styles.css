@@ -657,6 +657,57 @@ select {
   font-family: var(--mono);
 }
 
+.media-tab {
+  position: relative;
+  min-height: calc(100% - 37px);
+  outline: 0;
+}
+.picked-bar {
+  position: sticky;
+  bottom: 8px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 8px 8px;
+  padding: 6px 6px 6px 10px;
+  border: 1px solid var(--sep2);
+  border-radius: 9px;
+  background: var(--panel2);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  font-size: 11.5px;
+}
+.picked-bar b {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+.carried {
+  position: fixed;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 200px;
+  padding: 4px 8px 4px 4px;
+  border: 1px solid var(--blue);
+  border-radius: 7px;
+  background: var(--panel2);
+  font-size: 11px;
+  white-space: nowrap;
+  translate: 14px 10px;
+  pointer-events: none;
+}
+.carried img {
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  object-fit: cover;
+}
+.carried span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .lib-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(98px, 1fr));
@@ -677,6 +728,20 @@ select {
 .tile.on {
   border-color: var(--blue);
   box-shadow: 0 0 0 1px var(--blue);
+}
+.tile.on::after {
+  content: '✓';
+  position: absolute;
+  bottom: 28px;
+  right: 5px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--blue);
+  color: #fff;
+  font: 700 11px/18px var(--font);
+  text-align: center;
+  pointer-events: none;
 }
 .tile img,
 .tile video {
@@ -799,6 +864,33 @@ select {
 .song-tab .li.on {
   background: var(--hover);
   box-shadow: inset 2px 0 0 var(--accent);
+}
+.song-tab .li {
+  position: relative;
+}
+.song-tab .li .nm {
+  padding-right: 26px;
+  font-weight: 600;
+}
+.song-tab .li-remove {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+}
+.song-tab .song-silent {
+  color: var(--orange);
+}
+.song-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+.song-played {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
 }
 .song-tab .song-actions {
   display: flex;
@@ -1605,8 +1697,10 @@ canvas.curve {
   margin: 0;
   color: var(--t2);
 }
-.notice-action {
-  justify-self: start;
+.notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
   margin-top: 4px;
 }
 .notice-close {

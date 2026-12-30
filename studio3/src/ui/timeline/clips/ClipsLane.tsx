@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type DragEvent } from 'react';
 import { LANE_HEIGHT, SUBJECT_DRAG_TYPE } from '../../../constants.ts';
 import { studio, useProject, useStudio } from '../../../store.ts';
 import type { ClientPoint } from '../layout.ts';
@@ -36,6 +36,11 @@ export function ClipsLane() {
       pxPerBar,
     )(barAt(point)).bar;
   const dropAt = (point: ClientPoint) => pictureDropAt(clips, barAt(point), studio().view.snap);
+  const showDrop = (e: DragEvent) => {
+    if (!e.dataTransfer.types.includes(SUBJECT_DRAG_TYPE)) return;
+    e.preventDefault();
+    setGesture({ kind: 'dropping', drop: dropAt(e) });
+  };
   return (
     <ClipsLaneContext value={{ gesture, setGesture, barAt, cutBarAt }}>
       <div
@@ -49,11 +54,8 @@ export function ClipsLane() {
         onPointerLeave={e => {
           if (!e.buttons) setGesture(IDLE);
         }}
-        onDragOver={e => {
-          if (!e.dataTransfer.types.includes(SUBJECT_DRAG_TYPE)) return;
-          e.preventDefault();
-          setGesture({ kind: 'dropping', drop: dropAt(e) });
-        }}
+        onDragEnter={showDrop}
+        onDragOver={showDrop}
         onDragLeave={() => setGesture(IDLE)}
         onDrop={e => {
           setGesture(IDLE);

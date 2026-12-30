@@ -1,7 +1,6 @@
-import { useRef } from 'react';
+import { useRef, type MouseEvent } from 'react';
 import type { JobState, MediaItem } from '../../model/types.ts';
 import { useSubjectView } from '../useSubjectView.ts';
-import { subjectDrag } from './subjectDrag.ts';
 
 function badgeText(m: MediaItem, job: JobState | undefined) {
   if (job === 'queued') return 'depth queued';
@@ -19,16 +18,19 @@ function badgeTitle(m: MediaItem, job: JobState | undefined) {
     : 'No AI depth yet: relief comes from brightness';
 }
 
+export type TilePick = 'off' | 'open' | 'picked';
+
 interface MediaTileProps {
   item: MediaItem;
   job: JobState | undefined;
-  onAssign: () => void;
+  pick: TilePick;
+  onClick: (e: MouseEvent) => void;
   onRename: () => void;
   onMenu: (x: number, y: number) => void;
   onRetryDepth: () => void;
 }
 
-export function MediaTile({ item, job, onAssign, onRename, onMenu, onRetryDepth }: MediaTileProps) {
+export function MediaTile({ item, job, pick, onClick, onRename, onMenu, onRetryDepth }: MediaTileProps) {
   const failed = job === 'error';
   const badge = badgeText(item, job);
   const { problem } = useSubjectView(item.id);
@@ -41,8 +43,9 @@ export function MediaTile({ item, job, onAssign, onRename, onMenu, onRetryDepth 
   };
   return (
     <div
-      className="tile"
-      {...subjectDrag(item.id)}
+      className={'tile' + (pick === 'picked' ? ' on' : '')}
+      data-media={item.id}
+      draggable
       onPointerMove={item.type === 'video' ? e => skim(e.clientX, e.currentTarget) : undefined}
       onPointerLeave={
         item.type === 'video'
@@ -51,12 +54,12 @@ export function MediaTile({ item, job, onAssign, onRename, onMenu, onRetryDepth 
             }
           : undefined
       }
-      onClick={onAssign}
+      onClick={onClick}
       onContextMenu={e => {
         e.preventDefault();
         onMenu(e.clientX, e.clientY);
       }}
-      title={`${item.label}\nClick: put on screen in the selected clip · drag onto a clip, or to its edge for a new clip · ⋯ or right-click: insert, rename, remove`}
+      title={`${item.label}\nClick: put on screen in the selected clip · drag onto a clip, or to its edge for a new clip · drag across pictures or Ctrl-click: select several · ⋯ or right-click: insert, rename, remove`}
     >
       <button
         className="tile-more"
@@ -95,7 +98,14 @@ export function MediaTile({ item, job, onAssign, onRename, onMenu, onRetryDepth 
           {badge}
         </span>
       )}
-      <div className="cap" title="Double-click to rename" onClick={e => e.stopPropagation()} onDoubleClick={onRename}>
+      <div
+        className="cap"
+        title="Double-click to rename"
+        onClick={e => {
+          if (pick === 'off') e.stopPropagation();
+        }}
+        onDoubleClick={pick === 'off' ? onRename : undefined}
+      >
         {item.label}
       </div>
     </div>

@@ -12,26 +12,26 @@ export interface MediaUse {
   clipCount: number;
 }
 
-export const clipsUsing = (clips: Clip[], mediaId: string) =>
-  clips.filter(clip => usesMedia(clip.subject, mediaId)).length;
+export const clipsUsing = (clips: Clip[], mediaIds: readonly string[]) =>
+  clips.filter(clip => usesMedia(clip.subject, mediaIds)).length;
 
-async function findOtherUses(mediaId: string, openId: string): Promise<MediaUse[]> {
+async function findOtherUses(mediaIds: readonly string[], openId: string): Promise<MediaUse[]> {
   const { projects } = await queryClient.fetchQuery(projectsQuery);
-  const mediaIds = mediaNow().map(item => item.id);
+  const known = mediaNow().map(item => item.id);
   const uses = await Promise.all(
     projects
       .filter(entry => entry.id !== openId)
       .map(async entry => {
-        const project = sanitize((await fetchProject(entry.id)).data, mediaIds);
-        return { projectId: entry.id, name: entry.name, clipCount: clipsUsing(project?.clips ?? [], mediaId) };
+        const project = sanitize((await fetchProject(entry.id)).data, known);
+        return { projectId: entry.id, name: entry.name, clipCount: clipsUsing(project?.clips ?? [], mediaIds) };
       }),
   );
   return uses.filter(use => use.clipCount > 0);
 }
 
-export const otherUsesQuery = (mediaId: string, openId: string) =>
+export const otherUsesQuery = (mediaIds: readonly string[], openId: string) =>
   queryOptions({
-    queryKey: ['media-uses', mediaId, openId],
-    queryFn: () => findOtherUses(mediaId, openId),
+    queryKey: ['media-uses', mediaIds, openId],
+    queryFn: () => findOtherUses(mediaIds, openId),
     staleTime: 0,
   });

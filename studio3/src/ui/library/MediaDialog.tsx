@@ -7,25 +7,17 @@ import { removeMedia, renameMedia } from '../../server/media.ts';
 import { studio, useProject } from '../../store.ts';
 import { errMsg } from '../../util.ts';
 
-export interface MediaAsk {
-  kind: 'rename' | 'remove';
-  m: MediaItem;
-}
-
-interface AskProps {
-  item: MediaItem;
-  onClose: () => void;
-}
+export type MediaAsk = { kind: 'rename'; item: MediaItem } | { kind: 'remove'; items: MediaItem[] };
 
 export function MediaDialog({ ask, onClose }: { ask: MediaAsk; onClose: () => void }) {
   return ask.kind === 'rename' ? (
-    <RenameMedia item={ask.m} onClose={onClose} />
+    <RenameMedia item={ask.item} onClose={onClose} />
   ) : (
-    <RemoveMedia item={ask.m} onClose={onClose} />
+    <RemoveMedia items={ask.items} onClose={onClose} />
   );
 }
 
-function RenameMedia({ item, onClose }: AskProps) {
+function RenameMedia({ item, onClose }: { item: MediaItem; onClose: () => void }) {
   const [label, setLabel] = useState(item.label);
   const rename = useMutation({
     mutationFn: (next: string) => renameMedia(item.id, next),
@@ -67,25 +59,30 @@ function RenameMedia({ item, onClose }: AskProps) {
   );
 }
 
-function RemoveMedia({ item, onClose }: AskProps) {
+function RemoveMedia({ items, onClose }: { items: MediaItem[]; onClose: () => void }) {
+  const ids = items.map(item => item.id);
+  const what = items.length === 1 ? items[0].label : `${items.length} pictures and videos`;
   const remove = useMutation({
-    mutationFn: () => removeMedia(item.id),
+    mutationFn: () => removeMedia(ids),
     onSuccess: () => {
-      studio().setStatus(`Removed ${item.label}. Its files are in assets/media/_removed.`);
+      studio().setStatus(`Removed ${what}. The files are in assets/media/_removed.`);
       onClose();
     },
-    meta: { doing: `Removing ${item.label}…`, failed: `${item.label} was not removed` },
+    meta: {
+      doing: `Removing ${what}…`,
+      failed: items.length === 1 ? `${what} was not removed` : 'Not everything was removed',
+    },
   });
   return (
     <Dialog.Root open onOpenChange={onClose}>
       <Dialog.Portal>
         <Dialog.Backdrop className="scrim" />
         <Dialog.Popup className="sheet">
-          <Dialog.Title className="sheet-title">Remove “{item.label}”?</Dialog.Title>
+          <Dialog.Title className="sheet-title">Remove {items.length === 1 ? `“${what}”` : what}?</Dialog.Title>
           <Dialog.Description className="sheet-desc">
-            Its files move to assets/media/_removed, so nothing is lost.
+            The files move to assets/media/_removed, so nothing is lost.
           </Dialog.Description>
-          <MediaUses mediaId={item.id} />
+          <MediaUses mediaIds={ids} />
           <div className="actions">
             <Dialog.Close className="tb">Cancel</Dialog.Close>
             <button className="tb prominent danger" disabled={remove.isPending} onClick={() => remove.mutate()}>
@@ -98,13 +95,13 @@ function RemoveMedia({ item, onClose }: AskProps) {
   );
 }
 
-function MediaUses({ mediaId }: { mediaId: string }) {
+function MediaUses({ mediaIds }: { mediaIds: string[] }) {
   const { meta, clips } = useProject(p => p);
-  const others = useQuery(otherUsesQuery(mediaId, meta.id));
+  const others = useQuery(otherUsesQuery(mediaIds, meta.id));
   const here: MediaUse = {
     projectId: meta.id,
     name: `${meta.name} (open now)`,
-    clipCount: clipsUsing(clips, mediaId),
+    clipCount: clipsUsing(clips, mediaIds),
   };
   const uses = [here, ...(others.data ?? [])].filter(use => use.clipCount > 0);
   return (
@@ -121,7 +118,7 @@ function MediaUses({ mediaId }: { mediaId: string }) {
           </ul>
         </>
       )}
-      {others.isSuccess && !uses.length && <p>No project uses it.</p>}
+      {others.isSuccess && !uses.length && <p>No project uses {mediaIds.length === 1 ? 'it' : 'them'}.</p>}
       {others.isPending && <p>Checking your other projects…</p>}
       {others.isError && (
         <p className="media-uses-failed">Could not check your other projects ({errMsg(others.error)}).</p>

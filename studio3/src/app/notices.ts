@@ -1,10 +1,9 @@
 import { Toast } from '@base-ui/react/toast';
+import type { SongMap } from '../model/song.ts';
 
-export interface NoticeData {
-  songId: string;
-}
+export type NoticeData = { kind: 'song-imported'; song: SongMap } | { kind: 'song-silent' };
 
 export const notices = Toast.createToastManager<NoticeData>();
 
-export const reportProblem = (title: string, description: string) =>
-  notices.add({ id: title, type: 'problem', title, description, timeout: 0, priority: 'high' });
+export const reportProblem = (title: string, description: string, data?: NoticeData) =>
+  notices.add({ id: title, type: 'problem', title, description, timeout: 0, priority: 'high', data });

@@ -38,7 +38,9 @@ async function changeMedia<Reply extends MediaReply>(change: Promise<Reply>): Pr
 export const renameMedia = (id: string, label: string) =>
   changeMedia(request<MediaReply>(itemUrl(id), withJson('PATCH', { label })));
 
-export const removeMedia = (id: string) => changeMedia(request<MediaReply>(itemUrl(id), { method: 'DELETE' }));
+export async function removeMedia(ids: readonly string[]) {
+  for (const id of ids) await changeMedia(request<MediaReply>(itemUrl(id), { method: 'DELETE' }));
+}
 
 export async function remakeDepth(id: string) {
   await request<unknown>(`${itemUrl(id)}/depth`, { method: 'POST' });

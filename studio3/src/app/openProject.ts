@@ -1,13 +1,14 @@
 import { sanitize } from '../model/project.ts';
-import { BAR_END, NO_SONG, setSong } from '../model/song.ts';
+import { BAR_END, NO_SONG, setSong, songSeconds, type SongMap } from '../model/song.ts';
+import { fitToSong, type SongFit } from '../model/songFit.ts';
 import type { Project } from '../model/types.ts';
-import { setPlaying } from '../runtime.ts';
+import { runtime, setPlaying } from '../runtime.ts';
 import { queryClient } from '../server/client.ts';
 import { mediaQuery } from '../server/media.ts';
-import { fetchProject, projectsQuery } from '../server/projects.ts';
+import { fetchProject, keepVersion, projectsQuery } from '../server/projects.ts';
 import { playedSong, type PlayedSong } from '../server/songs.ts';
 import { currentProject, playState, studio } from '../store.ts';
-import { addRecentProject, isNewerThanOpen, startFrom } from '../store/persistence.ts';
+import { addRecentProject, flushSave, isNewerThanOpen, persist, startFrom } from '../store/persistence.ts';
 import { rememberedPlace } from '../store/viewMemory.ts';
 import { rememberView } from './useRememberedView.ts';
 
@@ -61,4 +62,20 @@ export function enterProject(loaded: LoadedProject) {
 export async function reopenProject() {
   rememberView();
   show(await loadProject(currentProject().meta.id));
+}
+
+export async function changeSong({ id: songId, name }: SongMap): Promise<SongFit> {
+  if (runtime.rendering) throw new Error('The movie is still rendering.');
+  rememberView();
+  await flushSave();
+  const { id } = currentProject().meta;
+  await keepVersion(id, `Before the song ${name}`);
+  const [loaded, song] = await Promise.all([loadProject(id), playedSong(songId)]);
+  if (!song) throw new Error(`${name} is not in the song list any more.`);
+  loaded.project.meta.songId = songId;
+  const fit = fitToSong(loaded.project, song.map, songSeconds(song.map, song.seconds));
+  show({ ...loaded, song });
+  persist(currentProject());
+  await flushSave();
+  return fit;
 }
