@@ -1,5 +1,5 @@
 import { useStudio, useProject } from '../../store.ts';
-import { subjectLabel } from '../../model/elements.ts';
+import { useSubjectView } from '../useSubjectView.ts';
 import { fmtBar, sectionAt } from '../../model/song.ts';
 import { paramLabel } from '../timeline/labels.ts';
 import { useCurrentClip } from './useCurrentClip.ts';
@@ -15,12 +15,9 @@ const bars = (a: number, b: number) => `bars ${fmtBar(a)}–${fmtBar(b)}`;
 
 function ClipHeader() {
   const clip = useCurrentClip();
-  const media = useStudio(s => s.media);
+  const { label, item, problem } = useSubjectView(clip.subject);
   const count = useProject(p => p.clips.length);
   const index = useProject(p => p.clips.findIndex(c => c.id === clip?.id));
-  if (!clip) return null;
-  const item = media.find(m => m.id === clip.subject);
-  const name = item?.label || subjectLabel(clip.subject);
   return (
     <div className="selhead">
       <div className="selhead-thumb">
@@ -33,7 +30,7 @@ function ClipHeader() {
         )}
       </div>
       <div className="selhead-text">
-        <b>{name}</b>
+        <b title={problem || undefined}>{label}</b>
         <small>
           Clip {index + 1} of {count} · {sectionAt(clip.start)[2]} · {bars(clip.start, clip.end)}
         </small>

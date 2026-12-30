@@ -1,9 +1,9 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { useStudio, usePlay, playState, studio } from '../../store.ts';
+import { useStudio, usePlay, useProject, playState, studio } from '../../store.ts';
 import { seek } from '../../runtime.ts';
-import { BAR_END, BAR_START, BEATS_PER_BAR, DUR, barT, clamp, fmtBar, snapBar, tBar } from '../../model/song.ts';
+import { BAR_END, BAR_START, BEATS_PER_BAR, DUR, barT, clamp, fmtBar, tBar } from '../../model/song.ts';
 import { paramSpec } from '../../model/project.ts';
-import type { Anim, Emitter, Key } from '../../model/types.ts';
+import type { Key } from '../../model/types.ts';
 import { KeyframeNav } from '../controls/KeyframeNav.tsx';
 import { MenuButton } from '../controls/MenuButton.tsx';
 import { clickKey, startKeyDrag } from './keyDrag.ts';
@@ -12,36 +12,23 @@ import { startBoxSelect } from './boxSelect.ts';
 import { SelectionBox } from './SelectionBox.tsx';
 import { captureDrag, lanePoint } from './pointer.ts';
 import { formatValue, paramLabel } from './labels.ts';
-import { type Box, type NumFn, type OpenKeyMenu, type OpenMenu } from './layout.ts';
+import { type Box } from './layout.ts';
 import { LaneHead } from './LaneHead.tsx';
+import { createSnapper } from './snapping.ts';
+import { useTimeline } from './TimelineContext.ts';
+import { useAnimatedPaths, useGraphPath, useSelectedKeyIds } from './useTimelineState.ts';
 import { LANE_HEIGHT, OVERVIEW_TOP } from '../../constants.ts';
 
 const swallow = (e: { stopPropagation: () => void }) => e.stopPropagation();
 const shapeOf = (k: Key) => (k.interp === 'hold' ? 'hold' : k.interp === 'linear' ? 'lin' : 'ease');
 
-export function OverviewLane({
-  anim,
-  emitters,
-  paths,
-  toX,
-  toBar,
-  width,
-  selectedKeyIds,
-  graphPath,
-  openKeyMenu,
-  openMenu,
-}: {
-  anim: Anim;
-  emitters: Emitter[];
-  paths: string[];
-  toX: NumFn;
-  toBar: NumFn;
-  width: number;
-  selectedKeyIds: string[];
-  graphPath: string;
-  openKeyMenu: OpenKeyMenu;
-  openMenu: OpenMenu;
-}) {
+export function OverviewLane() {
+  const { toX, toBar, width, pxPerBar, openMenu, openKeyMenu } = useTimeline();
+  const anim = useProject(p => p.anim);
+  const emitters = useProject(p => p.emitters);
+  const paths = useAnimatedPaths();
+  const graphPath = useGraphPath();
+  const selectedKeyIds = useSelectedKeyIds();
   const selectKeys = useStudio(s => s.selectKeys);
   const ROW = LANE_HEIGHT.ovRow;
   const laneRef = useRef<HTMLDivElement>(null);
@@ -108,7 +95,7 @@ export function OverviewLane({
         tone="anim"
         hint="One track per animated setting · drag on the background to select keys, Shift adds · drag the bar over a selection to stretch it"
       />
-      {selected.length > 1 && t1 - t0 > 1e-3 && <StretchBar keys={selected} t0={t0} t1={t1} toX={toX} />}
+      {selected.length > 1 && t1 - t0 > 1e-3 && <StretchBar keys={selected} t0={t0} t1={t1} />}
       {paths.map((path, row) => {
         const keys = anim[path];
         const label = paramLabel({ emitters }, path);
@@ -142,7 +129,14 @@ export function OverviewLane({
                   const click = clickKey(selectedKeyIds, k.id, e);
                   selectKeys(click.ids, path);
                   if (click.drag)
-                    startKeyDrag({ event: e, ids: click.ids, anchorId: k.id, valuePath: null, toX, valuePerPx: 0 });
+                    startKeyDrag({
+                      event: e,
+                      ids: click.ids,
+                      anchorId: k.id,
+                      valuePath: null,
+                      pxPerBar,
+                      valuePerPx: 0,
+                    });
                 }}
                 onDoubleClick={() => seek(barT(k.t))}
                 onContextMenu={e => {
@@ -169,7 +163,7 @@ function TrackHead({ path, label, keys }: { path: string; label: string; keys: K
   const clearKeys = useStudio(s => s.clearKeys);
   const showGraph = () => {
     setFocusParam(path);
-    setView({ graphOpen: true });
+    setView({ graphLane: 'open' });
   };
   return (
     <div className="ovname" onPointerDown={swallow} onDoubleClick={swallow} onContextMenu={swallow}>
@@ -215,17 +209,17 @@ export function TrackNav({ path, keys }: { path: string; keys: Key[] | null }) {
   return <KeyframeNav path={path} keys={keys && keys.length ? keys : null} bar={bar} now={() => playState().t} />;
 }
 
-function StretchBar({ keys, t0, t1, toX }: { keys: Key[]; t0: number; t1: number; toX: NumFn }) {
+function StretchBar({ keys, t0, t1 }: { keys: Key[]; t0: number; t1: number }) {
+  const { toX, pxPerBar } = useTimeline();
   const ids = keys.map(k => k.id);
   const stretch = (side: 'l' | 'r') =>
     captureDrag(
-      () => keys.map(k => ({ id: k.id, t: k.t, v: k.v })),
-      (dx, base, ev) => {
-        const pxPerBar = toX(1) - toX(0);
+      () => ({ base: keys.map(k => ({ id: k.id, t: k.t, v: k.v })), snap: createSnapper(ids, pxPerBar) }),
+      (dx, { base, snap }, ev) => {
         const anchor = side === 'r' ? t0 : t1;
         const grabbed = side === 'r' ? t1 : t0;
-        const raw = grabbed + dx / pxPerBar;
-        const edge = clamp(ev.altKey ? raw : snapBar(raw, studio().view.snap), BAR_START, BAR_END);
+        const { bar, target } = snap(grabbed + dx / pxPerBar, ev);
+        const edge = clamp(bar, BAR_START, BAR_END);
         const factor = (edge - anchor) / (grabbed - anchor);
         if (!(factor > 0.02)) return;
         studio().stretchKeys(base, anchor, factor, 'stretch' + ids[0]);
@@ -235,11 +229,12 @@ function StretchBar({ keys, t0, t1, toX }: { keys: Key[]; t0: number; t1: number
           title: `Stretch ${keys.length} keys`,
           text: `× ${factor.toFixed(2)} · ${(Math.abs(edge - anchor) * BEATS_PER_BAR).toFixed(2)} beats long`,
           delta: `${factor >= 1 ? 'slower' : 'faster'} · anchored at bar ${fmtBar(anchor)} (Alt: no snapping)`,
+          snappedTo: edge === bar ? target : undefined,
         });
       },
       () => {
-        studio().setDrag(null);
         studio().settleKeys(ids, 'stretch' + ids[0]);
+        studio().setDrag(null);
       },
     );
   return (
@@ -250,7 +245,7 @@ function StretchBar({ keys, t0, t1, toX }: { keys: Key[]; t0: number; t1: number
       onPointerDown={e => {
         if (e.button !== 0) return;
         e.stopPropagation();
-        startKeyDrag({ event: e, ids, anchorId: ids[0], valuePath: null, toX, valuePerPx: 0 });
+        startKeyDrag({ event: e, ids, anchorId: ids[0], valuePath: null, pxPerBar, valuePerPx: 0 });
       }}
     >
       <div className="stretch-h l" title="Stretch from the right end" onPointerDown={stretch('l')} />

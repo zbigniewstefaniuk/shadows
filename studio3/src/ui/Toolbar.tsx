@@ -6,7 +6,26 @@ import { ProjectTabs } from './ProjectTabs.tsx';
 import { FormatPicker } from './FormatPicker.tsx';
 import { MenuButton } from './controls/MenuButton.tsx';
 
-export default function Toolbar({ onOpenProjects }: { onOpenProjects: () => void }) {
+const SAVE_LABELS = { saved: 'Saved', saving: 'Saving…', failed: 'Not saved', conflict: 'Not saved' } as const;
+
+function SaveLabel() {
+  const save = useStudio(s => s.save);
+  const setScreen = useStudio(s => s.setScreen);
+  return (
+    <button
+      className={'tb saved' + (save.state === 'failed' ? ' failed' : '')}
+      title={
+        save.state === 'failed' ? save.reason : 'Every change is saved as you work. Click to see or restore versions.'
+      }
+      onClick={() => setScreen({ kind: 'versions' })}
+    >
+      {SAVE_LABELS[save.state]}
+    </button>
+  );
+}
+
+export default function Toolbar() {
+  const setScreen = useStudio(s => s.setScreen);
   const showLibrary = useStudio(s => s.view.showLibrary);
   const showInspector = useStudio(s => s.view.showInspector);
   const setView = useStudio(s => s.setView);
@@ -36,7 +55,11 @@ export default function Toolbar({ onOpenProjects }: { onOpenProjects: () => void
         >
           <Icon d={icons.side} />
         </button>
-        <button className="brand" title="All projects: open, make, import or manage" onClick={onOpenProjects}>
+        <button
+          className="brand"
+          title="All projects: open, make, import or manage"
+          onClick={() => setScreen({ kind: 'projects' })}
+        >
           <i className="brand-mark" />
           <span className="title">Projects</span>
         </button>
@@ -53,9 +76,7 @@ export default function Toolbar({ onOpenProjects }: { onOpenProjects: () => void
           <Icon d={icons.redo} />
         </button>
         <span className="tb-div" />
-        <span className="saved" title="Every change is saved on the studio server as you work">
-          Saved
-        </span>
+        <SaveLabel />
         <MenuButton
           className="tb icon"
           label={
@@ -66,6 +87,7 @@ export default function Toolbar({ onOpenProjects }: { onOpenProjects: () => void
             </svg>
           }
           items={[
+            { label: 'Versions…', description: 'save one or go back', onClick: () => setScreen({ kind: 'versions' }) },
             { label: 'Export project file…', description: 'a copy to share or keep', onClick: save },
             { label: 'Keyboard shortcuts', description: '?', onClick: () => setView({ help: true }) },
           ]}

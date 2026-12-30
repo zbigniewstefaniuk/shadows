@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
-import { useStudio, studio, playState } from '../../store.ts';
+import { useRef, useState } from 'react';
+import { useStudio, playState } from '../../store.ts';
 import { reloadStudio } from '../../store/persistence.ts';
-import { fetchSongs } from '../../app/useBootProject.ts';
+import { acceptOf, importFiles } from '../../app/importFiles.ts';
+import { reportProblem } from '../../app/notices.ts';
 import { SONG, BAR, BEAT, T0, DUR, fmt, SECTION_KINDS, type SectionKind, type SongMap } from '../../model/song.ts';
 import { NumField } from '../controls/NumField.tsx';
 import { Popup } from '../controls/Popup.tsx';
@@ -27,43 +28,28 @@ const sameDraft = (a: Draft, b: Draft) => JSON.stringify(a) === JSON.stringify(b
 
 export function SongTab() {
   const setStatus = useStudio(s => s.setStatus);
-  const [songs, setSongs] = useState<SongMap[]>([]);
+  const songs = useStudio(s => s.songs);
+  const setSongs = useStudio(s => s.setSongs);
+  const setScreen = useStudio(s => s.setScreen);
+  const importing = useStudio(s => s.importing);
   const [draft, setDraft] = useState<Draft>(() => draftOf(SONG));
-  const [busy, setBusy] = useState('');
+  const [task, setTask] = useState('');
+  const busy = importing.state === 'working' ? `Importing “${importing.fileName}”…` : task;
   const [removing, setRemoving] = useState<SongMap | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const taps = useRef<number[]>([]);
-  useEffect(() => {
-    let cancelled = false;
-    fetchSongs().then(list => {
-      if (!cancelled) setSongs(list);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
   const changed = !sameDraft(draft, draftOf(SONG));
   const bar = (60 / draft.bpm) * draft.beatsPerBar;
 
   const run = async (label: string, work: () => Promise<void>) => {
-    setBusy(label);
+    setTask(label);
     try {
       await work();
     } catch (e) {
-      studio().setError(errMsg(e));
-      window.setTimeout(() => studio().setError(''), 6000);
-      setBusy('');
+      reportProblem('The song was not changed', errMsg(e));
+      setTask('');
     }
   };
-  const load = (file: File) =>
-    run(`Loading “${file.name}” and finding its tempo and sections…`, async () => {
-      const song = await serverJson<SongMap>(
-        await fetch(SERVER.songUpload + '?name=' + encodeURIComponent(file.name), { method: 'POST', body: file }),
-      );
-      setSongs(await fetchSongs());
-      setBusy('');
-      setStatus(`Loaded ${song.name}: ${song.bpm} BPM. Start a project on it from the projects menu.`);
-    });
   const apply = () =>
     run('Saving the song map…', async () => {
       await serverJson(
@@ -85,7 +71,7 @@ export function SongTab() {
       if (song.id === SONG.id) return reloadStudio();
       setSongs(remaining);
       setRemoving(null);
-      setBusy('');
+      setTask('');
       setStatus(`Removed ${song.name}. Its files are in assets/songs/_removed.`);
     });
   const redetect = () =>
@@ -128,12 +114,12 @@ export function SongTab() {
       <input
         ref={fileInput}
         type="file"
-        accept="audio/*,.wav,.mp3,.m4a,.flac,.aif,.aiff,.ogg"
+        accept={acceptOf('song')}
         hidden
         onChange={e => {
-          const file = e.target.files?.[0];
+          const files = [...(e.target.files ?? [])];
           e.target.value = '';
-          if (file) void load(file);
+          void importFiles(files);
         }}
       />
       {busy && <p className="help song-busy">{busy}</p>}
@@ -152,6 +138,13 @@ export function SongTab() {
               </div>
             </div>
             <button
+              className="tb"
+              title={`Start a project on ${s.name}`}
+              onClick={() => setScreen({ kind: 'newProject', songId: s.id })}
+            >
+              New project
+            </button>
+            <button
               className="li-remove"
               title={`Remove ${s.name}`}
               aria-label={`Remove ${s.name}`}
@@ -169,10 +162,13 @@ export function SongTab() {
         ))}
         <div className="actions song-actions">
           <button className="tb prominent" disabled={!!busy} onClick={() => fileInput.current?.click()}>
-            Load song…
+            Import song…
           </button>
         </div>
-        <p className="help">Each project has its own song: pick one when you make a new project.</p>
+        <p className="help">
+          You can also drop a song anywhere in the window. Each project has its own song, picked when you make the
+          project.
+        </p>
       </Section>
       {removing && (
         <RemoveSongDialog

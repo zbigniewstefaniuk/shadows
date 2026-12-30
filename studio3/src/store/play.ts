@@ -1,4 +1,5 @@
 import type { StateCreator } from 'zustand';
+import { FIRST_OPENED_AT_S } from '../constants.ts';
 import { clamp, DUR } from '../model/song.ts';
 
 export interface PlayState {
@@ -9,7 +10,7 @@ export interface PlayState {
 }
 
 export const playStore: StateCreator<PlayState> = set => ({
-  t: 30,
+  t: FIRST_OPENED_AT_S,
   playing: false,
   setT: t => set({ t: clamp(t, 0, DUR - 0.01) }),
   setPlaying: playing => set({ playing }),

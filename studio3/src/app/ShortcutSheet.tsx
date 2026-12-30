@@ -26,9 +26,12 @@ const GROUPS: ShortcutGroup[] = [
   {
     title: 'Editing',
     shortcuts: [
+      { keys: 'Click a clip', action: 'Select it and show it in the preview' },
       { keys: 'B', action: 'Split the clip at the playhead' },
       { keys: 'C', action: 'Cut tool (Esc leaves it) · Alt-click cuts without it' },
       { keys: 'Delete', action: 'Delete the selected clip, emitter or keyframes' },
+      { keys: 'Ctrl C  Ctrl X  Ctrl V', action: 'Copy / cut the selected clip / paste it at the playhead' },
+      { keys: 'Ctrl D', action: 'Duplicate the selected clip (the copy takes its second half)' },
       { keys: 'N', action: 'Snapping on / off' },
       { keys: 'Shift Z', action: 'Show the whole song' },
       { keys: 'Ctrl Z', action: 'Undo' },
@@ -55,7 +58,10 @@ const GROUPS: ShortcutGroup[] = [
       { keys: 'Drag a setting name', action: 'Scrub its value' },
       { keys: 'Double-click a setting name', action: 'Back to its default' },
       { keys: 'Ctrl + wheel', action: 'Zoom the timeline' },
+      { keys: 'Drag a clip onto another', action: 'Swap them; the cuts stay on the music' },
+      { keys: 'Drag a clip between two', action: 'Move it there with its length and motion' },
       { keys: 'Drag a photo onto a clip', action: 'Put it in that clip' },
+      { keys: 'Drag a photo to a clip’s edge', action: 'Add a new clip there' },
       { keys: 'Drag a transition’s end', action: 'Change its length' },
       { keys: 'Drag on the Keyframes lane', action: 'Select keys across tracks (Shift adds)' },
       { keys: 'Ctrl-click a key', action: 'Add it to or take it out of the selection' },

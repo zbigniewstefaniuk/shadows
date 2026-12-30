@@ -5,10 +5,12 @@ export function followPointer(onMove: (ev: PointerEvent) => void, onUp?: (ev: Po
   const up = (ev: PointerEvent) => {
     window.removeEventListener('pointermove', onMove);
     window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', up);
     if (onUp) onUp(ev);
   };
   window.addEventListener('pointermove', onMove);
   window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
 }
 
 export function scrollDrift(): () => number {
@@ -35,10 +37,12 @@ export function captureDrag<S>(
     const up = (ev: PointerEvent) => {
       el.removeEventListener('pointermove', move);
       el.removeEventListener('pointerup', up);
+      el.removeEventListener('pointercancel', up);
       if (onEnd) onEnd(ev.clientX - x0 + drift(), start, ev);
     };
     el.addEventListener('pointermove', move);
     el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
   };
 }
 

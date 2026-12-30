@@ -57,12 +57,18 @@ export const isShapeSubject = (subject: string): boolean => {
   return subject === NEBULA_SUBJECT || (element !== null && element.kind !== 'logoPhoto');
 };
 
-export const usesMedia = (subject: string, mediaId: string): boolean => {
+function mediaIdsOf(subject: string): string[] {
+  if (subject === NEBULA_SUBJECT) return [];
   const element = elementOf(subject);
-  if (!element) return subject === mediaId;
-  if (element.kind === 'text') return false;
-  return element.logo === mediaId || (element.kind === 'logoPhoto' && element.photo === mediaId);
-};
+  if (!element) return [subject];
+  if (element.kind === 'text') return [];
+  return (element.kind === 'logo' ? [element.logo] : [element.logo, element.photo]).filter(Boolean);
+}
+
+export const usesMedia = (subject: string, mediaId: string): boolean => mediaIdsOf(subject).includes(mediaId);
+
+export const missingMedia = (subject: string, media: MediaItem[]): string | undefined =>
+  mediaIdsOf(subject).find(id => !media.some(item => item.id === id));
 
 export function subjectLabel(subject: string): string {
   if (subject === NEBULA_SUBJECT) return 'Particle nebula';
@@ -70,6 +76,30 @@ export function subjectLabel(subject: string): string {
   if (!element) return subject;
   if (element.kind === 'text') return `${ELEMENTS.text} · ${element.text.replace(/\s+/g, ' ').trim()}`;
   return ELEMENTS[element.kind];
+}
+
+export function clipLabel(subject: string, media: MediaItem[]): string {
+  const missing = missingMedia(subject, media);
+  if (missing) return `Missing · ${missing}`;
+  return media.find(item => item.id === subject)?.label || subjectLabel(subject);
+}
+
+export type SubjectKind = MediaItem['type'] | 'element' | 'missing' | 'unreadable';
+export interface SubjectView {
+  kind: SubjectKind;
+  label: string;
+  item: MediaItem | undefined;
+  problem: string;
+}
+
+export function subjectView(subject: string, media: MediaItem[], unreadable: Record<string, string>): SubjectView {
+  const item = media.find(entry => entry.id === subject);
+  const label = clipLabel(subject, media);
+  if (missingMedia(subject, media) !== undefined)
+    return { kind: 'missing', label, item, problem: 'This picture is not in the library any more' };
+  const reason = unreadable[subject];
+  if (reason) return { kind: 'unreadable', label: `Unreadable · ${label}`, item, problem: reason };
+  return { kind: item?.type ?? 'element', label, item, problem: '' };
 }
 
 const photoIds = (media: MediaItem[]) => media.filter(item => item.type === 'photo').map(item => item.id);
@@ -111,5 +141,6 @@ export function readSubject(raw: unknown, mediaIds: string[]): string {
   if (raw === NEBULA_SUBJECT || mediaIds.includes(raw)) return raw;
   if (isFilmElement(raw)) return FILM_SUBJECTS[raw];
   const element = elementOf(raw);
-  return element ? elementSubject(element) : NEBULA_SUBJECT;
+  if (element) return elementSubject(element);
+  return raw && !raw.startsWith('{') ? raw : NEBULA_SUBJECT;
 }

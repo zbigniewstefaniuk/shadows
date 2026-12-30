@@ -7,7 +7,7 @@ import {
   FORMAT_MAX,
   FORMAT_MIN,
   FORMAT_PRESETS,
-  NEW_PROJECT_NAME,
+  UNNAMED_PROJECT,
   NEBULA_SUBJECT,
   PARTICLE_LIFE_GROUP,
   PHONE_FORMAT,
@@ -1423,20 +1423,39 @@ function templateRows(sections: readonly Section[], subjects: string[], title: s
     return row(subject(), 'gather', k % 2 ? 'orbit-right' : 'push', 'cool', 'cruise');
   });
 }
-export function templateProject(
-  meta: ProjectMeta,
-  songSections: readonly Section[],
-  media: MediaItem[],
-  template: ProjectTemplate,
-): Project {
+export interface ProjectPlan {
+  meta: ProjectMeta;
+  sections: readonly Section[];
+  media: MediaItem[];
+  subjects: string[];
+  template: ProjectTemplate;
+  format: Format;
+}
+export function templateProject({
+  meta,
+  sections: songSections,
+  media,
+  subjects,
+  template,
+  format,
+}: ProjectPlan): Project {
   const spec = PROJECT_TEMPLATES[template];
   const wholeSong: Section = [songSections[0][0], songSections[songSections.length - 1][1], '', 'intro'];
   const sections = spec.media ? songSections : [wholeSong];
-  const subjects = media.filter(item => item.type === spec.media).map(item => item.id);
   const title = elementSubject({ kind: 'text', text: meta.name.toUpperCase(), hot: '' });
   const opener = spec.opener === 'logo' ? elementSubject(defaultElement('logo', media)) : NEBULA_SUBJECT;
   const rows = templateRows(sections, subjects, title, opener);
-  return projectFromRows(meta, rows, sceneDefaults(meta.accent.hex), sections);
+  return { ...projectFromRows(meta, rows, sceneDefaults(meta.accent.hex), sections), format };
+}
+
+export function setAccent(project: Project, hex: string) {
+  const { scene, emitters, fallOff, meta } = project;
+  const recolour = (color: string) => (color === meta.accent.hex ? hex : color);
+  scene.cvcol = recolour(String(scene.cvcol));
+  scene.spdcol = recolour(String(scene.spdcol));
+  for (const stop of [...fallOff.colorStops, ...emitters.flatMap(emitter => emitter.colorStops)])
+    stop.color = recolour(stop.color);
+  meta.accent = accentOf(hex);
 }
 
 export const evenSize = (n: number) => clamp(Math.round(n / 2) * 2, FORMAT_MIN, FORMAT_MAX);
@@ -1563,7 +1582,7 @@ const readMeta = (x: unknown): ProjectMeta => {
   const meta = isObj(x) ? x : {};
   return {
     id: str(meta.id, ''),
-    name: str(meta.name, NEW_PROJECT_NAME),
+    name: str(meta.name, UNNAMED_PROJECT),
     songId: str(meta.songId, ''),
     accent: readAccent(meta.accent),
   };

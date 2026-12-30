@@ -12,10 +12,11 @@ import {
 } from './engine/bridge.ts';
 import { useStudio, usePlay, type PlayState } from './store.ts';
 import { DUR, SONG, barT, clamp, fadeOutGain, fadeOutSpan } from './model/song.ts';
-import type { Format, Project } from './model/types.ts';
+import type { Format, MediaItem, Project } from './model/types.ts';
 import { formatPreset } from './model/project.ts';
-import { isElementSubject, LOGO_EMITTER_SUBJECT } from './model/elements.ts';
+import { isElementSubject, LOGO_EMITTER_SUBJECT, usesMedia } from './model/elements.ts';
 import { errMsg, serverJson } from './util.ts';
+import { reportProblem } from './app/notices.ts';
 import {
   BASE_PARTICLES,
   COMPILE_EVERY_MS,
@@ -154,13 +155,15 @@ export async function startRuntime(canvas: HTMLCanvasElement, audio: HTMLAudioEl
   const engine = createEngine(canvas);
   sizePreview(engine, currentFormat());
   runtime.engine = engine;
-  runtime.targets = createTargets(engine, s => useStudio.getState().setStatus(s));
+  const { setStatus, setUnreadable } = useStudio.getState();
+  runtime.targets = createTargets(engine, { onStatus: setStatus, onUnreadable: setUnreadable });
   syncProject(true);
   recompileOnEdits();
   useStudio.subscribe((s, prev) => {
-    if (s.media !== prev.media) {
-      setMedia(s.media);
-    }
+    if (s.media === prev.media) return;
+    setMedia(s.media);
+    const cameOrWent = [...onlyIn(s.media, prev.media), ...onlyIn(prev.media, s.media)];
+    if (cameOrWent.length) invalidateMedia(cameOrWent);
   });
   requestAnimationFrame(loop);
 }
@@ -192,13 +195,14 @@ function syncProject(force = false) {
   if (!p || !targets || (!force && p === runtime.lastProject)) return;
   setMedia(s.media);
   setTargetAccent(p.meta.accent.rgb);
+  const recoloured = runtime.lastProject?.meta.accent.hex !== p.meta.accent.hex;
   runtime.lastProject = p;
   if (runtime.engine && !runtime.rendering) sizePreview(runtime.engine, p.format);
   runtime.compiled = compile(p, force ? null : runtime.compiled);
   runtime.needDraw = true;
   const ids = new Set(clipSubjects(p));
   if (p.emitters.some(e => e.type === 'logo' && e.enabled !== false)) ids.add(LOGO_EMITTER_SUBJECT);
-  targets.drop(Object.keys(targets.gpuTargets).filter(id => isElementSubject(id) && !ids.has(id)));
+  targets.drop(Object.keys(targets.gpuTargets).filter(id => isElementSubject(id) && (recoloured || !ids.has(id))));
   if ([...ids].some(id => !targets.gpuTargets[id]))
     void targets.ensureAll([...ids]).then(() => {
       runtime.needDraw = true;
@@ -206,9 +210,13 @@ function syncProject(force = false) {
 }
 const clipSubjects = (p: Project) => ['nebula', ...p.clips.map(c => c.subject)];
 
+const onlyIn = (media: MediaItem[], other: MediaItem[]) =>
+  media.filter(item => !other.some(entry => entry.id === item.id)).map(item => item.id);
+
 export const invalidateMedia = (ids: string[]) => {
   forgetVideos(ids);
-  runtime.targets?.drop(ids);
+  const targets = runtime.targets;
+  if (targets) targets.drop(Object.keys(targets.gpuTargets).filter(subject => ids.some(id => usesMedia(subject, id))));
   syncProject(true);
 };
 
@@ -295,7 +303,13 @@ export function setPlaying(on: boolean) {
     audio
       .play()
       .then(() => play.setPlaying(true))
-      .catch(() => play.setPlaying(false));
+      .catch((e: unknown) => {
+        play.setPlaying(false);
+        if (audio.error)
+          reportProblem('The song cannot be played', `${SONG.name}: its audio file is missing or damaged.`);
+        else if (!(e instanceof DOMException && e.name === 'AbortError'))
+          reportProblem('The song cannot be played', errMsg(e));
+      });
     play.setPlaying(true);
   } else {
     audio.pause();

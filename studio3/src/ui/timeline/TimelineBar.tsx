@@ -4,25 +4,19 @@ import { Popup } from '../controls/Popup.tsx';
 import { AddEmitter } from './AddEmitter.tsx';
 import { KeyBar, PasteButton } from './KeyBar.tsx';
 import { paramLabel } from './labels.ts';
-import { toggleSnap } from '../../app/shortcuts.ts';
+import { useTimeline } from './TimelineContext.ts';
+import { useAnimatedPaths, useGraphPath, useSelectedKeyIds } from './useTimelineState.ts';
+import { splitAtPlayhead, toggleSnap } from '../../app/shortcuts.ts';
 import { MAX_PX_PER_BAR } from '../../constants.ts';
 
-export function TimelineBar({
-  selectedKeyIds,
-  graphPath,
-  animatedPaths,
-  pxPerBar,
-  fitPxPerBar,
-}: {
-  selectedKeyIds: string[];
-  graphPath: string;
-  animatedPaths: string[];
-  pxPerBar: number;
-  fitPxPerBar: number;
-}) {
+export function TimelineBar() {
+  const { pxPerBar, fitPxPerBar } = useTimeline();
+  const selectedKeyIds = useSelectedKeyIds();
+  const graphPath = useGraphPath();
+  const animatedPaths = useAnimatedPaths();
   const snapMode = useStudio(s => s.view.snap);
   const snapGrid = useStudio(s => s.view.snapGrid ?? 'beat');
-  const blade = useStudio(s => !!s.view.blade);
+  const tool = useStudio(s => s.view.tool);
   const setView = useStudio(s => s.setView);
   const setFocusParam = useStudio(s => s.setFocusParam);
   const drag = useStudio(s => s.drag);
@@ -35,7 +29,7 @@ export function TimelineBar({
         className={'tb magnet' + (snapMode !== 'off' ? ' on' : '')}
         title={
           snapMode !== 'off'
-            ? `Snapping to the ${snapMode} · click to drag freely (N)`
+            ? `Snapping to the ${snapMode}, cuts, keys, sections and the playhead · click to drag freely (N) · hold Alt to skip it once`
             : 'Snapping off · click to snap (N)'
         }
         onClick={() => toggleSnap(studio())}
@@ -52,19 +46,23 @@ export function TimelineBar({
         onChange={v => setView(snapMode === 'off' ? { snapGrid: v } : { snap: v })}
       />
       <span className="tl-div" />
-      <button className="tb" title="Split the clip at the playhead (B)" onClick={() => studio().splitAt(playState().t)}>
+      <button
+        className="tb"
+        title="Split the clip at the playhead (B)"
+        onClick={() => splitAtPlayhead(studio(), playState().t)}
+      >
         Split
       </button>
       <button
-        className={'tb' + (blade ? ' on' : '')}
+        className={'tb' + (tool === 'cut' ? ' on' : '')}
         title="Cut tool (C): click a clip to split it there · Esc leaves the tool · Alt-click cuts without it"
-        onClick={() => setView({ blade: !blade })}
+        onClick={() => setView({ tool: tool === 'cut' ? 'select' : 'cut' })}
       >
         ✂ Cut
       </button>
       <span className="tl-div" />
       <AddEmitter />
-      {selectedKeyIds.length > 0 ? <KeyBar selectedKeyIds={selectedKeyIds} /> : <PasteButton />}
+      {selectedKeyIds.length > 0 ? <KeyBar /> : <PasteButton />}
       {drag && (
         <div className="dragread">
           <b>{drag.title}</b>
@@ -85,7 +83,7 @@ export function TimelineBar({
           )}
           onChange={path => {
             setFocusParam(path);
-            setView({ graphOpen: true });
+            setView({ graphLane: 'open' });
           }}
         />
       </div>
@@ -93,7 +91,7 @@ export function TimelineBar({
       <button className="tb" title="Show the whole song (Shift+Z)" onClick={() => setView({ pxPerBar: 0 })}>
         Fit
       </button>
-      <label className="zoom" title="Zoom the timeline (Ctrl + wheel)">
+      <label className="zoom" title="Zoom the timeline · Ctrl + wheel zooms where the pointer is">
         <svg viewBox="0 0 12 12" aria-hidden>
           <path d="M2.5 6h7" />
         </svg>

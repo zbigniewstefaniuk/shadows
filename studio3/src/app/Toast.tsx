@@ -3,6 +3,9 @@ import { useStudio } from '../store.ts';
 export default function Toast() {
   const status = useStudio(s => s.status);
   const error = useStudio(s => s.error);
-  if (!status && !error) return null;
-  return <div className={'toast' + (error ? ' err' : '')}>{error || status}</div>;
+  const save = useStudio(s => s.save);
+  const unsaved = save.state === 'failed' ? `Not saved to the studio server (${save.reason}). Trying again…` : '';
+  const message = error || status || unsaved;
+  if (!message) return null;
+  return <div className={'toast' + (message === status ? '' : ' err')}>{message}</div>;
 }

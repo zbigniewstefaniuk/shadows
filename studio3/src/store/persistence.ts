@@ -1,41 +1,29 @@
 import {
+  ANY_REVISION,
   AUTOSAVE_DELAY_MS,
   PROJECT_STORAGE_KEY,
   RECENT_PROJECTS_KEY,
   RECENT_PROJECTS_MAX,
-  SERVER,
+  SAVE_RETRY_MS,
   SESSION_STARTED_KEY,
+  STALE_REVISION_STATUS,
 } from '../constants.ts';
-import type { Project, ProjectMeta } from '../model/types.ts';
-import { errMsg, serverJson } from '../util.ts';
+import type { Project } from '../model/types.ts';
+import { errMsg, ServerError } from '../util.ts';
+import { fetchProject, saveProject, survivesLeaving } from './projectServer.ts';
 
-export interface ProjectEntry extends ProjectMeta {
-  saved?: number;
+export type SaveStatus =
+  | { state: 'saved' }
+  | { state: 'saving' }
+  | { state: 'failed'; reason: string }
+  | { state: 'conflict' };
+
+export const rememberedProjectId = () =>
+  sessionStorage.getItem(PROJECT_STORAGE_KEY) ?? localStorage.getItem(PROJECT_STORAGE_KEY);
+export function rememberProject(id: string) {
+  sessionStorage.setItem(PROJECT_STORAGE_KEY, id);
+  localStorage.setItem(PROJECT_STORAGE_KEY, id);
 }
-export interface ProjectList {
-  projects: ProjectEntry[];
-  imported: string[];
-}
-
-const projectUrl = (id: string) => `${SERVER.projects}/${encodeURIComponent(id)}`;
-const send = (method: string, body: unknown) => ({ method, body: JSON.stringify(body) });
-
-export const fetchProjects = async () => serverJson<ProjectList>(await fetch(SERVER.projects));
-export const fetchProject = async (id: string) => serverJson<unknown>(await fetch(projectUrl(id)));
-export const createProject = async (project: Project, sources: string[]) =>
-  (await serverJson<{ id: string }>(await fetch(SERVER.projects, send('POST', { project, sources })))).id;
-export const duplicateProject = async (id: string) =>
-  (await serverJson<{ id: string }>(await fetch(`${projectUrl(id)}/duplicate`, { method: 'POST' }))).id;
-export const renameProject = async (id: string, name: string) =>
-  serverJson<ProjectList>(await fetch(projectUrl(id), send('PATCH', { name })));
-export const removeProject = async (id: string) =>
-  serverJson<ProjectList>(await fetch(projectUrl(id), { method: 'DELETE' }));
-const saveProject = async (p: Project) => {
-  await serverJson(await fetch(projectUrl(p.meta.id), send('PUT', p)));
-};
-
-export const rememberedProjectId = () => localStorage.getItem(PROJECT_STORAGE_KEY);
-export const rememberProject = (id: string) => localStorage.setItem(PROJECT_STORAGE_KEY, id);
 
 export const firstLoadOfSession = sessionStorage.getItem(SESSION_STARTED_KEY) === null;
 sessionStorage.setItem(SESSION_STARTED_KEY, '1');
@@ -59,41 +47,91 @@ export const addRecentProject = (id: string, existing: string[]) =>
 let pending: Project | null = null;
 let saveTimer = 0;
 let saving: Promise<void> = Promise.resolve();
+let connection: 'idle' | 'sending' = 'idle';
+let revision: string = ANY_REVISION;
+let status: SaveStatus = { state: 'saved' };
+let notify: (status: SaveStatus) => void = () => undefined;
+
+export const onSaveStatus = (listener: (status: SaveStatus) => void) => {
+  notify = listener;
+};
+export const openedAt = (opened: string) => {
+  revision = opened;
+};
+function setStatus(next: SaveStatus) {
+  status = next;
+  notify(next);
+}
+function saveAfter(delayMs: number) {
+  window.clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(() => void flushSave().catch(() => undefined), delayMs);
+}
+
+async function store(project: Project) {
+  connection = 'sending';
+  try {
+    revision = await saveProject(project, revision);
+    if (!pending) setStatus({ state: 'saved' });
+  } catch (e) {
+    pending ??= project;
+    if (e instanceof ServerError && e.status === STALE_REVISION_STATUS) setStatus({ state: 'conflict' });
+    else {
+      setStatus({ state: 'failed', reason: errMsg(e) });
+      saveAfter(SAVE_RETRY_MS);
+    }
+    throw e;
+  } finally {
+    connection = 'idle';
+  }
+}
 
 export function flushSave(): Promise<void> {
   window.clearTimeout(saveTimer);
   const project = pending;
   pending = null;
-  if (project)
-    saving = saving
-      .catch(() => undefined)
-      .then(() => saveProject(project))
-      .catch((e: unknown) => {
-        pending ??= project;
-        throw e;
-      });
+  if (project) saving = saving.catch(() => undefined).then(() => store(project));
   return saving;
 }
 
-let lastSaveFailed = false;
-export const persist = (p: Project, showSaveError: (message: string) => void) => {
-  pending = p;
-  window.clearTimeout(saveTimer);
-  saveTimer = window.setTimeout(
-    () =>
-      flushSave().then(
-        () => {
-          if (lastSaveFailed) showSaveError('');
-          lastSaveFailed = false;
-        },
-        (e: unknown) => {
-          lastSaveFailed = true;
-          showSaveError(`Not saved to the studio server (${errMsg(e)}). The next change tries again.`);
-        },
-      ),
-    AUTOSAVE_DELAY_MS,
+export function persist(project: Project) {
+  pending = project;
+  if (status.state === 'conflict') return;
+  if (status.state !== 'failed') setStatus({ state: 'saving' });
+  saveAfter(AUTOSAVE_DELAY_MS);
+}
+
+const allSaved = () => pending === null && connection === 'idle' && status.state === 'saved';
+
+export async function lookForOtherWindow(id: string) {
+  if (!allSaved()) return;
+  const known = revision;
+  const stored = await fetchProject(id);
+  if (allSaved() && revision === known && stored.revision !== known) setStatus({ state: 'conflict' });
+}
+
+export function overwriteOtherWindow(project: Project): Promise<void> {
+  revision = ANY_REVISION;
+  setStatus({ state: 'saving' });
+  pending = project;
+  return flushSave();
+}
+
+export function savedBeforeLeaving(): boolean {
+  if (status.state === 'conflict') return pending === null;
+  if (!pending) return status.state !== 'failed';
+  saveProject(pending, connection === 'sending' ? ANY_REVISION : revision).then(
+    saved => {
+      revision = saved;
+    },
+    () => undefined,
   );
-};
+  return status.state !== 'failed' && survivesLeaving(pending);
+}
+
+export function takeOtherWindow() {
+  pending = null;
+  location.reload();
+}
 
 export async function reloadStudio() {
   await flushSave();

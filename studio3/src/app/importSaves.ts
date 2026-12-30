@@ -7,9 +7,10 @@ import {
 } from '../constants.ts';
 import { FILM_IDS, filmProject, filmSongId, isFilmId, type FilmId } from '../model/films.ts';
 import { fromV2, sanitize } from '../model/project.ts';
+import { freeName } from '../model/projectList.ts';
 import type { Section, SongMap } from '../model/song.ts';
 import type { Project } from '../model/types.ts';
-import { createProject, fetchProjects, type ProjectList } from '../store/persistence.ts';
+import { createProject, fetchProjects, type ProjectList } from '../store/projectServer.ts';
 
 interface BrowserSave {
   key: string;
@@ -55,15 +56,6 @@ const filmSource = (film: FilmId) => IMPORT_SOURCE.film + film;
 const browserLabel = () =>
   BROWSER_LABELS.find(browser => navigator.userAgent.includes(browser.mark))?.label ?? UNKNOWN_BROWSER_LABEL;
 
-function freeName(names: string[], taken: ReadonlySet<string>): string {
-  const free = names.find(name => !taken.has(name));
-  if (free) return free;
-  const last = names[names.length - 1];
-  let n = 2;
-  while (taken.has(`${last} ${n}`)) n++;
-  return `${last} ${n}`;
-}
-
 function parsed(raw: string): unknown {
   try {
     return JSON.parse(raw);
@@ -95,8 +87,8 @@ function projectFromFile(data: unknown, mediaIds: string[], taken: ReadonlySet<s
 export async function importProjectFile(file: File, mediaIds: string[]): Promise<string> {
   const { projects } = await fetchProjects();
   const taken = new Set(projects.map(entry => entry.name));
-  const project = projectFromFile(JSON.parse(await file.text()), mediaIds, taken);
-  if (!project) throw new Error(`${file.name} is not a studio v3 project`);
+  const project = projectFromFile(parsed(await file.text()), mediaIds, taken);
+  if (!project) throw new Error(`${file.name} is damaged, or it is not a studio project`);
   return createProject(project, []);
 }
 

@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { setAutoFreeze } from 'immer';
 import type { Project } from './model/types.ts';
 import { loaded } from './store/helpers.ts';
+import { onSaveStatus } from './store/persistence.ts';
 import { playStore, type PlayState } from './store/play.ts';
 import { clipsSlice } from './store/slices/clips.ts';
 import { editorSlice } from './store/slices/editor.ts';
@@ -16,6 +17,8 @@ export type {
   Quality,
   InspectorTab,
   LibraryTab,
+  FoldableLane,
+  LaneFold,
   View,
   FoundKey,
   ValueClipboard,
@@ -41,6 +44,8 @@ export const useStudio = create<StudioState>()((...a) => ({
   ...emittersSlice(...a),
   ...motionPresetsSlice(...a),
 }));
+
+onSaveStatus(save => useStudio.setState({ save }));
 
 export const usePlay = create<PlayState>()(playStore);
 

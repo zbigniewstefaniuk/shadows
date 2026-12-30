@@ -28,6 +28,7 @@ JOBS: dict[str, str] = {}
 DEPTH_Q: "queue.Queue[tuple]" = queue.Queue()
 IMG_EXT = {".jpg", ".jpeg", ".png", ".webp"}
 VID_EXT = {".mp4", ".mov", ".m4v", ".webm"}
+PICKUP_BAR = -1
 AUDIO_EXT = {".wav", ".mp3", ".m4a", ".aac", ".flac", ".aif", ".aiff", ".ogg", ".opus"}
 KINDS = {"intro", "section", "build", "gap", "drop", "breakdown", "outro"}
 LIBRARY_ID = re.compile(r"^[a-z0-9][a-z0-9_\-]{0,40}$")
@@ -38,6 +39,8 @@ CHUNK = 1 << 20
 MAX_JSON = 4 << 20
 SLUG_LENGTH = 32
 PROJECT_VERSION = 3
+VERSION_GAP_S = 600
+ANY_REVISION = "*"
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 USAGE = "usage: python -I studio_server.py <film_dir> <frames_dir> <port>"
 
@@ -225,6 +228,8 @@ def read_song(sid: str) -> dict:
     m["id"] = sid
     m["audio"] = f"/assets/songs/{sid}/track.m4a"
     m.setdefault("beatsPerBar", DEFAULT_BEATS_PER_BAR)
+    if not m.get("bpm") or not m.get("sections"):
+        raise ValueError(f"{sid}/song.json has no tempo or no sections")
     return m
 
 
@@ -254,12 +259,67 @@ def removed_project_path(pid: str) -> str:
     return os.path.join(PROJECTS_DIR, "_removed", pid + ".json")
 
 
-def read_project(pid: str) -> dict:
+def versions_dir(pid: str) -> str:
+    return os.path.join(PROJECTS_DIR, "_versions", pid)
+
+
+def version_path(pid: str, vid: str) -> str:
+    return os.path.join(versions_dir(pid), vid + ".json")
+
+
+def read_json_file(path: str, missing: str) -> dict:
     try:
-        with open(project_path(pid), encoding="utf-8") as fh:
+        with open(path, encoding="utf-8") as fh:
             return json.load(fh)
     except FileNotFoundError:
-        raise HttpError(404, "no such project") from None
+        raise HttpError(404, missing) from None
+
+
+def read_project(pid: str) -> dict:
+    return read_json_file(project_path(pid), "no such project")
+
+
+def revision_of(pid: str) -> str:
+    return f'"{os.stat(project_path(pid)).st_mtime_ns}"'
+
+
+def version_ids(pid: str) -> list[str]:
+    try:
+        names = [os.path.splitext(file) for file in os.listdir(versions_dir(pid))]
+    except FileNotFoundError:
+        return []
+    return sorted((vid for vid, ext in names if ext == ".json" and vid.isdecimal()), key=int, reverse=True)
+
+
+def version_due(pid: str) -> bool:
+    kept = version_ids(pid)
+    return not kept or time.time() - os.path.getmtime(version_path(pid, kept[0])) >= VERSION_GAP_S
+
+
+def keep_version(pid: str, label: str) -> None:
+    path = version_path(pid, str(os.stat(project_path(pid)).st_mtime_ns // 1_000_000))
+    if os.path.isfile(path) and not label:
+        return
+    os.makedirs(versions_dir(pid), exist_ok=True)
+    write_json_atomic(path, {"label": label, "project": read_project(pid)})
+
+
+def list_versions(pid: str) -> dict:
+    versions = []
+    for vid in version_ids(pid):
+        try:
+            kept = read_json_file(version_path(pid, vid), "no such version")
+            versions.append(
+                {
+                    "id": vid,
+                    "saved": int(vid) / 1000,
+                    "label": str(kept["label"]),
+                    "clips": len(kept["project"]["clips"]),
+                }
+            )
+        except (OSError, ValueError, HttpError, KeyError, TypeError):
+            continue
+    return {"versions": versions}
 
 
 def read_imports() -> dict[str, str]:
@@ -271,21 +331,28 @@ def read_imports() -> dict[str, str]:
     return imports if isinstance(imports, dict) else {}
 
 
-def list_projects() -> dict:
+def project_metas(folder: str) -> list[dict]:
     metas = []
-    if os.path.isdir(PROJECTS_DIR):
-        for file in os.listdir(PROJECTS_DIR):
-            pid, ext = os.path.splitext(file)
-            if ext != ".json" or not LIBRARY_ID.match(pid):
-                continue
-            try:
-                meta = read_project(pid).get("meta")
-            except (OSError, ValueError, HttpError, AttributeError):
-                continue
-            if isinstance(meta, dict):
-                metas.append({**meta, "id": pid, "saved": os.path.getmtime(project_path(pid))})
-    metas.sort(key=lambda m: str(m.get("name", "")).lower())
-    return {"projects": metas, "imported": sorted(read_imports())}
+    for file in os.listdir(folder) if os.path.isdir(folder) else []:
+        pid, ext = os.path.splitext(file)
+        if ext != ".json" or not LIBRARY_ID.match(pid):
+            continue
+        path = os.path.join(folder, file)
+        try:
+            meta = read_json_file(path, "no such project").get("meta")
+        except (OSError, ValueError, HttpError, AttributeError):
+            continue
+        if isinstance(meta, dict):
+            metas.append({**meta, "id": pid, "saved": os.path.getmtime(path)})
+    return sorted(metas, key=lambda m: str(m.get("name", "")).lower())
+
+
+def list_projects() -> dict:
+    return {
+        "projects": project_metas(PROJECTS_DIR),
+        "removed": project_metas(os.path.join(PROJECTS_DIR, "_removed")),
+        "imported": sorted(read_imports()),
+    }
 
 
 def clean_project(body: object, pid: str) -> dict:
@@ -356,8 +423,8 @@ def clean_song_patch(body: dict, current: dict) -> dict:
                 if kind not in KINDS:
                     raise bad(f"unknown section kind: {kind}")
                 bar = float(s["bar"])
-                if not (math.isfinite(bar) and bar >= 0):
-                    raise bad("a section's bar must be 0 or more")
+                if not (math.isfinite(bar) and bar >= PICKUP_BAR):
+                    raise bad(f"a section's bar must be {PICKUP_BAR} or more")
                 secs.append({"bar": bar, "label": str(s.get("label", "")).strip()[:40] or kind.title(), "kind": kind})
             if not secs:
                 raise bad("a song needs at least one section")
@@ -372,7 +439,9 @@ def analyse_song(sid: str, name: str) -> dict:
     out = os.path.join(folder, "song.detected.json")
     r = run([sys.executable, "-I", ANALYSE_PY, os.path.join(folder, "track.wav"), out, "--name", name], 300)
     if r.returncode != 0:
-        raise RuntimeError("analysing the song failed: " + (r.stderr or r.stdout)[-600:])
+        print("song analysis failed", sid, r.stderr or r.stdout, flush=True)
+        reason = r.stderr.strip().rsplit("error: ", 1)[-1][-200:]
+        raise HttpError(400, f"the studio could not find this song's tempo: {reason}")
     with open(out, encoding="utf-8") as fh:
         m = json.load(fh)
     with LOCK:
@@ -632,6 +701,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     server_version = APP_NAME.replace(" ", "") + "/3"
     _range: tuple[int, int] | None = None
     _cache = "no-store"
+    _revision: str | None = None
 
     def log_message(self, format, *args):
         pass
@@ -648,6 +718,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_response(code)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(b)))
+            if self._revision:
+                self.send_header("ETag", self._revision)
             self.end_headers()
             self.wfile.write(b)
         except ConnectionError:
@@ -990,7 +1062,8 @@ def post_song_upload(h: Handler):
         ):
             r = run(ffmpeg("-i", src, "-vn", "-ac", "2", "-ar", "44100", *args))
             if r.returncode != 0:
-                raise HttpError(400, "could not read this audio file: " + r.stderr[-400:])
+                print("song import failed", name, r.stderr, flush=True)
+                raise HttpError(400, "it is damaged, or it is not really an audio file")
         with LOCK:
             write_song(
                 sid,
@@ -1048,7 +1121,9 @@ def get_projects(h: Handler):
 
 def get_project(h: Handler, pid: str):
     with LOCK:
-        return 200, read_project(pid)
+        project = read_project(pid)
+        h._revision = revision_of(pid)
+        return 200, project
 
 
 def post_project(h: Handler):
@@ -1062,10 +1137,16 @@ def post_project(h: Handler):
 
 def put_project(h: Handler, pid: str):
     project = clean_project(h.read_json(), pid)
+    expected = h.headers.get("If-Match")
     with LOCK:
         if not os.path.isfile(project_path(pid)):
             raise HttpError(404, "no such project")
+        if expected not in (None, ANY_REVISION, revision_of(pid)):
+            raise HttpError(412, "this project was changed in another window")
+        if expected == ANY_REVISION or version_due(pid):
+            keep_version(pid, "")
         write_json_atomic(project_path(pid), project)
+        h._revision = revision_of(pid)
         return 200, {"ok": True}
 
 
@@ -1096,8 +1177,45 @@ def delete_project(h: Handler, pid: str):
         return 200, list_projects()
 
 
+def post_project_restore(h: Handler, pid: str):
+    with LOCK:
+        if not os.path.isfile(removed_project_path(pid)):
+            raise HttpError(404, "this project is not in the trash")
+        if os.path.exists(project_path(pid)):
+            raise HttpError(409, "a project with this id is already in the list")
+        os.replace(removed_project_path(pid), project_path(pid))
+        return 200, list_projects()
+
+
+def get_versions(h: Handler, pid: str):
+    with LOCK:
+        return 200, list_versions(pid)
+
+
+def post_version(h: Handler, pid: str):
+    label = h.read_json().get("label")
+    if not isinstance(label, str) or not label.strip():
+        raise HttpError(400, "a version needs a name")
+    with LOCK:
+        if not os.path.isfile(project_path(pid)):
+            raise HttpError(404, "no such project")
+        keep_version(pid, label.strip())
+        return 201, list_versions(pid)
+
+
+def post_version_restore(h: Handler, pid: str, vid: str):
+    with LOCK:
+        name = read_project(pid)["meta"].get("name")
+        project = clean_project(read_json_file(version_path(pid, vid), "no such version").get("project"), pid)
+        project["meta"]["name"] = name
+        keep_version(pid, "")
+        write_json_atomic(project_path(pid), project)
+        return 200, {"ok": True}
+
+
 MEDIA_ID = r"([A-Za-z0-9_\-]+)"
 LIBRARY_SLUG = r"([a-z0-9][a-z0-9_\-]{0,40})"
+VERSION_ID = r"(\d{1,16})"
 ROUTES = [
     (m, re.compile(p + "$"), fn)
     for m, p, fn in [
@@ -1126,6 +1244,10 @@ ROUTES = [
         ("PATCH", rf"/api/projects/{LIBRARY_SLUG}", patch_project),
         ("POST", rf"/api/projects/{LIBRARY_SLUG}/duplicate", post_project_duplicate),
         ("DELETE", rf"/api/projects/{LIBRARY_SLUG}", delete_project),
+        ("POST", rf"/api/projects/{LIBRARY_SLUG}/restore", post_project_restore),
+        ("GET", rf"/api/projects/{LIBRARY_SLUG}/versions", get_versions),
+        ("POST", rf"/api/projects/{LIBRARY_SLUG}/versions", post_version),
+        ("POST", rf"/api/projects/{LIBRARY_SLUG}/versions/{VERSION_ID}/restore", post_version_restore),
     ]
 ]
 

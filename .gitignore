@@ -15,6 +15,8 @@ assets/songs/*/track.*
 assets/songs/*/source.*
 assets/songs/*/song.detected.json
 assets/songs/_removed/
+assets/projects/_removed/
+assets/projects/_versions/
 assets/brand.js
 
 # OS / editor

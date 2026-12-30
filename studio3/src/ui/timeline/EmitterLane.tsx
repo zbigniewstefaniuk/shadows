@@ -1,53 +1,63 @@
-import { useStudio, type StudioState } from '../../store.ts';
-import type { Emitter, Selection } from '../../model/types.ts';
+import { studio, useStudio } from '../../store.ts';
+import type { Emitter } from '../../model/types.ts';
 import { captureDrag } from './pointer.ts';
-import { type NumFn } from './layout.ts';
 import { LaneHead } from './LaneHead.tsx';
-import { LANE_HEIGHT } from '../../constants.ts';
-import { BAR_END, BAR_START, clamp } from '../../model/song.ts';
+import { createSnapper } from './snapping.ts';
+import { useTimeline } from './TimelineContext.ts';
+import { EMITTER_MIN_BARS, LANE_HEIGHT, SAME_BAR } from '../../constants.ts';
+import { BAR_END, BAR_START, BEATS_PER_BAR, barT, clamp, fmt, fmtBar } from '../../model/song.ts';
 import { RATE_SOURCE_LABELS } from '../../model/project.ts';
 
 type DragMode = 'move' | 'l' | 'r' | 'burst';
+type EmitterSpan = Pick<Emitter, 'start' | 'end' | 'burstAt'>;
 
-const EMITTER_MIN_BARS = 0.25;
+function draggedSpan(mode: DragMode, bar: number, from: EmitterSpan, grabbed: number): EmitterSpan {
+  switch (mode) {
+    case 'move': {
+      const shift = clamp(bar - grabbed, BAR_START - from.start, BAR_END - from.end);
+      return { start: from.start + shift, end: from.end + shift, burstAt: from.burstAt + shift };
+    }
+    case 'l':
+      return { ...from, start: clamp(bar, BAR_START, from.end - EMITTER_MIN_BARS) };
+    case 'r':
+      return { ...from, end: clamp(bar, from.start + EMITTER_MIN_BARS, BAR_END) };
+    case 'burst':
+      return { ...from, burstAt: clamp(bar, from.start, from.end) };
+  }
+}
 
-export function EmitterLane({
-  emitter,
-  toX,
-  snap,
-  selection,
-  select,
-}: {
-  emitter: Emitter;
-  toX: NumFn;
-  snap: NumFn;
-  selection: Selection;
-  select: StudioState['select'];
-}) {
+export function EmitterLane({ emitter }: { emitter: Emitter }) {
+  const { toX, pxPerBar } = useTimeline();
+  const select = useStudio(s => s.select);
   const setEmitter = useStudio(s => s.setEmitter);
   const setView = useStudio(s => s.setView);
-  const on = selection.kind === 'emitter' && selection.id === emitter.id;
-  const pxPerBar = toX(1) - toX(0);
+  const on = useStudio(s => s.selection.kind === 'emitter' && s.selection.id === emitter.id);
   const follows = emitter.rateSource !== 'manual';
-  const startDrag = (mode: DragMode) =>
-    captureDrag(
-      () => ({ start: emitter.start, end: emitter.end, burstAt: emitter.burstAt }),
-      (dx, from) => {
-        const bars = dx / pxPerBar;
-        const id = emitter.id;
-        if (mode === 'move') {
-          const start = clamp(snap(from.start + bars), BAR_START, BAR_END - (from.end - from.start));
-          const shift = start - from.start;
-          setEmitter(id, { start, end: from.end + shift, burstAt: from.burstAt + shift }, 'emv' + id);
-        }
-        if (mode === 'l')
-          setEmitter(id, { start: clamp(snap(from.start + bars), BAR_START, from.end - EMITTER_MIN_BARS) }, 'eml' + id);
-        if (mode === 'r')
-          setEmitter(id, { end: clamp(snap(from.end + bars), from.start + EMITTER_MIN_BARS, BAR_END) }, 'emr' + id);
-        if (mode === 'burst')
-          setEmitter(id, { burstAt: clamp(snap(from.burstAt + bars), from.start, from.end) }, 'emb' + id);
+  const movedBy = emitter.mode === 'explode' ? 'burstAt' : 'start';
+  const startDrag = (mode: DragMode) => {
+    const grip = ({ move: movedBy, l: 'start', r: 'end', burst: 'burstAt' } as const)[mode];
+    return captureDrag(
+      () => ({
+        span: { start: emitter.start, end: emitter.end, burstAt: emitter.burstAt },
+        snap: createSnapper([emitter.id], pxPerBar),
+      }),
+      (dx, { span, snap }, ev) => {
+        const { bar, target } = snap(span[grip] + dx / pxPerBar, ev);
+        const dragged = draggedSpan(mode, bar, span, span[grip]);
+        const beats = (dragged[grip] - span[grip]) * BEATS_PER_BAR;
+        setEmitter(emitter.id, dragged, `em-${mode}-${emitter.id}`);
+        studio().setDrag({
+          x: ev.clientX,
+          y: ev.clientY,
+          title: emitter.name,
+          text: `bar ${fmtBar(dragged[grip])} · ${fmt(barT(dragged[grip]))}`,
+          delta: `Δ ${beats >= 0 ? '+' : ''}${beats.toFixed(2)} beats`,
+          snappedTo: Math.abs(dragged[grip] - bar) < SAME_BAR ? target : undefined,
+        });
       },
+      () => studio().setDrag(null),
     );
+  };
   return (
     <div className="lane" style={{ height: LANE_HEIGHT.em }}>
       <LaneHead

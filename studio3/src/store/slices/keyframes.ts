@@ -1,11 +1,10 @@
 import { paramSpec, uid } from '../../model/project.ts';
 import { BAR_END, BAR_START, barT, clamp, snapBar, tBar } from '../../model/song.ts';
 import type { Anim, Key, KeyShape } from '../../model/types.ts';
-import { DUPLICATE_GAP_BARS } from '../../constants.ts';
+import { DUPLICATE_GAP_BARS, SAME_BAR } from '../../constants.ts';
 import { byT, findKey, loaded, newKey } from '../helpers.ts';
 import type { ClipboardKey, KeyframesSlice, StudioSlice, ValueClipboard } from '../types.ts';
 
-const SAME_TIME = 1e-3;
 const SMOOTH_INFLUENCE = 1 / 3;
 const inSong = (bar: number) => clamp(bar, BAR_START, BAR_END);
 
@@ -21,10 +20,10 @@ const shapeOf = (key: Key): KeyShape => ({
 
 function smoothSpeeds(previous: Key | undefined, key: Key, next: Key | undefined) {
   if (!previous || !next) return { speedIn: 0, speedOut: 0 };
-  const slopeBefore = (key.v - previous.v) / Math.max(SAME_TIME, key.t - previous.t);
-  const slopeAfter = (next.v - key.v) / Math.max(SAME_TIME, next.t - key.t);
+  const slopeBefore = (key.v - previous.v) / Math.max(SAME_BAR, key.t - previous.t);
+  const slopeAfter = (next.v - key.v) / Math.max(SAME_BAR, next.t - key.t);
   if (slopeBefore * slopeAfter <= 0) return { speedIn: 0, speedOut: 0 };
-  const through = (next.v - previous.v) / Math.max(SAME_TIME, next.t - previous.t);
+  const through = (next.v - previous.v) / Math.max(SAME_BAR, next.t - previous.t);
   const limit = 3 * Math.min(Math.abs(slopeBefore), Math.abs(slopeAfter));
   const speed = Math.sign(through) * Math.min(Math.abs(through), limit);
   return { speedIn: speed, speedOut: speed };
@@ -35,7 +34,7 @@ function settleTracks(anim: Anim, winners: ReadonlySet<string>) {
     const keys = anim[path];
     keys.sort(byT);
     const kept = keys.filter(
-      key => winners.has(key.id) || !keys.some(other => winners.has(other.id) && Math.abs(other.t - key.t) < SAME_TIME),
+      key => winners.has(key.id) || !keys.some(other => winners.has(other.id) && Math.abs(other.t - key.t) < SAME_BAR),
     );
     if (kept.length !== keys.length) anim[path] = kept;
   }
@@ -149,13 +148,12 @@ export const keyframesSlice: StudioSlice<KeyframesSlice> = (set, get) => {
       set({ selection: { kind: 'key', ids: [id], path }, focusParam: path });
       return id;
     },
-    dragKeys(base, dBar, dVal, valPath, tag, snapMode = null) {
-      const snap = snapMode || get().view.snap;
+    dragKeys(base, dBar, dVal, valPath, tag) {
       get().edit(p => {
         for (const b of base) {
           const found = findKey(p, b.id);
           if (!found) continue;
-          found.k.t = inSong(snapBar(b.t + dBar, snap));
+          found.k.t = inSong(b.t + dBar);
           if (dVal && found.path === valPath) {
             const spec = paramSpec(found.path);
             found.k.v = spec && spec.type === 'num' ? clamp(b.v + dVal, spec.min, spec.max) : b.v + dVal;
@@ -248,7 +246,10 @@ export const keyframesSlice: StudioSlice<KeyframesSlice> = (set, get) => {
       const items = ids.map(id => findKey(p, id)).filter(found => found !== null);
       if (!items.length) return 0;
       const t0 = Math.min(...items.map(x => x.k.t));
-      set({ keyClipboard: items.map(({ path, k }) => ({ path, dt: k.t - t0, shape: shapeOf(k) })) });
+      set({
+        keyClipboard: items.map(({ path, k }) => ({ path, dt: k.t - t0, shape: shapeOf(k) })),
+        clipClipboard: null,
+      });
       return items.length;
     },
     cutKeys(ids) {

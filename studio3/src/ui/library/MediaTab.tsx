@@ -1,15 +1,20 @@
 import { useState, useRef } from 'react';
-import { useStudio, studio, currentProject } from '../../store.ts';
+import { currentProject, playState, studio, useStudio } from '../../store.ts';
 import { Icon, icons } from '../controls/icons.tsx';
 import { ContextMenu, type MenuEntry } from '../controls/ContextMenu.tsx';
-import { invalidateMedia } from '../../runtime.ts';
 import type { MediaItem } from '../../model/types.ts';
-import { importFiles, type MediaReply } from './mediaImport.ts';
+import { acceptOf, importFiles } from '../../app/importFiles.ts';
 import { MediaDialog, type MediaAsk } from './MediaDialog.tsx';
 import { MediaTile } from './MediaTile.tsx';
 import { useAssign } from './useAssign.ts';
-import { NEBULA_SUBJECT, SERVER } from '../../constants.ts';
-import { usesMedia } from '../../model/elements.ts';
+
+interface MediaReply {
+  media?: MediaItem[];
+  error?: string;
+}
+import { SERVER } from '../../constants.ts';
+import { spotAt } from '../../model/arrange.ts';
+import { tBar } from '../../model/song.ts';
 
 export function MediaTab() {
   const media = useStudio(s => s.media);
@@ -17,10 +22,8 @@ export function MediaTab() {
   const setMedia = useStudio(s => s.setMedia);
   const setStatus = useStudio(s => s.setStatus);
   const assign = useAssign();
-  const [dragOver, setDragOver] = useState(false);
-  const [busy, setBusy] = useState('');
+  const importing = useStudio(s => s.importing);
   const fileInput = useRef<HTMLInputElement>(null);
-  const upload = (files: File[]) => importFiles(files, { setBusy, setMedia, setStatus });
   const [menu, setMenu] = useState<{ x: number; y: number; m: MediaItem } | null>(null);
   const [ask, setAsk] = useState<MediaAsk | null>(null);
   const rename = async (m: MediaItem, label: string) => {
@@ -37,15 +40,7 @@ export function MediaTab() {
       return;
     }
     setMedia(reply.media);
-    const used = currentProject().clips.some(c => usesMedia(c.subject, m.id));
-    if (used)
-      studio().edit(p => {
-        for (const c of p.clips) if (usesMedia(c.subject, m.id)) c.subject = NEBULA_SUBJECT;
-      });
-    invalidateMedia([m.id]);
-    setStatus(
-      `Removed ${m.label}${used ? ' — the clips that showed it now show the particle nebula' : ''}. Its files are in assets/media/_removed.`,
-    );
+    setStatus(`Removed ${m.label}. Its files are in assets/media/_removed.`);
   };
   const remakeDepth = async (m: MediaItem) => {
     const res = await fetch(`${SERVER.media}/${m.id}/depth`, { method: 'POST' });
@@ -54,9 +49,14 @@ export function MediaTab() {
       res.ok ? `Making the AI depth for ${m.label} again…` : `Could not restart: ${reply.error || res.statusText}`,
     );
   };
+  const insertAtPlayhead = (m: MediaItem) => {
+    const spot = spotAt(currentProject().clips, tBar(playState().t), studio().view.snap);
+    studio().insertPicture(m.id, spot);
+  };
   const tileMenu = (m: MediaItem): MenuEntry[] => [
     { label: 'Put on screen in the selected clip', onClick: () => assign(m.id) },
-    { label: 'Rename…', shortcut: 'Double-click', onClick: () => setAsk({ kind: 'rename', m }) },
+    { label: 'Insert as a new clip at the playhead', onClick: () => insertAtPlayhead(m) },
+    { label: 'Rename…', shortcut: 'Double-click the name', onClick: () => setAsk({ kind: 'rename', m }) },
     {
       label: m.type === 'video' ? 'Make AI depth (RGB-D) again' : 'Make AI depth again',
       disabled: jobs[m.id] === 'queued' || jobs[m.id] === 'running',
@@ -66,27 +66,17 @@ export function MediaTab() {
     { label: 'Remove from library…', danger: true, onClick: () => setAsk({ kind: 'remove', m }) },
   ];
   return (
-    <div
-      onDragOver={e => {
-        if (e.dataTransfer.types.includes('Files')) {
-          e.preventDefault();
-          setDragOver(true);
-        }
-      }}
-      onDragLeave={() => setDragOver(false)}
-      onDrop={e => {
-        e.preventDefault();
-        setDragOver(false);
-        upload([...e.dataTransfer.files]);
-      }}
-    >
-      <div className={'drop' + (dragOver ? ' over' : '')}>
-        {busy || (
+    <div>
+      <div className="drop">
+        {importing.state === 'working' ? (
+          `Importing ${importing.fileName}…`
+        ) : (
           <>
             Drop photos or videos here
             <br />
             <small className="drop-hint">
-              Then click one to use it in the selected clip, or drag it onto any clip.
+              Then click one to use it in the selected clip, or drag it onto any clip. Drop it at a clip’s edge to add a
+              new clip.
             </small>
             <br />
             <button className="pill" style={{ marginTop: 8 }} onClick={() => fileInput.current?.click()}>
@@ -98,11 +88,12 @@ export function MediaTab() {
           ref={fileInput}
           type="file"
           multiple
-          accept="image/*,video/*"
+          accept={acceptOf('photo', 'video')}
           hidden
           onChange={e => {
-            upload([...(e.target.files ?? [])]);
+            const files = [...(e.target.files ?? [])];
             e.target.value = '';
+            void importFiles(files);
           }}
         />
       </div>

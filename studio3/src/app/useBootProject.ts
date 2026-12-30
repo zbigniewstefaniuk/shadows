@@ -1,15 +1,11 @@
 import { useEffect, useState } from 'react';
-import { studio } from '../store.ts';
+import { playState, studio } from '../store.ts';
 import { sanitize } from '../model/project.ts';
 import { BAR_END, setSong, songSections, songSeconds, type SongMap } from '../model/song.ts';
 import type { MediaItem, Project } from '../model/types.ts';
-import {
-  addRecentProject,
-  fetchProject,
-  fetchProjects,
-  rememberProject,
-  rememberedProjectId,
-} from '../store/persistence.ts';
+import { addRecentProject, openedAt, rememberProject, rememberedProjectId } from '../store/persistence.ts';
+import { fetchProject, fetchProjects } from '../store/projectServer.ts';
+import { rememberedPlace } from '../store/viewMemory.ts';
 import { errMsg } from '../util.ts';
 import { ASSETS, SERVER } from '../constants.ts';
 import { importBrowserSaves } from './importSaves.ts';
@@ -45,8 +41,10 @@ function reachSongEnd(p: Project) {
   if (last && last.end < BAR_END) last.end = BAR_END;
 }
 
-export function useBootProject(): string {
-  const [message, setMessage] = useState('Loading media…');
+export type BootState = { state: 'loading' } | { state: 'ready' } | { state: 'failed'; reason: string };
+
+export function useBootProject(): BootState {
+  const [boot, setBoot] = useState<BootState>({ state: 'loading' });
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -65,27 +63,31 @@ export function useBootProject(): string {
         const remembered = rememberedProjectId();
         const id = list.projects.find(p => p.id === remembered)?.id ?? openFirst ?? list.projects[0]?.id;
         if (!id) throw new Error('the studio server has no projects');
-        const p = sanitize(await fetchProject(id), mediaIds);
+        const { data, revision } = await fetchProject(id);
+        const p = sanitize(data, mediaIds);
         if (!p) throw new Error(`${id} is not a studio project`);
         const opened = await songOf(p.meta.songId);
         if (cancelled) return;
         if (opened) setSong(opened.song, opened.seconds);
         reachSongEnd(p);
+        openedAt(revision);
         rememberProject(id);
         addRecentProject(
           id,
           list.projects.map(entry => entry.id),
         );
-        studio().init(p, media);
+        const place = rememberedPlace(p);
+        playState().setT(place.t);
+        studio().init(p, media, songs, place);
         studio().setStatus(names.length ? `Brought this browser's saves over as projects: ${names.join(', ')}.` : '');
-        setMessage('');
+        setBoot({ state: 'ready' });
       } catch (e) {
-        if (!cancelled) setMessage('Could not start: ' + errMsg(e));
+        if (!cancelled) setBoot({ state: 'failed', reason: errMsg(e) });
       }
     })();
     return () => {
       cancelled = true;
     };
   }, []);
-  return message;
+  return boot;
 }

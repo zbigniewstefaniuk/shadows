@@ -18,7 +18,13 @@ export interface Box {
 
 export const NO_KEYS: never[] = [];
 
-export function timeAxis(pxPerBar: number) {
+export interface TimeAxis {
+  toX: NumFn;
+  toBar: NumFn;
+  width: number;
+}
+
+export function timeAxis(pxPerBar: number): TimeAxis {
   const toX = (bar: number) => TIMELINE_LEFT + (bar - BAR_START) * pxPerBar;
   const toBar = (x: number) => (x - TIMELINE_LEFT) / pxPerBar + BAR_START;
   return { toX, toBar, width: toX(BAR_END) + TIMELINE_PADDING };

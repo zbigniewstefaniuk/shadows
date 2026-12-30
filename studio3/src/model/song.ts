@@ -54,6 +54,8 @@ export const easeIO = (x: number) => {
   return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 };
 export const easeOut = (x: number) => 1 - Math.pow(1 - clamp(x, 0, 1), 3);
+export const shortTime = (seconds: number) =>
+  `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 export const fmt = (t: number) => {
   t = Math.max(0, t);
   const m = Math.floor(t / 60);

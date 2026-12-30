@@ -1,7 +1,7 @@
 import type { PlayState, StudioState } from '../store.ts';
 import type { Project } from '../model/types.ts';
 import { setPlaying, seek } from '../runtime.ts';
-import { BEAT, BAR, DUR, barT, tBar } from '../model/song.ts';
+import { BEAT, BAR, DUR, barT, snapBar, tBar } from '../model/song.ts';
 
 type ShortcutAction = () => void;
 
@@ -12,6 +12,7 @@ interface Press {
   play: PlayState;
   proj: Project;
   keyIds: string[];
+  clipId: string | null;
 }
 
 export function shortcutFor(e: KeyboardEvent, studio: StudioState, play: PlayState): ShortcutAction | null {
@@ -19,13 +20,14 @@ export function shortcutFor(e: KeyboardEvent, studio: StudioState, play: PlaySta
   if (!proj) return null;
   const mod = e.ctrlKey || e.metaKey;
   const keyIds = studio.selection.kind === 'key' ? studio.selection.ids : [];
+  const clipId = studio.selection.kind === 'clip' ? studio.selection.id : null;
   if (e.code === 'F9' && keyIds.length)
     return () => studio.setKeysEase(keyIds, mod && e.shiftKey ? 'out' : e.shiftKey ? 'in' : 'easy');
-  const press: Press = { e, k: e.key.toLowerCase(), studio, play, proj, keyIds };
+  const press: Press = { e, k: e.key.toLowerCase(), studio, play, proj, keyIds, clipId };
   return mod ? commandShortcut(press) : plainShortcut(press);
 }
 
-function commandShortcut({ e, k, studio, play, proj, keyIds }: Press): ShortcutAction | null {
+function commandShortcut({ e, k, studio, play, proj, keyIds, clipId }: Press): ShortcutAction | null {
   if (e.altKey && k === 'c' && keyIds.length)
     return () => {
       const c = studio.copyKeyValue(keyIds[0]);
@@ -47,6 +49,18 @@ function commandShortcut({ e, k, studio, play, proj, keyIds }: Press): ShortcutA
       studio.setStatus(`Cut ${n} keyframe${n > 1 ? 's' : ''} — Ctrl+V pastes them at the playhead.`);
     };
   if (k === 'd' && keyIds.length) return () => studio.duplicateKeys(keyIds);
+  if (k === 'c' && clipId)
+    return () => {
+      studio.copyClip(clipId);
+      studio.setStatus('Copied the clip with its motion — Ctrl+V puts it at the playhead.');
+    };
+  if (k === 'x' && clipId && proj.clips.length > 1)
+    return () => {
+      studio.cutClip(clipId);
+      studio.setStatus('Cut the clip with its motion — Ctrl+V puts it at the playhead.');
+    };
+  if (k === 'd' && clipId) return () => studio.duplicateClip(clipId);
+  if (k === 'v' && studio.clipClipboard) return () => studio.pasteClip(play.t);
   if (k === 'v' && studio.keyClipboard) return () => studio.pasteKeys(play.t);
   if (k === 'a' && Object.keys(proj.anim).length)
     return () => {
@@ -67,7 +81,7 @@ function plainShortcut({ e, k, studio, play, proj, keyIds }: Press): ShortcutAct
       if (t != null) seek(t);
     };
   if (e.code === 'Escape' && studio.view.cinema) return () => studio.setView({ cinema: false });
-  if (e.code === 'Escape' && studio.view.blade) return () => studio.setView({ blade: false });
+  if (e.code === 'Escape' && studio.view.tool === 'cut') return () => studio.setView({ tool: 'select' });
   if (e.code === 'Escape' && keyIds.length) return () => studio.selectKeys([], null);
   if (e.code === 'Space') return () => setPlaying(!play.playing);
   if (e.code === 'ArrowLeft') return () => seek(play.t - (e.shiftKey ? BAR : BEAT));
@@ -83,8 +97,8 @@ function plainShortcut({ e, k, studio, play, proj, keyIds }: Press): ShortcutAct
   if (k === 'n') return () => toggleSnap(studio);
   if (k === 'z' && e.shiftKey) return () => studio.setView({ pxPerBar: 0 });
   if (k === 'h' && !e.altKey) return () => studio.setView({ hud: !studio.view.hud });
-  if (k === 'b') return () => studio.splitAt(play.t);
-  if (k === 'c') return () => studio.setView({ blade: !studio.view.blade });
+  if (k === 'b') return () => splitAtPlayhead(studio, play.t);
+  if (k === 'c') return () => studio.setView({ tool: studio.view.tool === 'cut' ? 'select' : 'cut' });
   if (e.code === 'Delete' || e.code === 'Backspace') return deleteSelection(studio);
   if (k === 'k') return () => studio.toggleKey(studio.focusParam, play.t);
   return null;
@@ -104,6 +118,7 @@ export function toggleLoop(studio: StudioState, t: number) {
   studio.setView({ loop: { a: clip.start, b: clip.end } });
   if (bar < clip.start || bar >= clip.end) seek(barT(Math.max(clip.start, tBar(0))) + 0.01);
 }
+export const splitAtPlayhead = (studio: StudioState, t: number) => studio.splitAt(snapBar(tBar(t), studio.view.snap));
 export function toggleSnap(studio: StudioState) {
   const { snap, snapGrid } = studio.view;
   if (snap === 'off') studio.setView({ snap: snapGrid ?? 'beat' });

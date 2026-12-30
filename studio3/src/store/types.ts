@@ -1,6 +1,10 @@
 import type { StateCreator } from 'zustand';
+import type { ClipSpot, CopiedClip } from '../model/arrange.ts';
 import type { EmitterPreset } from '../model/project.ts';
 import type { EasePreset } from '../model/ease.ts';
+import type { ProjectOrder } from '../model/projectList.ts';
+import type { SnapTarget } from '../model/snapping.ts';
+import type { SongMap } from '../model/song.ts';
 import type {
   Clip,
   Emitter,
@@ -17,9 +21,14 @@ import type {
   TransKind,
   Transition,
 } from '../model/types.ts';
+import type { SaveStatus } from './persistence.ts';
+import type { Place } from './viewMemory.ts';
 
 export type Quality = 1 | 2 | 4;
 export type InspectorTab = 'selection' | 'physics' | 'look';
+export type TimelineTool = 'select' | 'cut';
+export type FoldableLane = 'graphLane' | 'airLane';
+export type LaneFold = 'open' | 'folded';
 export type LibraryTab = 'media' | 'elements' | 'emitters' | 'song';
 export interface View {
   quality: Quality;
@@ -29,11 +38,12 @@ export interface View {
   snap: SnapMode;
   showLibrary: boolean;
   showInspector: boolean;
-  tlh?: number;
-  blade?: boolean;
+  tlh: number;
+  projectOrder: ProjectOrder;
+  tool: TimelineTool;
   hud?: boolean;
-  graphOpen?: boolean;
-  airOpen?: boolean;
+  graphLane: LaneFold;
+  airLane: LaneFold;
   help?: boolean;
   cinema?: boolean;
   loop?: { a: number; b: number } | null;
@@ -67,7 +77,7 @@ export interface DragReadout {
   title: string;
   text: string;
   delta?: string;
-  guideBar?: number;
+  snappedTo?: SnapTarget;
 }
 export interface KeyDragBase {
   id: string;
@@ -78,19 +88,35 @@ export type ClipPatch = Partial<Omit<Clip, 'id' | 'trans'>> & { trans?: Partial<
 export type MotionPreset = 'spin-left' | 'spin-right' | 'whip' | 'swing' | 'tilt' | 'push' | 'reset';
 export type PasteWhat = 'value' | 'ease' | 'both';
 
+export type Screen =
+  | { kind: 'editor' }
+  | { kind: 'projects' }
+  | { kind: 'newProject'; songId: string }
+  | { kind: 'versions' };
+export type ImportState = { state: 'idle' } | { state: 'working'; fileName: string };
+
 export interface EditorSlice {
+  screen: Screen;
   project: Project | null;
   media: MediaItem[];
+  songs: SongMap[];
+  importing: ImportState;
+  unreadable: Record<string, string>;
   jobs: Jobs;
   status: string;
   error: string;
+  save: SaveStatus;
   selection: Selection;
   focusParam: string;
   view: View;
   drag: DragReadout | null;
 
   setDrag(d: DragReadout | null): void;
-  init(project: Project, media: MediaItem[]): void;
+  init(project: Project, media: MediaItem[], songs: SongMap[], place: Place): void;
+  setScreen(screen: Screen): void;
+  setSongs(songs: SongMap[]): void;
+  setImporting(importing: ImportState): void;
+  setUnreadable(subject: string, reason: string | null): void;
   setStatus(s: string): void;
   setError(e: string): void;
   setView(patch: Partial<View>): void;
@@ -128,14 +154,7 @@ export interface KeyframesSlice {
   pasteKeyValue(ids: string[], what?: PasteWhat): void;
   selectKeys(ids: string[], path?: string | null, additive?: boolean): void;
   addKeyAt(path: string, tSec: number, value?: number | null): string | null;
-  dragKeys(
-    base: KeyDragBase[],
-    dBar: number,
-    dVal: number,
-    valPath: string | null,
-    tag: string | null,
-    snapMode?: SnapMode | null,
-  ): void;
+  dragKeys(base: KeyDragBase[], dBar: number, dVal: number, valPath: string | null, tag: string | null): void;
   stretchKeys(base: KeyDragBase[], anchor: number, factor: number, tag: string | null): void;
   settleKeys(ids: string[], tag: string | null): void;
   setKeyFields(id: string, patch: Partial<Omit<Key, 'id'>>, tag?: string | null): void;
@@ -153,11 +172,20 @@ export interface KeyframesSlice {
 }
 
 export interface ClipsSlice {
+  clipClipboard: CopiedClip | null;
+
   setClip(id: string, patch: ClipPatch, tag?: string | null): void;
   setTransKind(id: string, kind: TransKind): void;
-  moveBoundary(index: number, bar: number, tag?: string | null): void;
-  splitAt(tSec: number): void;
+  moveBoundary(index: number, bar: number, keyIds: readonly string[], tag: string): void;
+  splitAt(bar: number): void;
+  moveClip(id: string, gap: number): void;
+  swapClips(firstId: string, secondId: string): void;
   deleteClip(id: string): void;
+  copyClip(id: string): void;
+  cutClip(id: string): void;
+  pasteClip(tSec: number): void;
+  duplicateClip(id: string): void;
+  insertPicture(subject: string, spot: ClipSpot | null): void;
   assignSubject(id: string, subject: string): void;
 }
 

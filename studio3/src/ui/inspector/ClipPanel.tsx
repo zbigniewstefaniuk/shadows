@@ -5,7 +5,7 @@ import { ParamRow } from '../controls/ParamRow.tsx';
 import { Popup } from '../controls/Popup.tsx';
 import { Check } from '../controls/icons.tsx';
 import { transPicker, ACCENT_TRANS, CAMP, LOOKS, MOTION_PARAMS } from '../../model/project.ts';
-import { elementOf } from '../../model/elements.ts';
+import { clipLabel, elementOf, missingMedia } from '../../model/elements.ts';
 import { ElementFields, particleOptions } from './ElementFields.tsx';
 import { fmtBar, barT, BEAT } from '../../model/song.ts';
 import { setPlaying, seek } from '../../runtime.ts';
@@ -42,6 +42,7 @@ export function ClipPanel() {
   const length = clip.end - clip.start;
   const video = media.find(m => m.id === clip.subject && m.type === 'video');
   const element = elementOf(clip.subject);
+  const pictureGone = !element && missingMedia(clip.subject, media) !== undefined;
   return (
     <>
       <Section
@@ -59,6 +60,7 @@ export function ClipPanel() {
             <Popup
               value={clip.subject}
               groups={[
+                ...(pictureGone ? [['Missing', { [clip.subject]: clipLabel(clip.subject, media) }] as const] : []),
                 ['Particles', particleOptions(clip.subject, media)],
                 ['Photos', mediaOptions(media, 'photo')],
                 ['Videos', mediaOptions(media, 'video')],

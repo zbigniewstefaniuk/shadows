@@ -8,7 +8,7 @@ import {
   TITLE_SPAN,
 } from '../constants.ts';
 import type { TargetData } from '../engine/engine.ts';
-import { elementOf } from '../model/elements.ts';
+import { elementOf, missingMedia } from '../model/elements.ts';
 import { hexToRgb } from '../model/lifeCurves.ts';
 import type { ClipElement, MediaItem, Rgb } from '../model/types.ts';
 import { coverDepth, depthLayers, loadDepth } from './depthLayers.ts';
@@ -32,7 +32,7 @@ export const setTargetAccent = (rgb: Rgb): void => {
 
 function libraryMedia(id: string): MediaItem {
   const media = mediaList.find(item => item.id === id);
-  if (!media) throw new Error(id ? 'no library item ' + id : 'pick an image in the Inspector');
+  if (!media) throw new Error('pick an image in the Inspector');
   return media;
 }
 
@@ -71,7 +71,7 @@ async function elementTarget(element: ClipElement): Promise<TargetData> {
 }
 
 export async function buildTarget(id: string): Promise<TargetData> {
-  if (id === NEBULA_SUBJECT) return nebula();
+  if (id === NEBULA_SUBJECT || missingMedia(id, mediaList)) return nebula();
   const element = elementOf(id);
   if (element) return elementTarget(element);
   const media = libraryMedia(id);

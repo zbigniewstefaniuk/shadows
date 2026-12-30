@@ -1,10 +1,12 @@
-import { studio, currentProject, findKey, playState, type KeyDragBase } from '../../store.ts';
+import { studio, currentProject, findKey, type KeyDragBase } from '../../store.ts';
 import { paramSpec } from '../../model/project.ts';
-import { BEATS_PER_BAR, fmtBar, tBar } from '../../model/song.ts';
-import { KEY_SNAP_PX } from '../../constants.ts';
+import type { Snapped } from '../../model/snapping.ts';
+import { BEATS_PER_BAR, fmtBar } from '../../model/song.ts';
+import { DRAG_START_DISTANCE } from '../../constants.ts';
 import { formatValue } from './labels.ts';
 import { followPointer, scrollDrift } from './pointer.ts';
-import type { ClientPoint, NumFn } from './layout.ts';
+import { createSnapper } from './snapping.ts';
+import type { ClientPoint } from './layout.ts';
 
 interface Modifiers {
   shiftKey: boolean;
@@ -34,27 +36,12 @@ interface KeyDragOptions {
   ids: string[];
   anchorId: string;
   valuePath: string | null;
-  toX: NumFn;
+  pxPerBar: number;
   valuePerPx: number;
   onEnd?: () => void;
 }
 
-function snapTargets(ids: string[]): number[] {
-  const project = currentProject();
-  const times = [tBar(playState().t)];
-  for (const path in project.anim) for (const key of project.anim[path]) if (!ids.includes(key.id)) times.push(key.t);
-  return times;
-}
-
-function nearestTarget(targets: number[], wanted: number, reach: number): number | undefined {
-  let best: number | undefined;
-  for (const time of targets)
-    if (Math.abs(time - wanted) < reach && (best === undefined || Math.abs(time - wanted) < Math.abs(best - wanted)))
-      best = time;
-  return best;
-}
-
-export function startKeyDrag({ event, ids, anchorId, valuePath, toX, valuePerPx, onEnd }: KeyDragOptions) {
+export function startKeyDrag({ event, ids, anchorId, valuePath, pxPerBar, valuePerPx, onEnd }: KeyDragOptions) {
   const project = currentProject();
   const base: KeyDragBase[] = [];
   for (const path in project.anim)
@@ -64,8 +51,7 @@ export function startKeyDrag({ event, ids, anchorId, valuePath, toX, valuePerPx,
   const x0 = event.clientX;
   const y0 = event.clientY;
   const drift = scrollDrift();
-  const pxPerBar = toX(1) - toX(0);
-  const targets = snapTargets(ids);
+  const snap = createSnapper(ids, pxPerBar);
   const tag = 'kd' + x0 + y0;
   let moved = false;
   const move = (ev: PointerEvent) => {
@@ -77,12 +63,10 @@ export function startKeyDrag({ event, ids, anchorId, valuePath, toX, valuePerPx,
     }
     if (!moved && Math.abs(dx) < 2 && Math.abs(dy) < 2) return;
     moved = true;
-    const wanted = anchor.t + dx / pxPerBar;
-    const guide = ev.altKey ? undefined : nearestTarget(targets, wanted, KEY_SNAP_PX / pxPerBar);
     const store = studio();
-    const dBar = guide === undefined ? dx / pxPerBar : guide - anchor.t;
-    const snapMode = ev.altKey || guide !== undefined ? 'off' : null;
-    store.dragKeys(base, dBar, valuePerPx ? -dy * valuePerPx : 0, valuePath, tag, snapMode);
+    const keepsTime = !ev.altKey && Math.abs(dx) < DRAG_START_DISTANCE;
+    const { bar, target }: Snapped = keepsTime ? { bar: anchor.t } : snap(anchor.t + dx / pxPerBar, ev);
+    store.dragKeys(base, bar - anchor.t, valuePerPx ? -dy * valuePerPx : 0, valuePath, tag);
     const found = findKey(currentProject(), anchor.id);
     if (!found) return;
     const spec = paramSpec(found.path);
@@ -94,12 +78,12 @@ export function startKeyDrag({ event, ids, anchorId, valuePath, toX, valuePerPx,
       title: `${spec ? spec.label : found.path}${base.length > 1 ? ` + ${base.length - 1} more` : ''}`,
       text: `bar ${fmtBar(found.k.t)} · ${formatValue(found.k.v, spec)}`,
       delta: `Δ ${dT >= 0 ? '+' : ''}${(dT * BEATS_PER_BAR).toFixed(2)} beats${Math.abs(dV) > 1e-9 ? ` · ${dV >= 0 ? '+' : ''}${formatValue(dV, spec)}` : ''}`,
-      guideBar: guide,
+      snappedTo: target,
     });
   };
   followPointer(move, () => {
-    studio().setDrag(null);
     if (moved) studio().settleKeys(ids, tag);
+    studio().setDrag(null);
     if (onEnd) onEnd();
   });
 }

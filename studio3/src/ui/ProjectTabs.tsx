@@ -1,7 +1,15 @@
 import { useEffect, useState } from 'react';
-import { useProject } from '../store.ts';
+import { studio, useProject } from '../store.ts';
 import type { ProjectMeta } from '../model/types.ts';
-import { fetchProjects, openProject, recentProjectIds, storeRecentProjects } from '../store/persistence.ts';
+import { openProject, recentProjectIds, storeRecentProjects } from '../store/persistence.ts';
+import { fetchProjects } from '../store/projectServer.ts';
+import { errMsg } from '../util.ts';
+import { ProjectDetails } from './ProjectDetails.tsx';
+
+const openTab = (tab: ProjectMeta) =>
+  openProject(tab.id).catch((e: unknown) =>
+    studio().setStatus(`“${tab.name}” was not opened: the open project is not saved yet (${errMsg(e)}).`),
+  );
 
 export function ProjectTabs() {
   const current = useProject(p => p.meta);
@@ -26,13 +34,10 @@ export function ProjectTabs() {
     <div className="ptab-strip">
       {tabs.map(tab =>
         tab.id === current.id ? (
-          <div key={tab.id} className="ptab-tab on" title="The open project">
-            <i className="ptab-dot" style={{ background: tab.accent.hex }} />
-            <span className="ptab-name">{tab.name}</span>
-          </div>
+          <ProjectDetails key={tab.id} />
         ) : (
           <div key={tab.id} className="ptab-tab">
-            <button className="ptab-open" title={`Open ${tab.name}`} onClick={() => void openProject(tab.id)}>
+            <button className="ptab-open" title={`Open ${tab.name}`} onClick={() => void openTab(tab)}>
               <i className="ptab-dot" style={{ background: tab.accent.hex }} />
               <span className="ptab-name">{tab.name}</span>
             </button>

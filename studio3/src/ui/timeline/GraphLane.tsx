@@ -4,17 +4,19 @@ import { seek } from '../../runtime.ts';
 import { barT, fmtBar, clamp, DUR } from '../../model/song.ts';
 import { paramSpec } from '../../model/project.ts';
 import { evalKeys } from '../../model/ease.ts';
-import type { Emitter, Key, NumSpec } from '../../model/types.ts';
+import type { Key, NumSpec } from '../../model/types.ts';
 import { keysInBox, startBoxSelect } from './boxSelect.ts';
 import { prepCanvas, strokeCurve } from './canvas.ts';
 import { clickKey, startKeyDrag } from './keyDrag.ts';
 import { emptyTrackMenu } from './keyMenu.ts';
 import { formatValue, paramLabel } from './labels.ts';
-import { NO_KEYS, type Box, type ClientPoint, type NumFn, type OpenKeyMenu, type OpenMenu } from './layout.ts';
+import { NO_KEYS, type Box, type ClientPoint } from './layout.ts';
 import { followPointer, lanePoint } from './pointer.ts';
 import { SelectionBox } from './SelectionBox.tsx';
 import { LaneHead } from './LaneHead.tsx';
 import { TrackNav } from './OverviewLane.tsx';
+import { useTimeline } from './TimelineContext.ts';
+import { useLaneFold, useSelectedKeyIds } from './useTimelineState.ts';
 import {
   CURVE_PICK_PX,
   GRAPH_GROW_PAD,
@@ -73,33 +75,15 @@ function handlePoint(key: Key, side: Side, neighbour: Key): HandlePoint {
   return { bar: key.t - key.i * span, value: key.v - (key.speedIn ?? 0) * key.i * span };
 }
 
-export function GraphLane({
-  keys: keysIn,
-  emitters,
-  path,
-  toX,
-  toBar,
-  width,
-  selectedKeyIds,
-  openKeyMenu,
-  openMenu,
-  onCollapse,
-}: {
-  keys: Key[] | undefined;
-  emitters: Emitter[];
-  path: string;
-  toX: NumFn;
-  toBar: NumFn;
-  width: number;
-  selectedKeyIds: string[];
-  openKeyMenu: OpenKeyMenu;
-  openMenu: OpenMenu;
-  onCollapse: () => void;
-}) {
+export function GraphLane({ path }: { path: string }) {
+  const { toX, toBar, width, pxPerBar, openMenu, openKeyMenu } = useTimeline();
+  const selectedKeyIds = useSelectedKeyIds();
+  const fold = useLaneFold('graphLane');
+  const emitters = useProject(p => p.emitters);
   const spec = paramSpec(path);
   const numSpec = spec && spec.type === 'num' ? spec : null;
-  const keys = keysIn || NO_KEYS;
   const anim = useProject(p => p.anim);
+  const keys = anim[path] ?? NO_KEYS;
   const selectKeys = useStudio(s => s.selectKeys);
   const setFocusParam = useStudio(s => s.setFocusParam);
   const addKeyAt = useStudio(s => s.addKeyAt);
@@ -221,7 +205,7 @@ export function GraphLane({
       ids: click.ids,
       anchorId: k.id,
       valuePath: path,
-      toX,
+      pxPerBar,
       valuePerPx: (hi - lo) / GRAPH_PLOT_HEIGHT,
       onEnd: () => setFrozenRange(null),
     });
@@ -296,7 +280,7 @@ export function GraphLane({
   if (!spec || !spec.anim)
     return (
       <div className="lane" style={{ height: 30 }}>
-        <LaneHead title="Graph" tone="graph" meta="this setting can’t be animated" open onToggle={onCollapse} />
+        <LaneHead title="Graph" tone="graph" meta="this setting can’t be animated" fold={fold} />
       </div>
     );
 
@@ -322,8 +306,7 @@ export function GraphLane({
         tone="graph"
         meta={`${formatValue(lo, spec)} – ${formatValue(hi, spec)}`}
         hint="Graph · double-click to add a key · drag keys to move · drag the blue handles to shape the curve (Alt splits them) · Alt+wheel zooms · click the name to fold"
-        open
-        onToggle={onCollapse}
+        fold={fold}
       >
         <div className="lh-tools" onClick={e => e.stopPropagation()}>
           <TrackNav path={path} keys={keys ?? null} />

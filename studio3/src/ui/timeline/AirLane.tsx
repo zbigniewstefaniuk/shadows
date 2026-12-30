@@ -3,14 +3,15 @@ import { useStudio, useProject, studio } from '../../store.ts';
 import { runtime, seek } from '../../runtime.ts';
 import { BAR_START, BAR_END, barT, tBar, fmtBar, fmt, DUR, clamp } from '../../model/song.ts';
 import { tearShare, type Compiled } from '../../model/derive.ts';
-import type { Anim, Clip } from '../../model/types.ts';
 import { keysInBox, startBoxSelect } from './boxSelect.ts';
 import { prepCanvas, strokeCurve } from './canvas.ts';
 import { clickKey, startKeyDrag } from './keyDrag.ts';
-import { NO_KEYS, type Box, type ClientPoint, type NumFn, type OpenKeyMenu } from './layout.ts';
+import { NO_KEYS, type Box, type ClientPoint, type NumFn } from './layout.ts';
 import { followPointer, lanePoint } from './pointer.ts';
 import { SelectionBox } from './SelectionBox.tsx';
 import { LaneHead } from './LaneHead.tsx';
+import { useTimeline } from './TimelineContext.ts';
+import { useLaneFold, useSelectedKeyIds } from './useTimelineState.ts';
 import { AIR_MAX, AIR_PLOT_HEIGHT, AIR_TOP, LANE_HEIGHT } from '../../constants.ts';
 
 const airY = (v: number) => AIR_TOP + (1 - clamp(v / AIR_MAX, 0, 1.05)) * AIR_PLOT_HEIGHT;
@@ -56,35 +57,17 @@ function airReadout(compiled: Compiled, t: number, gripVar: number) {
   return `${fmt(t)} · bar ${fmtBar(tBar(t))} — air ${Math.round(speed)} mph · fall-off ${Math.round(grip)} · wind ${Math.round(wind)} · ${share > 0 ? Math.round(share * 100) + '% tearing off' : 'all holding'}`;
 }
 
-export function AirLane({
-  anim,
-  clips,
-  grip,
-  wind,
-  faceCam,
-  windDir,
-  windElev,
-  toX,
-  toBar,
-  width,
-  selectedKeyIds,
-  openKeyMenu,
-  onCollapse,
-}: {
-  anim: Anim;
-  clips: Clip[];
-  grip: number;
-  wind: number;
-  faceCam: boolean;
-  windDir: number;
-  windElev: number;
-  toX: NumFn;
-  toBar: NumFn;
-  width: number;
-  selectedKeyIds: string[];
-  openKeyMenu: OpenKeyMenu;
-  onCollapse: () => void;
-}) {
+export function AirLane() {
+  const { toX, toBar, width, pxPerBar, openKeyMenu } = useTimeline();
+  const selectedKeyIds = useSelectedKeyIds();
+  const fold = useLaneFold('airLane');
+  const anim = useProject(p => p.anim);
+  const clips = useProject(p => p.clips);
+  const grip = useProject(p => p.scene.grip);
+  const wind = useProject(p => p.scene.wind);
+  const faceCam = useProject(p => p.scene.faceCam);
+  const windDir = useProject(p => p.scene.windDir);
+  const windElev = useProject(p => p.scene.windElev);
   const keys = anim.wind || NO_KEYS;
   const selectKeys = useStudio(s => s.selectKeys);
   const addKeyAt = useStudio(s => s.addKeyAt);
@@ -200,8 +183,7 @@ export function AirLane({
           </span>
         }
         hint="Air speed (white) · fall-off (red, drag it) · wind (blue, double-click to add a key) · red fill = particles tearing off · click the name to fold the lane"
-        open
-        onToggle={onCollapse}
+        fold={fold}
       />
       <canvas className="curve" ref={canvasRef} />
       {keys.map(k => {
@@ -223,7 +205,7 @@ export function AirLane({
                   ids: click.ids,
                   anchorId: k.id,
                   valuePath: 'wind',
-                  toX,
+                  pxPerBar,
                   valuePerPx: AIR_MAX / AIR_PLOT_HEIGHT,
                 });
             }}

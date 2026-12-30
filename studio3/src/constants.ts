@@ -135,12 +135,21 @@ export const FORMAT_DESTINATIONS: Record<string, string> = {
 export const DEFAULT_ACCENT = '#ff2a3d';
 export const DEPTH_JOB_POLL_MS = 2000;
 export const STATUS_CLEAR_MS = 5000;
+export const NOTICE_MS = 8000;
+export const IMPORT_EXTENSIONS = {
+  photo: ['jpg', 'jpeg', 'png', 'webp'],
+  video: ['mp4', 'mov', 'm4v', 'webm'],
+  song: ['wav', 'mp3', 'm4a', 'aac', 'flac', 'aif', 'aiff', 'ogg', 'opus'],
+} as const;
 export const APP_NAME = 'Particle Studio';
 export const STORAGE_PREFIX = `${APP_NAME.toLowerCase().replaceAll(' ', '-')}-`;
 export const PROJECT_STORAGE_KEY = `${STORAGE_PREFIX}project`;
 export const RECENT_PROJECTS_KEY = `${STORAGE_PREFIX}recent-projects`;
 export const RECENT_PROJECTS_MAX = 5;
 export const SESSION_STARTED_KEY = `${STORAGE_PREFIX}session`;
+export const LAYOUT_STORAGE_KEY = `${STORAGE_PREFIX}layout`;
+export const PLACE_STORAGE_PREFIX = `${STORAGE_PREFIX}place-`;
+export const FIRST_OPENED_AT_S = 30;
 export const PROJECT_CARD_THUMBS = 4;
 export const LEGACY_STORAGE = {
   projectPrefix: 'wyhi-studio3-',
@@ -160,8 +169,12 @@ export const BROWSER_LABELS = [
   { mark: 'Safari/', label: 'Safari' },
 ] as const;
 export const UNKNOWN_BROWSER_LABEL = 'another browser';
-export const NEW_PROJECT_NAME = 'Untitled';
+export const UNNAMED_PROJECT = 'Untitled';
 export const AUTOSAVE_DELAY_MS = 250;
+export const SAVE_RETRY_MS = 5000;
+export const KEEPALIVE_MAX_BYTES = 60_000;
+export const ANY_REVISION = '*';
+export const STALE_REVISION_STATUS = 412;
 export const SERVER = {
   projects: '/api/projects',
   media: '/api/media',
@@ -196,6 +209,7 @@ export const TRACK_HEADER_WIDTH = 188;
 export const TIMELINE_LEFT = TRACK_HEADER_WIDTH + TIMELINE_PADDING;
 export const LANE_HEIGHT = { ruler: 28, clips: 92, audio: 52, ovRow: 28, graph: 132, air: 108, em: 26, folded: 30 };
 export const MAX_PX_PER_BAR = 220;
+export const TIMELINE_HEIGHT = { initial: 340, min: 200, max: 720 } as const;
 export const AIR_TOP = 18;
 export const AIR_BOTTOM = 8;
 export const AIR_MAX = 120;
@@ -233,12 +247,22 @@ export const VIDEO_END_GUARD = 0.05;
 export const VIDEO_TRIM_STEP = 0.1;
 export const VIDEO_STRIP_FRAMES = 8;
 export const DUPLICATE_GAP_BARS = 0.25;
+export const CLIP_MIN_BARS = 0.25;
+export const SAME_BAR = 1e-3;
+export const SPLICE_EDGE_SHARE = 0.25;
+export const SUBJECT_DRAG_TYPE = 'text/x-subject';
 export const AUTOSCROLL_EDGE = 48;
 export const AUTOSCROLL_MAX_STEP = 22;
 export const DRAG_START_DISTANCE = 4;
 export const GRAPH_GROW_PAD = 0.08;
 export const HANDLE_MIN_INFLUENCE = 0.01;
-export const KEY_SNAP_PX = 6;
+export const SNAP_REACH_PX = 6;
+export const ZOOM_PER_WHEEL_PX = 0.002;
+export const ZOOM_WHEEL_LIMIT = 100;
+export const PLAYHEAD_PAGE_LEAD = 80;
+export const PLAYHEAD_PAGE_EDGE = 60;
+export const INSIDE_CLIP_S = 0.01;
+export const EMITTER_MIN_BARS = 0.25;
 export const CURVE_PICK_PX = 6;
 export const GRAPH_ZOOM_STEP = 1.15;
 export const NEBULA_SUBJECT = 'nebula';

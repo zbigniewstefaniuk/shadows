@@ -6,6 +6,7 @@ import type { MediaItem, Rgb } from '../model/types.ts';
 import { playedSpan, videoDuration } from '../model/videoTrim.ts';
 import { errMsg } from '../util.ts';
 import { buildTarget, forgetVideo, setTargetAccent as setAccent, setTargetMedia } from '../targets/index.ts';
+import { nebula } from '../targets/shapes.ts';
 
 export const setMedia = (list: MediaItem[]): void => setTargetMedia(list);
 
@@ -23,7 +24,12 @@ export interface Targets {
   readonly building: number;
 }
 
-export function createTargets(engine: Engine, onStatus?: (status: string) => void): Targets {
+interface TargetReports {
+  onStatus: (status: string) => void;
+  onUnreadable: (subject: string, reason: string | null) => void;
+}
+
+export function createTargets(engine: Engine, { onStatus, onUnreadable }: TargetReports): Targets {
   const built: Record<string, GpuTarget> = {};
   const pending: Record<string, Promise<GpuTarget>> = {};
   return {
@@ -32,26 +38,25 @@ export function createTargets(engine: Engine, onStatus?: (status: string) => voi
       const ready = built[id];
       if (ready) return Promise.resolve(ready);
       if (!pending[id]) {
-        onStatus?.(`Building ${subjectLabel(id)}…`);
+        onStatus(`Building ${subjectLabel(id)}…`);
         pending[id] = buildTarget(id)
+          .catch((error: unknown) => {
+            onUnreadable(id, errMsg(error));
+            return nebula();
+          })
           .then(data => {
             const uploaded = engine.upload(data);
             built[id] = uploaded;
             delete pending[id];
             const left = Object.keys(pending).length;
-            onStatus?.(left ? `Building ${left} more…` : '');
+            onStatus(left ? `Building ${left} more…` : '');
             return uploaded;
-          })
-          .catch((error: unknown) => {
-            delete pending[id];
-            onStatus?.(`Could not build ${subjectLabel(id)}: ${errMsg(error)}`);
-            throw error;
           });
       }
       return pending[id];
     },
     async ensureAll(ids) {
-      await Promise.all(ids.map(id => this.ensure(id).catch((error: unknown) => console.warn(error))));
+      await Promise.all(ids.map(id => this.ensure(id)));
     },
     drop(ids) {
       for (const id of ids) {
@@ -59,6 +64,7 @@ export function createTargets(engine: Engine, onStatus?: (status: string) => voi
         if (!target) continue;
         engine.free(target);
         delete built[id];
+        onUnreadable(id, null);
       }
     },
     get building() {

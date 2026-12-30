@@ -1,5 +1,6 @@
 import { studio, playState, useStudio } from '../../store.ts';
 import type { EasePreset } from '../../model/ease.ts';
+import { useSelectedKeyIds } from './useTimelineState.ts';
 
 const EASE_BUTTONS = [
   { preset: 'easy', label: 'Easy ease', shortcut: 'F9', shape: 'ease' },
@@ -23,7 +24,8 @@ export function PasteButton() {
   );
 }
 
-export function KeyBar({ selectedKeyIds }: { selectedKeyIds: string[] }) {
+export function KeyBar() {
+  const selectedKeyIds = useSelectedKeyIds();
   return (
     <div className="keybar">
       <span className="cnt">

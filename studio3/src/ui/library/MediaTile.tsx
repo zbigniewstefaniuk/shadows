@@ -1,5 +1,6 @@
 import { useRef } from 'react';
 import type { JobState, MediaItem } from '../../model/types.ts';
+import { useSubjectView } from '../useSubjectView.ts';
 import { subjectDrag } from './subjectDrag.ts';
 
 function badgeText(m: MediaItem, job: JobState | undefined) {
@@ -30,6 +31,7 @@ interface MediaTileProps {
 export function MediaTile({ item, job, onAssign, onRename, onMenu, onRetryDepth }: MediaTileProps) {
   const failed = job === 'error';
   const badge = badgeText(item, job);
+  const { problem } = useSubjectView(item.id);
   const videoRef = useRef<HTMLVideoElement>(null);
   const skim = (x: number, el: HTMLElement) => {
     const v = videoRef.current;
@@ -50,12 +52,11 @@ export function MediaTile({ item, job, onAssign, onRename, onMenu, onRetryDepth 
           : undefined
       }
       onClick={onAssign}
-      onDoubleClick={onRename}
       onContextMenu={e => {
         e.preventDefault();
         onMenu(e.clientX, e.clientY);
       }}
-      title={`${item.label}\nClick: put on screen in the selected clip · drag onto a clip · ⋯ or right-click: rename, remove`}
+      title={`${item.label}\nClick: put on screen in the selected clip · drag onto a clip, or to its edge for a new clip · ⋯ or right-click: insert, rename, remove`}
     >
       <button
         className="tile-more"
@@ -65,7 +66,6 @@ export function MediaTile({ item, job, onAssign, onRename, onMenu, onRetryDepth 
           const r = e.currentTarget.getBoundingClientRect();
           onMenu(r.left, r.bottom + 2);
         }}
-        onDoubleClick={e => e.stopPropagation()}
       >
         ⋯
       </button>
@@ -74,7 +74,12 @@ export function MediaTile({ item, job, onAssign, onRename, onMenu, onRetryDepth 
       ) : (
         <video ref={videoRef} src={'/' + item.src + '#t=1'} muted preload="metadata" />
       )}
-      {badge && (
+      {problem && (
+        <span className="badge warn unreadable" title={problem}>
+          can’t be read
+        </span>
+      )}
+      {badge && !problem && (
         <span
           className={'badge' + (job && job !== 'ready' ? ' warn' : '') + (failed ? ' retry' : '')}
           title={badgeTitle(item, job)}
@@ -90,7 +95,9 @@ export function MediaTile({ item, job, onAssign, onRename, onMenu, onRetryDepth 
           {badge}
         </span>
       )}
-      <div className="cap">{item.label}</div>
+      <div className="cap" title="Double-click to rename" onClick={e => e.stopPropagation()} onDoubleClick={onRename}>
+        {item.label}
+      </div>
     </div>
   );
 }

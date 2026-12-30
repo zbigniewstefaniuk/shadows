@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Dialog } from '@base-ui/react/dialog';
-import { useProject } from '../../store.ts';
+import { useProject, useStudio } from '../../store.ts';
 import type { MediaItem } from '../../model/types.ts';
-import { usesMedia } from '../../model/elements.ts';
+import { clipsUsing, otherProjectsUsing, type MediaUse } from '../../app/mediaUses.ts';
+import { errMsg } from '../../util.ts';
 
 export interface MediaAsk {
   kind: 'rename' | 'remove';
@@ -23,7 +24,6 @@ export function MediaDialog({
   const { kind, m } = ask;
   const [label, setLabel] = useState(m.label);
   const [busy, setBusy] = useState(false);
-  const usedBy = useProject(p => p.clips.filter(c => usesMedia(c.subject, m.id)).length);
   const submit = async () => {
     setBusy(true);
     if (kind === 'rename') {
@@ -46,13 +46,9 @@ export function MediaDialog({
           <Dialog.Description className="sheet-desc">
             {kind === 'rename'
               ? 'The name shown in the library and on the timeline.'
-              : `Its files move to assets/media/_removed, so nothing is lost.${
-                  usedBy
-                    ? ` ${usedBy} clip${usedBy > 1 ? 's' : ''} using it will show the particle nebula instead.`
-                    : ''
-                }`}
+              : 'Its files move to assets/media/_removed, so nothing is lost.'}
           </Dialog.Description>
-          {kind === 'rename' && (
+          {kind === 'rename' ? (
             <input
               className="num"
               autoFocus
@@ -63,6 +59,8 @@ export function MediaDialog({
               }}
               style={{ width: '100%', textAlign: 'left', fontFamily: 'var(--font)' }}
             />
+          ) : (
+            <MediaUses mediaId={m.id} />
           )}
           <div className="actions">
             <button className="tb" disabled={busy} onClick={onClose}>
@@ -79,5 +77,52 @@ export function MediaDialog({
         </Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>
+  );
+}
+
+function MediaUses({ mediaId }: { mediaId: string }) {
+  const current = useProject(p => p);
+  const media = useStudio(s => s.media);
+  const [others, setOthers] = useState<MediaUse[] | null>(null);
+  const [failure, setFailure] = useState('');
+  const { id: openId, name } = current.meta;
+  useEffect(() => {
+    let cancelled = false;
+    otherProjectsUsing(mediaId, openId, media).then(
+      uses => {
+        if (!cancelled) setOthers(uses);
+      },
+      (e: unknown) => {
+        if (!cancelled) setFailure(errMsg(e));
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [mediaId, openId, media]);
+  const here: MediaUse = {
+    projectId: openId,
+    name: `${name} (open now)`,
+    clipCount: clipsUsing(current.clips, mediaId),
+  };
+  const uses = [here, ...(others ?? [])].filter(use => use.clipCount > 0);
+  return (
+    <div className="media-uses">
+      {uses.length > 0 && (
+        <>
+          <p>These clips will be marked as missing and show the particle nebula until you pick another picture:</p>
+          <ul>
+            {uses.map(use => (
+              <li key={use.projectId}>
+                <b>{use.name}</b> · {use.clipCount} {use.clipCount > 1 ? 'clips' : 'clip'}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {others?.length === 0 && !uses.length && <p>No project uses it.</p>}
+      {!others && !failure && <p>Checking your other projects…</p>}
+      {failure && <p className="media-uses-failed">Could not check your other projects ({failure}).</p>}
+    </div>
   );
 }

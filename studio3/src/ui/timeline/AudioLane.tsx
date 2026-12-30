@@ -1,23 +1,13 @@
 import { useEffect, useRef } from 'react';
 import { BAR_START, BAR_END, barT, clamp } from '../../model/song.ts';
 import { prepCanvas } from './canvas.ts';
-import { type NumFn } from './layout.ts';
 import { useSongPeaks } from './peaks.ts';
-import type { ScrubHandlers } from './useScrub.ts';
+import { useTimeline } from './TimelineContext.ts';
 import { LaneHead } from './LaneHead.tsx';
 import { LANE_HEIGHT, PEAK_HZ } from '../../constants.ts';
 
-export function AudioLane({
-  toX,
-  toBar,
-  width,
-  scrub,
-}: {
-  toX: NumFn;
-  toBar: NumFn;
-  width: number;
-  scrub: ScrubHandlers;
-}) {
+export function AudioLane() {
+  const { toX, toBar, width, scrub } = useTimeline();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { peaks, failed } = useSongPeaks();
   useEffect(() => {

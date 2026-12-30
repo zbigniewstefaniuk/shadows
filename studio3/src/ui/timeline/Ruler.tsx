@@ -1,8 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { BAR_END, SECTIONS, type SectionKind } from '../../model/song.ts';
 import { prepCanvas } from './canvas.ts';
-import { type NumFn } from './layout.ts';
-import type { ScrubHandlers } from './useScrub.ts';
+import { useTimeline } from './TimelineContext.ts';
 import { LaneHead } from './LaneHead.tsx';
 import { LANE_HEIGHT } from '../../constants.ts';
 
@@ -14,17 +13,8 @@ const KIND_FILLS: Partial<Record<SectionKind, string>> = {
 const sectionFill = (kind: SectionKind, index: number) =>
   KIND_FILLS[kind] ?? (index % 2 ? 'rgba(255,255,255,.03)' : 'rgba(255,255,255,0)');
 
-export function Ruler({
-  toX,
-  width,
-  pxPerBar,
-  scrub,
-}: {
-  toX: NumFn;
-  width: number;
-  pxPerBar: number;
-  scrub: ScrubHandlers;
-}) {
+export function Ruler() {
+  const { toX, width, pxPerBar, scrub } = useTimeline();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     if (!canvasRef.current) return;

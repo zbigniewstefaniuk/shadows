@@ -6,7 +6,6 @@ import { HISTORY_COALESCE_MS, HISTORY_LIMIT } from '../../constants.ts';
 
 export const historySlice: StudioSlice<HistorySlice> = (set, get) => {
   const proj = () => loaded(get().project);
-  const showSaveError = (error: string) => set({ error });
   return {
     past: [],
     future: [],
@@ -22,7 +21,8 @@ export const historySlice: StudioSlice<HistorySlice> = (set, get) => {
         ensureKeyIds(draft);
       });
       if (next === cur) return;
-      const coalesce = tag && tag === state.lastTag && now - state.lastTagAt < HISTORY_COALESCE_MS;
+      const stillDragging = state.drag !== null || now - state.lastTagAt < HISTORY_COALESCE_MS;
+      const coalesce = tag && tag === state.lastTag && stillDragging;
       set({
         project: next,
         past: coalesce ? state.past : [...state.past.slice(-HISTORY_LIMIT), cur],
@@ -30,21 +30,21 @@ export const historySlice: StudioSlice<HistorySlice> = (set, get) => {
         lastTag: tag,
         lastTagAt: now,
       });
-      persist(next, showSaveError);
+      persist(next);
     },
     undo() {
       const state = get();
       if (!state.past.length) return;
       const p = state.past[state.past.length - 1];
       set({ project: p, past: state.past.slice(0, -1), future: [proj(), ...state.future], lastTag: null });
-      persist(p, showSaveError);
+      persist(p);
     },
     redo() {
       const state = get();
       if (!state.future.length) return;
       const p = state.future[0];
       set({ project: p, future: state.future.slice(1), past: [...state.past, proj()], lastTag: null });
-      persist(p, showSaveError);
+      persist(p);
     },
     replace(p, keepHistory = true) {
       const state = get();
@@ -55,7 +55,7 @@ export const historySlice: StudioSlice<HistorySlice> = (set, get) => {
         future: [],
         selection: { kind: 'clip', id: p.clips[0].id },
       });
-      persist(p, showSaveError);
+      persist(p);
     },
   };
 };

@@ -39,7 +39,7 @@ export function ElementsTab() {
           className="li"
           {...subjectDrag(item.subject)}
           onClick={() => assign(item.subject)}
-          title="Click: put on screen in the selected clip · or drag onto a clip"
+          title="Click: put on screen in the selected clip · or drag onto a clip, or to its edge for a new clip"
         >
           <div className="sw">
             <Icon d={item.icon} size={14} />
