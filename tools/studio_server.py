@@ -183,7 +183,7 @@ def depth_job(mid: str, src: str, out_dir: str, pid: str, video: bool, timeout: 
     try:
         if not (os.path.isfile(DEPTH_PY) and os.path.isfile(DEPTH_TOOL)):
             raise RuntimeError("depth tool not installed")
-        args = ["--video", src, out_dir, pid] if video else [src, out_dir, pid, "--geo"]
+        args = ["--video", src, out_dir, pid] if video else [src, out_dir, pid]
         r = subprocess.run(
             [DEPTH_PY, "-I", DEPTH_TOOL, *args],
             cwd=ROOT,

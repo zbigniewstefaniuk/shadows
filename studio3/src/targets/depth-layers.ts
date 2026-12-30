@@ -1,7 +1,16 @@
 import { clamp, smooth } from '../model/song.ts';
 import type { MediaItem } from '../model/types.ts';
 import {
+  BACKDROP_ISLAND_RADIUS,
+  BACKDROP_ISLAND_WEIGHT,
   BITMAP_OPTIONS,
+  BODY_INSIDE_RADIUS,
+  BODY_STEP_MIN,
+  BODY_STEP_RADIUS,
+  BODY_UNDERLAP_FADE,
+  BODY_UNDERLAP_GAP,
+  BODY_UNDERLAP_OUTLINE_STEP,
+  BODY_UNDERLAP_RADIUS,
   DEPTH_REFERENCE_DISTANCE,
   DETAIL_CEILING_PERCENTILE,
   EDGE_COLOR_SELF_WEIGHT,
@@ -35,6 +44,9 @@ import {
   splitDepth,
 } from './image-ops.ts';
 import { fetchFile } from '../server/request.ts';
+
+const NO_BODY_Z = 9;
+const BODY_THICKNESS = PERSON_ROUNDNESS * (1 + PERSON_BACK_SHARE);
 
 interface DepthGeo {
   shift: number;
@@ -187,6 +199,12 @@ function geoDepth(
   return { z, gain: subjectGain, body };
 }
 
+interface BodyUnderlap {
+  share: Float32Array;
+  z: Float32Array;
+  color: Float32Array;
+}
+
 export interface DepthLayers {
   threshold: number;
   foreground: Float32Array;
@@ -201,6 +219,7 @@ export interface DepthLayers {
   maskHeight: number;
   occlusionDepths: number[];
   volume: Float32Array | null;
+  underlap: BodyUnderlap | null;
   realScale: boolean;
 }
 
@@ -443,6 +462,47 @@ function roundBody(
   return round.map((value, k) => (person[k] ? value : 0));
 }
 
+function thingVolume(
+  z: Float32Array,
+  things: Float32Array,
+  width: number,
+  height: number,
+  body: number,
+  reach: (radius: number) => number,
+): Float32Array {
+  const round = roundBody(things, width, height, reach);
+  return bodyVolume(z, things, width, height, body, reach).map((value, k) =>
+    Math.min(value, BODY_THICKNESS * round[k]),
+  );
+}
+
+function bodyUnderlap(
+  z: Float32Array,
+  color: Float32Array,
+  person: Float32Array,
+  width: number,
+  height: number,
+  reach: (radius: number) => number,
+): BodyUnderlap {
+  const bodyZ = z.map((value, k) => (person[k] ? value : NO_BODY_Z));
+  const besideStep = rangeFilter(bodyZ, width, height, reach(BODY_STEP_RADIUS)).min;
+  const stepBottom = besideStep.map((bottom, k) => (person[k] && z[k] - bottom > BODY_STEP_MIN ? bottom : NO_BODY_Z));
+  const bottomNearby = rangeFilter(stepBottom, width, height, reach(BODY_UNDERLAP_RADIUS)).min;
+  const besideBody = Uint8Array.from(z, (value, k) => (person[k] && value - bottomNearby[k] > BODY_STEP_MIN ? 1 : 0));
+  const visibleBody = person.map((inside, k) => (besideBody[k] ? 0 : inside));
+  const insideShare = blurTwice(person, width, height, reach(BODY_INSIDE_RADIUS));
+  const farZ = pushPull(z, visibleBody, width, height, 1);
+  const hidden = Float32Array.from(besideBody, (beside, k) =>
+    beside && z[k] - farZ[k] > BODY_STEP_MIN + BODY_UNDERLAP_OUTLINE_STEP * (1 - insideShare[k]) ? 1 : 0,
+  );
+  const faded = blurTwice(hidden, width, height, reach(BODY_UNDERLAP_FADE));
+  return {
+    share: hidden.map((inside, k) => inside * smooth(2 * faded[k] - 0.6)),
+    z: farZ.map((far, k) => Math.min(far, z[k] - BODY_UNDERLAP_GAP)),
+    color: pushPull(color, visibleBody, width, height, 3),
+  };
+}
+
 function fillColor(
   color: Float32Array,
   person: Float32Array,
@@ -462,6 +522,25 @@ function fillColor(
     for (let k = 0; k < person.length; k++) if (person[k]) fill[3 * k + c] = channel[k] / weight[k];
   }
   return fill;
+}
+
+function withoutSmallParts(mask: Float32Array, width: number, height: number, radius: number): Float32Array {
+  return rangeFilter(rangeFilter(mask, width, height, radius).min, width, height, radius).max;
+}
+
+function wallWeight(
+  covered: Float32Array,
+  things: Float32Array,
+  width: number,
+  height: number,
+  radius: number,
+): Float32Array {
+  const uncovered = covered.map(value => 1 - value);
+  const openWall = withoutSmallParts(uncovered, width, height, radius);
+  const largeThings = withoutSmallParts(things, width, height, radius);
+  return uncovered.map((visible, k) =>
+    openWall[k] && largeThings[k] >= things[k] ? visible : visible * BACKDROP_ISLAND_WEIGHT,
+  );
 }
 
 function medianWithin(values: Float32Array, mask: Float32Array): number {
@@ -513,7 +592,9 @@ export function depthLayers(
   capThin(z, k => subject[k] === 0, width, height, reach(16), thinCaps[1]);
   softenSteps(z, k => things[k] === 1, width, height, reach(14), stepCaps[0]);
   softenSteps(z, k => subject[k] === 0, width, height, reach(14), stepCaps[1]);
-  let volume = real ? bodyVolume(z, things, width, height, real.body, reach) : null;
+  if (real) steadyOutline(z, things, width, height, reach(PERSON_OUTLINE_BLUR));
+  let volume = real ? thingVolume(z, things, width, height, real.body, reach) : null;
+  let underlap: BodyUnderlap | null = null;
   if (person && real) {
     capThin(z, k => person[k] === 1, width, height, reach(16), thinCaps[0]);
     softenSteps(z, k => person[k] === 1, width, height, reach(14), stepCaps[0]);
@@ -521,8 +602,8 @@ export function depthLayers(
     const round = roundBody(person, width, height, reach);
     const middle = medianWithin(round, person);
     for (let k = 0; k < count; k++) if (person[k]) z[k] += PERSON_ROUNDNESS * (round[k] - middle);
-    volume =
-      volume && volume.map((value, k) => (person[k] ? PERSON_ROUNDNESS * (1 + PERSON_BACK_SHARE) * round[k] : value));
+    volume = volume && volume.map((value, k) => (person[k] ? BODY_THICKNESS * round[k] : value));
+    underlap = bodyUnderlap(z, color, person, width, height, reach);
   }
   const front = person ?? subject;
   const dilated = rangeFilter(subject, width, height, 2).max;
@@ -540,11 +621,12 @@ export function depthLayers(
   }
   const plate = pushPull(plateSource, plateWeight, width, height, 4);
   if (person) {
-    const uncovered = dilatedFront.map(value => 1 - value);
-    const backdropColor = pushPull(color, uncovered, width, height, 3, PERSON_BACKDROP_COVERAGE);
-    const backdropZ = pushPull(z, uncovered, width, height, 1);
+    const wall = wallWeight(dilatedFront, things, width, height, reach(BACKDROP_ISLAND_RADIUS));
+    const backdropColor = pushPull(color, wall, width, height, 3, PERSON_BACKDROP_COVERAGE);
+    const backdropZ = pushPull(z, wall, width, height, 1);
     for (let k = 0; k < count; k++) {
-      if (uncovered[k]) continue;
+      if (!subject[k]) z[k] = backdropZ[k];
+      if (!dilatedFront[k]) continue;
       for (let c = 0; c < 3; c++) plate[4 * k + c] = backdropColor[3 * k + c];
       plate[4 * k + 3] = backdropZ[k];
     }
@@ -596,6 +678,7 @@ export function depthLayers(
     maskHeight,
     occlusionDepths: [outlineQuantile(0.35), outlineQuantile(0.65)],
     volume,
+    underlap,
     realScale: real !== null,
   };
 }

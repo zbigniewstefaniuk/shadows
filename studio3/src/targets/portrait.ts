@@ -2,6 +2,7 @@ import { clamp, smooth } from '../model/song.ts';
 import { type TargetData } from '../engine/engine.ts';
 import {
   BACKGROUND_DENSITY,
+  BODY_UNDERLAP_DENSITY,
   BASE_SIZE,
   DEPTH_LAYERS_TUNED_HEIGHT,
   DEPTH_REFERENCE_DISTANCE,
@@ -64,6 +65,8 @@ export function portrait(image: ImageBitmap, depth: LoadedDepth, focusX?: number
   const volumeShare = (k: number): number =>
     layers.volume && layers.volume[k] > 0 ? VOLUME_DENSITY * smooth(layers.volume[k] / 0.12) : 0;
   const detailShare = (k: number): number => DETAIL_DENSITY * layers.detail[k];
+  const underlap = layers.underlap;
+  const underlapShare = (k: number): number => (underlap ? BODY_UNDERLAP_DENSITY * underlap.share[k] : 0);
   const density = new Float32Array(extendedWidth * extendedHeight);
   let total = 0;
   for (let ye = 0; ye < extendedHeight; ye++)
@@ -73,7 +76,7 @@ export function portrait(image: ImageBitmap, depth: LoadedDepth, focusX?: number
       const k = y * width + x;
       const value =
         x >= 0 && x < width && y >= 0 && y < height
-          ? BACKGROUND_DENSITY + layers.foreground[k] + volumeShare(k) + detailShare(k)
+          ? BACKGROUND_DENSITY + underlapShare(k) + layers.foreground[k] + volumeShare(k) + detailShare(k)
           : MARGIN_DENSITY;
       density[ye * extendedWidth + xe] = value;
       total += value;
@@ -126,17 +129,19 @@ export function portrait(image: ImageBitmap, depth: LoadedDepth, focusX?: number
     const front = layers.foreground[k];
     const volume = volumeShare(k);
     const detail = detailShare(k);
-    const pick = hash01(i * PLATE_PICK_SEED + 11.3) * (BACKGROUND_DENSITY + front + volume + detail);
+    const behind = underlapShare(k);
+    const pick = hash01(i * PLATE_PICK_SEED + 11.3) * (BACKGROUND_DENSITY + behind + front + volume + detail);
     const onPlate = front > 0.5 && pick < BACKGROUND_DENSITY;
-    const inVolume = !onPlate && volume > 0 && pick < BACKGROUND_DENSITY + volume;
-    const usePlate = onPlate || layers.ring[k] === 1;
-    const source = usePlate ? plate : inVolume ? layers.fill : layers.color;
+    const hidden = !onPlate && behind > 0 && pick < BACKGROUND_DENSITY + behind ? underlap : null;
+    const inVolume = !onPlate && !hidden && volume > 0 && pick < BACKGROUND_DENSITY + behind + volume;
+    const usePlate = onPlate || (!hidden && layers.ring[k] === 1);
+    const source = usePlate ? plate : (hidden?.color ?? (inVolume ? layers.fill : layers.color));
     const sourceIndex = usePlate ? 4 * k : 3 * k;
     const depthIntoBody = inVolume ? hash01(i * 1.618 + 4.2) : 0;
     const shade = 1 - 0.15 * depthIntoBody;
     const z = onPlate
       ? plate[4 * k + 3]
-      : layers.z[k] - depthIntoBody * (inVolume && layers.volume ? layers.volume[k] : 0);
+      : (hidden?.z[k] ?? layers.z[k] - depthIntoBody * (inVolume && layers.volume ? layers.volume[k] : 0));
     const rayScale = (DEPTH_REFERENCE_DISTANCE - z) / DEPTH_REFERENCE_DISTANCE;
     const r = source[sourceIndex];
     const g = source[sourceIndex + 1];
@@ -152,15 +157,17 @@ export function portrait(image: ImageBitmap, depth: LoadedDepth, focusX?: number
       size: sizeAt(
         onPlate
           ? BACKGROUND_DENSITY
-          : inVolume
-            ? volume
-            : front > 0.5
-              ? front + detail
-              : BACKGROUND_DENSITY + front + detail,
+          : hidden
+            ? BODY_UNDERLAP_DENSITY
+            : inVolume
+              ? volume
+              : front > 0.5
+                ? front + detail
+                : BACKGROUND_DENSITY + front + detail,
         z,
       ),
     });
-    if (front > 0.5 && !onPlate && !inVolume && i % 7 === 0) {
+    if (front > 0.5 && !onPlate && !hidden && !inVolume && i % 7 === 0) {
       lightSum += luminance(r, g, b);
       lightCount++;
       if (i % 49 === 0) {
