@@ -3,12 +3,18 @@ import { type TargetData } from '../engine/engine.ts';
 import {
   BASE_SIZE,
   DUST_MIN_SIZE,
-  LOGO_FIT,
+  GLYPH_BRIGHTNESS,
+  GLYPH_LARGEST_PARTICLE,
+  GLYPH_SMALLEST_PARTICLE,
+  GLYPH_THICKNESS_SHARE,
+  GLYPH_WEIGHT,
   LOGO_PHOTO_BLEED,
   MASK_DARK_MAX,
   MASK_GLYPH_MIN_ALPHA,
   MAX_PARTICLES,
   SHAPE_CANVAS_SIZE,
+  TITLE_LETTER_SPACING_EM,
+  TITLE_SPAN,
 } from '../constants.ts';
 import type { Rgb } from '../model/types.ts';
 import type { DepthLayers } from './depth-layers.ts';
@@ -91,6 +97,10 @@ export function maskTarget(draw: Draw, options: MaskOptions): TargetData {
   const target = newTarget();
   const span = options.span;
   const photo = options.photo;
+  if (!photo) {
+    target.thicknessShare = GLYPH_THICKNESS_SHARE;
+    target.fp = [0, 0, 0];
+  }
   const classes = new Uint8Array(count);
   const bounds: PixelBounds = { minColumn: size, maxColumn: -1, minRow: size, maxRow: -1 };
   let glyphCount = 0;
@@ -121,7 +131,8 @@ export function maskTarget(draw: Draw, options: MaskOptions): TargetData {
   for (let k = 0; k < count; k++)
     density[k] = classes[k] === GLYPH ? glyphWeight : classes[k] === INNER ? innerWeight : dustWeight;
   const cdf = buildInverseCdf(density, size, size);
-  const glyphSize = Math.round(clamp(90 * Math.sqrt(0.85 / Math.max(1e-9, glyphWeight * count)), 30, 96));
+  const glyphSpread = clamp(90 * Math.sqrt(0.85 / Math.max(1e-9, glyphWeight * count)), GLYPH_SMALLEST_PARTICLE, 96);
+  const glyphSize = Math.min(Math.round(glyphSpread * (span / TITLE_SPAN)), DUST_MIN_SIZE - 1);
   const innerSize = Math.round(clamp(BASE_SIZE * Math.sqrt(1 / Math.max(1e-9, innerWeight * count)), 30, 96));
   const frame = innerCount ? photoFrame(bounds, size, span) : null;
   const accent = options.accent;
@@ -132,15 +143,16 @@ export function maskTarget(draw: Draw, options: MaskOptions): TargetData {
     const y = (0.5 - (sample.row + sample.fractionY) / size) * span;
     if (classes[k] === GLYPH) {
       const hot = pixels[4 * k + 1] < 128;
-      const brightness = 225 + 30 * hash01(i * 9.7);
+      const brightness = GLYPH_BRIGHTNESS * (225 + 30 * hash01(i * 9.7));
+      const accentBrightness = GLYPH_BRIGHTNESS * 255;
       setParticle(target, i, {
         x,
         y,
         z: (hash01(i * 6.3) - 0.5) * options.depthJitter,
-        w: 1,
-        r: hot ? accent[0] * 255 : brightness,
-        g: hot ? accent[1] * 255 : brightness,
-        b: hot ? accent[2] * 255 : brightness,
+        w: GLYPH_WEIGHT,
+        r: hot ? accent[0] * accentBrightness : brightness,
+        g: hot ? accent[1] * accentBrightness : brightness,
+        b: hot ? accent[2] * accentBrightness : brightness,
         size: glyphSize,
       });
     } else if (classes[k] === INNER && photo && frame)
@@ -150,7 +162,7 @@ export function maskTarget(draw: Draw, options: MaskOptions): TargetData {
   return target;
 }
 
-function fitTarget(target: TargetData, scale: number): TargetData {
+export function fitTarget(target: TargetData, scale: number): TargetData {
   const positions = target.pos;
   const colors = target.col;
   for (let i = 0; i < MAX_PARTICLES; i++) {
@@ -159,12 +171,10 @@ function fitTarget(target: TargetData, scale: number): TargetData {
     positions[offset] *= scale;
     positions[offset + 1] *= scale;
     positions[offset + 2] *= scale;
-    colors[offset + 3] = Math.max(8, Math.round(colors[offset + 3] * scale));
+    colors[offset + 3] = clamp(Math.round(colors[offset + 3] * scale), 8, GLYPH_LARGEST_PARTICLE);
   }
   return target;
 }
-
-export const fitLogo = (target: TargetData): TargetData => fitTarget(target, LOGO_FIT);
 
 export function drawContained(image: ImageBitmap): Draw {
   return (context, size) => {
@@ -180,11 +190,11 @@ export function drawTitle(lines: string[], hotWord: string | null): Draw {
     const setFont = (pixels: number) => {
       context.font = `700 ${pixels}px Bahnschrift, "Arial Narrow", sans-serif`;
       context.fontStretch = 'condensed';
+      context.letterSpacing = `${pixels * TITLE_LETTER_SPACING_EM}px`;
     };
     let fontSize = lines.length > 1 ? 210 : 230;
     context.textBaseline = 'middle';
     setFont(fontSize);
-    context.letterSpacing = '6px';
     const widest = Math.max(...lines.map(line => context.measureText(line).width));
     if (widest > size * 0.8) {
       fontSize = Math.floor((fontSize * size * 0.8) / widest);

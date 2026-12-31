@@ -18,8 +18,8 @@ const SLIDES: readonly SampleSlide[] = [
     row: row(slideText(APP_NAME.toUpperCase().replace(' ', '\n'), ''), 'gather', 'push', 'cool', 'cruise'),
   },
   {
-    section: [11, 16, 'Build', 'build'],
-    row: row(slideText('ADD YOUR\nPHOTOS', 'PHOTOS'), 'stream', 'push', 'mono', 'accel'),
+    section: [11, 16, 'Section', 'section'],
+    row: row(slideText('ADD YOUR\nPHOTOS', 'PHOTOS'), 'stream', 'orbit-right', 'mono', 'accel'),
   },
   {
     section: [16, 22, 'Drop', 'drop'],

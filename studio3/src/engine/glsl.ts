@@ -14,6 +14,8 @@ import {
   CRUMBLE_TUNING,
   FLIGHT_VIVIDNESS,
   FRONT_DEPTH_KERNEL_RADIUS,
+  GLYPH_TURBULENCE_SHARE,
+  GLYPH_WEIGHT_FROM,
   GOLDEN_ANGLE_RADIANS,
   HIDING_BORDER_SOFTNESS_SHARE,
   LIFE_CURVE_SAMPLES,
@@ -394,7 +396,8 @@ void main(){
   float amp=mix(ampA,mix(0.4,1.0,deb)*fl,uLocal), alpha=uOpacity*side*(1.0-(1.0-deb)*0.85*uBell*(1.0-uLocal));
   vec3 rd=normalize(p-uC+(vec3(r2,r3,r4)-0.5)*0.9+vec3(0.0,0.0,0.001)), rb=normalize(vec3(rd.xy,rd.z*0.35-0.18));
   float bd=uBurst*(0.35+1.65*r4*r4)*amp; p+=rb*bd; float burstFade=1.0/(1.0+0.9*bd*bd);
-  float tu=(uTurb*amp+uTurbA*ampA)*holdK, lf=uLift*amp+uLiftA*ampA, swk=uSwirl*amp+uSwirlA*ampA;
+  float glyph=step(${GLYPH_WEIGHT_FROM.toFixed(2)},flag);
+  float tu=(uTurb*amp+uTurbA*ampA*mix(1.0,${GLYPH_TURBULENCE_SHARE.toFixed(2)},glyph))*holdK, lf=uLift*amp+uLiftA*ampA, swk=uSwirl*amp+uSwirlA*ampA;
 
   float nB=0.5; if(tu>0.0005||swk!=0.0||lf!=0.0) nB=clamp(0.5+0.9*snoiseGrad(base*0.7+vec3(-5.3,2.9,1.3)).w,0.0,1.0);
   if(tu>0.0005) p+=curl(base*uNST*0.8+vec3(0.0,0.0,uW*uEvo),min(uOct,2))*tu*(0.35+1.3*nB*nB+0.15*r2);
@@ -491,7 +494,7 @@ void main(){
           smul*mix(spreadA,spreadB,gsel)*(1.0+0.7*glow*(1.0-ring))*(1.0-0.3*clamp(ig,0.0,1.0))*(1.0+uSizeVar*(2.0*r3-1.0))*(1.0+0.25*fxBoost));
 
   float solid=(settled&&!onRamp&&mov<0.05&&torn<0.5&&spray<0.05&&dissolve<0.05&&dustW<0.5&&ring<0.002&&alpha>0.5)?1.0:0.0, test=(bd<0.05&&ring<0.002)?(photoW<0.5||(gsel<0.5?hiddenA:hiddenB)?2.0:1.0):0.0;
-  oP=vec4(pw,clamp(alpha*fth,0.0,3.9)+4.0*(solid+2.0*test));
+  oP=vec4(pw,clamp(alpha*fth,0.0,3.9)+4.0*(solid+2.0*test+8.0*glyph));
 }`;
 export const FS_FORM = formShader(`const int uFx=${TRANSITION_FX.none};`);
 export const FS_FORM_EFFECTS = formShader('uniform int uFx;');
@@ -542,8 +545,9 @@ void main(){
   vec4 P1=texelFetch(uP1,tc,0),P0=texelFetch(uP0,tc,0),C=texelFetch(uC1,tc,0);
   float f1=floor(P1.w*0.25),f0=floor(P0.w*0.25);
   float a=(P1.w-4.0*f1)*step(0.02,P0.w-4.0*f0); if(a<0.002){ hide(); return; }
-  gOcc=floor(f1*0.5);
-  gCover=a*uWt;
+  float glyph=step(8.0,f1);
+  gOcc=floor((f1-8.0*glyph)*0.5);
+  gCover=a*uWt*(1.0-glyph);
   float spd=length(P1.xyz-P0.xyz)*uInvDt;
   vec3 col=C.rgb; float l=dot(col,vec3(0.2126,0.7152,0.0722)), k=smoothstep(uSpdLo,uSpdHi,spd)*uSpdAmt;
   col=mix(col,uSpdCol*(l*1.7+0.05),k);

@@ -7,6 +7,7 @@ import {
   createTargets,
   setMedia,
   setTargetAccent,
+  setTargetFormat,
   forgetVideos,
   videoTime,
   videoRate,
@@ -249,13 +250,17 @@ function syncProject(force = false) {
   if (!p || !targets || (!force && p === runtime.lastProject)) return;
   setMedia(mediaNow());
   setTargetAccent(p.meta.accent.rgb);
+  setTargetFormat(p.format);
   const recoloured = runtime.lastProject?.meta.accent.hex !== p.meta.accent.hex;
+  const reshaped = runtime.lastProject?.format !== p.format;
   runtime.lastProject = p;
   if (runtime.engine && !runtime.rendering) sizePreview(runtime.engine, p.format);
   useCompiled.setState({ latest: compile(p, force ? null : runtime.compiled) });
   runtime.needDraw = true;
   const ids = subjectsOf(p);
-  targets.drop(Object.keys(targets.gpuTargets).filter(id => isElementSubject(id) && (recoloured || !ids.has(id))));
+  targets.drop(
+    Object.keys(targets.gpuTargets).filter(id => isElementSubject(id) && (recoloured || reshaped || !ids.has(id))),
+  );
   void targets.ensureAll(fromPlayhead(p, [...ids]));
 }
 const clipSubjects = (p: Project) => ['nebula', ...p.clips.map(c => c.subject)];

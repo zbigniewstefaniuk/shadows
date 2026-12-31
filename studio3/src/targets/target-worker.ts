@@ -1,4 +1,13 @@
-import { COMBO_FOCUS_X, COMBO_FOCUS_Y, COMBO_GRID, LOGO_SPAN, TITLE_SPAN } from '../constants.ts';
+import {
+  COMBO_FOCUS_X,
+  COMBO_FOCUS_Y,
+  COMBO_GRID,
+  LOGO_DEPTH_JITTER,
+  LOGO_FIT,
+  LOGO_SPAN,
+  TITLE_DEPTH_JITTER,
+  TITLE_SPAN,
+} from '../constants.ts';
 import type { TargetData } from '../engine/engine.ts';
 import type { MediaItem, Rgb } from '../model/types.ts';
 import { errMsg } from '../util.ts';
@@ -7,14 +16,20 @@ import { depthLayers } from './depth-layers.ts';
 import { coverDepth, loadDepth } from './photo-files.ts';
 import { portrait } from './portrait.ts';
 import { coverPixels, loadBitmap } from './sampling.ts';
-import { drawContained, drawTitle, fitLogo, maskTarget, nebula, type WindowPhoto } from './shapes.ts';
+import { drawContained, drawTitle, fitTarget, maskTarget, nebula, type WindowPhoto } from './shapes.ts';
 import { videoPlane, type RgbdInfo } from './video-plane.ts';
 
 export type TargetRecipe =
   | { readonly kind: 'nebula' }
   | { readonly kind: 'photo'; readonly photo: MediaItem }
   | { readonly kind: 'video'; readonly aspect: number; readonly rgbd: RgbdInfo | null }
-  | { readonly kind: 'text'; readonly lines: string[]; readonly hotWord: string | null; readonly accent: Rgb }
+  | {
+      readonly kind: 'text';
+      readonly lines: string[];
+      readonly hotWord: string | null;
+      readonly accent: Rgb;
+      readonly scale: number;
+    }
   | { readonly kind: 'logo'; readonly logo: MediaItem; readonly window: MediaItem | null; readonly accent: Rgb };
 
 export type TargetReply = { readonly target: TargetData } | { readonly error: string };
@@ -59,19 +74,23 @@ async function build(recipe: TargetRecipe): Promise<TargetData> {
     case 'video':
       return videoPlane(recipe.aspect, recipe.rgbd);
     case 'text':
-      return maskTarget(drawTitle(recipe.lines, recipe.hotWord), {
-        span: TITLE_SPAN,
-        depthJitter: 0.03,
-        accent: recipe.accent,
-      });
+      return fitTarget(
+        maskTarget(drawTitle(recipe.lines, recipe.hotWord), {
+          span: TITLE_SPAN,
+          depthJitter: TITLE_DEPTH_JITTER,
+          accent: recipe.accent,
+        }),
+        recipe.scale,
+      );
     case 'logo':
-      return fitLogo(
+      return fitTarget(
         maskTarget(drawContained(await loadBitmap(recipe.logo.src)), {
           span: LOGO_SPAN,
-          depthJitter: 0.1,
+          depthJitter: LOGO_DEPTH_JITTER,
           accent: recipe.accent,
           photo: recipe.window ? await windowPhoto(recipe.window) : undefined,
         }),
+        LOGO_FIT,
       );
   }
 }
