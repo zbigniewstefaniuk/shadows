@@ -22,10 +22,16 @@ interface NamedFilm {
   readonly folder: string;
 }
 
-interface Plan extends PreviewSize {
+interface Plan {
   readonly compiled: Compiled;
   readonly media: readonly MediaItem[];
   readonly project: string;
+  readonly frameCount: number;
+  readonly frameAt: (index: number) => PlannedFrame | null;
+}
+
+interface FilmPlan {
+  readonly plan: Plan;
   readonly frames: readonly (PlannedFrame | null)[];
   readonly middleFrames: ReadonlyMap<string, PlannedFrame>;
   readonly wanted: ReadonlySet<string>;
@@ -50,7 +56,8 @@ const shownPictures = new Map<string, string>();
 const loaded = new Map<string, ImageBitmap>();
 const loading = new Set<string>();
 let plan: Plan | null = null;
-let finishedPlan: Plan | null = null;
+let filmPlan: FilmPlan | null = null;
+let finishedPlan: FilmPlan | null = null;
 let shelf: Shelf | null = null;
 let openingShelf = false;
 
@@ -75,7 +82,9 @@ function previewSize({ w, h }: { readonly w: number; readonly h: number }): Prev
 
 function makePlan(compiled: Compiled, media: readonly MediaItem[]): Plan {
   const size = previewSize(compiled.project.format);
+  const frameCount = Math.floor(DUR * RAY_PREVIEW.frameRate);
   const films = new Map<string, NamedFilm | null>();
+  const frames = new Map<number, PlannedFrame | null>();
   const namedFilmAt = (time: number): NamedFilm | null => {
     const film = sceneFilmAt(compiled, media, time);
     return film && { film, folder: fingerprint(JSON.stringify([film, size, import.meta.url])) };
@@ -89,19 +98,30 @@ function makePlan(compiled: Compiled, media: readonly MediaItem[]): Plan {
     films.set(id, named);
     return named;
   };
-  const frames = Array.from({ length: Math.floor(DUR * RAY_PREVIEW.frameRate) }, (_, index) => {
+  const frameAt = (index: number): PlannedFrame | null => {
+    if (index >= frameCount) return null;
+    const known = frames.get(index);
+    if (known !== undefined) return known;
     const time = index / RAY_PREVIEW.frameRate;
     const named = filmOf(time);
-    return named && { ...size, film: named.film, time, address: `/preview/${named.folder}/${index}` };
-  });
+    const frame = named && { ...size, film: named.film, time, address: `/preview/${named.folder}/${index}` };
+    frames.set(index, frame);
+    return frame;
+  };
+  return { compiled, media, project: compiled.project.meta.id, frameCount, frameAt };
+}
+
+function makeFilmPlan(from: Plan): FilmPlan {
+  const { compiled, frameCount, frameAt } = from;
+  const frames = Array.from({ length: frameCount }, (_, index) => frameAt(index));
   const middleFrames = new Map(
     compiled.clips.flatMap(({ id, t0, t1 }) => {
-      const frame = frames[frameIndexAt((t0 + t1) / 2)];
+      const frame = frameAt(frameIndexAt((t0 + t1) / 2));
       return frame ? [[id, frame] as const] : [];
     }),
   );
   const wanted = new Set(frames.flatMap(frame => (frame ? [frame.address] : [])));
-  return { compiled, media, project: compiled.project.meta.id, frames, middleFrames, wanted, ...size };
+  return { plan: from, frames, middleFrames, wanted };
 }
 
 function planFor(compiled: Compiled, media: readonly MediaItem[]): Plan {
@@ -109,18 +129,27 @@ function planFor(compiled: Compiled, media: readonly MediaItem[]): Plan {
     const former = plan?.project;
     plan = makePlan(compiled, media);
     if (former !== plan.project) forgetPictures();
-    countReady();
   }
   return plan;
 }
 
+export function planFilm(compiled: Compiled, media: readonly MediaItem[]): FilmPlan {
+  const current = planFor(compiled, media);
+  if (filmPlan?.plan !== current) {
+    filmPlan = makeFilmPlan(current);
+    countReady();
+  }
+  return filmPlan;
+}
+
 function countReady() {
-  if (!plan || shelf?.project !== plan.project) return;
+  if (!filmPlan || shelf?.project !== filmPlan.plan.project) return;
   const { stored } = shelf;
+  const { wanted, middleFrames } = filmPlan;
   let ready = 0;
-  for (const address of plan.wanted) if (stored.has(address)) ready++;
-  usePreviewReadiness.setState({ ready, total: plan.wanted.size });
-  for (const [clip, { address }] of plan.middleFrames)
+  for (const address of wanted) if (stored.has(address)) ready++;
+  usePreviewReadiness.setState({ ready, total: wanted.size });
+  for (const [clip, { address }] of middleFrames)
     if (stored.has(address) && shownPictures.get(clip) !== address) void showPicture(clip, address, shelf);
 }
 
@@ -181,18 +210,21 @@ async function load(address: string, { cache, stored }: Shelf) {
 }
 
 export function storedPictureAt(compiled: Compiled, media: readonly MediaItem[], time: number): ImageBitmap | null {
-  const { frames, project } = planFor(compiled, media);
+  const { frameAt, project } = planFor(compiled, media);
   const index = frameIndexAt(time);
   const from = shelfFor(project);
   if (!from) return null;
-  for (const frame of frames.slice(index, index + RAY_PREVIEW.framesAhead)) if (frame) void load(frame.address, from);
-  const wanted = frames[index];
+  for (let ahead = 0; ahead < RAY_PREVIEW.framesAhead; ahead++) {
+    const frame = frameAt(index + ahead);
+    if (frame) void load(frame.address, from);
+  }
+  const wanted = frameAt(index);
   return (wanted && loaded.get(wanted.address)) ?? null;
 }
 
 export function nextFrameToStore(compiled: Compiled, media: readonly MediaItem[], time: number): PlannedFrame | null {
-  const current = planFor(compiled, media);
-  const stored = shelfFor(current.project)?.stored;
+  const current = planFilm(compiled, media);
+  const stored = shelfFor(current.plan.project)?.stored;
   if (!stored || current === finishedPlan) return null;
   const { frames, middleFrames } = current;
   const isMissing = (frame: PlannedFrame | null) => frame !== null && !stored.has(frame.address);
@@ -214,9 +246,9 @@ export async function storeFrame({ address }: PlannedFrame, picture: Promise<Blo
 }
 
 export async function dropOldFrames() {
-  if (!plan || plan === finishedPlan || shelf?.project !== plan.project) return;
-  finishedPlan = plan;
-  const { wanted } = plan;
+  if (!filmPlan || filmPlan === finishedPlan || shelf?.project !== filmPlan.plan.project) return;
+  finishedPlan = filmPlan;
+  const { wanted } = filmPlan;
   const { cache, stored } = shelf;
   const old = [...stored].filter(address => !wanted.has(address));
   for (const address of old) stored.delete(address);

@@ -26,7 +26,14 @@ import { request, send, withJson } from './server/request.ts';
 import { errMsg } from './util.ts';
 import { hearClip, hushClip } from './clip-sound.ts';
 import { sceneFilmAt } from './ray-scene-film.ts';
-import { dropOldFrames, nextFrameToStore, pictureOf, storedPictureAt, storeFrame } from './ray-scene-frames.ts';
+import {
+  dropOldFrames,
+  nextFrameToStore,
+  pictureOf,
+  planFilm,
+  storedPictureAt,
+  storeFrame,
+} from './ray-scene-frames.ts';
 import {
   forgetRefined,
   isPrepared,
@@ -201,6 +208,7 @@ function startRuntime() {
   });
   enterOpenProject();
   recompileOnEdits();
+  followHands();
   followMedia();
   followDepthJobs(invalidateMedia);
   requestAnimationFrame(loop);
@@ -216,6 +224,17 @@ export function showPreviewIn(place: HTMLElement) {
   runtime.needDraw = true;
   return () => runtime.canvas.remove();
 }
+
+let touchedAt = 0;
+function followHands() {
+  const touch = () => {
+    touchedAt = performance.now();
+  };
+  const watching = { capture: true, passive: true };
+  for (const action of ['wheel', 'scroll', 'pointerdown', 'keydown']) window.addEventListener(action, touch, watching);
+  window.addEventListener('pointermove', ({ buttons }) => buttons && touch(), watching);
+}
+const isAtWork = () => performance.now() < Math.max(runtime.interactUntil, touchedAt) + RAY_PREVIEW.storeAfterMs;
 
 function followMedia() {
   let known = mediaNow();
@@ -412,6 +431,8 @@ async function previewScene({ playing, t }: PlayState, interacting: boolean) {
     if (!playing && !runtime.needDraw) finishFrame(engine, compiled, t);
   };
   const roughly = playing || interacting;
+  const isBeingEdited = performance.now() < runtime.interactUntil;
+  if (!isBeingEdited) planFilm(compiled, mediaNow());
   const stored = roughly ? storedPictureAt(compiled, mediaNow(), t) : null;
   if (stored) {
     forgetRefined();
@@ -424,7 +445,7 @@ async function previewScene({ playing, t }: PlayState, interacting: boolean) {
   const [width, height] = engine.size;
   const view = film && { film, time: t, width, height };
   const settled = !roughly && (!view || (engine.hasScene && isRefined(view)));
-  if (settled && performance.now() < runtime.interactUntil + RAY_PREVIEW.storeAfterMs) return;
+  if (settled && isAtWork()) return;
   sceneIsTracing = true;
   try {
     if (settled) while (canStoreFor(compiled, t) && (await storeNextFrame(compiled, t)));
@@ -438,7 +459,8 @@ async function previewScene({ playing, t }: PlayState, interacting: boolean) {
 }
 const canStoreFor = (compiled: Compiled, t: number): boolean => {
   const play = usePlay.getState();
-  return runtime.compiled === compiled && !runtime.rendering && !play.playing && play.t === t && !document.hidden;
+  const isUnchanged = runtime.compiled === compiled && play.t === t;
+  return isUnchanged && !runtime.rendering && !play.playing && !document.hidden && !isAtWork();
 };
 async function storeNextFrame(compiled: Compiled, t: number): Promise<boolean> {
   const frame = nextFrameToStore(compiled, mediaNow(), t);

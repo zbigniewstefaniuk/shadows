@@ -51,13 +51,16 @@ function openOutfit(gl: WebGL2RenderingContext, drawing: ImageBitmap, top: numbe
   const width = drawing.width / 2;
   const height = drawing.height - top;
   const pixels = readPixels(drawing, top, height);
-  const painted = new Uint8Array(width * height * CHANNELS).map((_, index) => {
-    const channel = index % CHANNELS;
-    const pixel = Math.floor(index / CHANNELS);
-    const isDepth = channel === CHANNELS - 1;
-    const start = (Math.floor(pixel / width) * drawing.width + (pixel % width)) * CHANNELS;
-    return pixels[isDepth ? start + width * CHANNELS : start + channel] ?? 0;
-  });
+  const lineLength = width * CHANNELS;
+  const painted = new Uint8Array(lineLength * height);
+  for (let row = 0; row < height; row++) {
+    const to = row * lineLength;
+    const colours = row * drawing.width * CHANNELS;
+    const depths = colours + lineLength;
+    painted.set(pixels.subarray(colours, depths), to);
+    for (let offset = 0; offset < lineLength; offset += CHANNELS)
+      painted[to + offset + CHANNELS - 1] = pixels[depths + offset] ?? 0;
+  }
   const texture = gl.createTexture();
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -70,13 +73,17 @@ function openSolid(gl: WebGL2RenderingContext, drawing: ImageBitmap): Figure {
   const { columns, rows, slices, tilesAcross, step, low, unit, surfaceValue } = SOLID_FIGURE;
   const top = Math.ceil(slices / tilesAcross) * rows;
   const valueAt = readValues(drawing, top);
-  const distances = new Float32Array(columns * rows * slices).map((_, index) => {
-    const column = index % columns;
-    const row = Math.floor(index / columns) % rows;
-    const slice = Math.floor(index / (columns * rows));
-    const line = Math.floor(slice / tilesAcross) * rows + row;
-    return (valueAt(line * drawing.width + (slice % tilesAcross) * columns + column) - surfaceValue) * unit;
-  });
+  const distances = new Float32Array(columns * rows * slices);
+  for (let slice = 0; slice < slices; slice++) {
+    const tileTop = Math.floor(slice / tilesAcross) * rows;
+    const tileLeft = (slice % tilesAcross) * columns;
+    for (let row = 0; row < rows; row++) {
+      const from = (tileTop + row) * drawing.width + tileLeft;
+      const to = (slice * rows + row) * columns;
+      for (let column = 0; column < columns; column++)
+        distances[to + column] = (valueAt(from + column) - surfaceValue) * unit;
+    }
+  }
   const body = gl.createTexture();
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_3D, body);
