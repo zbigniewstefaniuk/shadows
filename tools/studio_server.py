@@ -77,6 +77,8 @@ def configure(argv: list[str]) -> int:
     ANALYSE_PY = os.path.join(ROOT, "tools", "song_analyse.py")
     for d in (FRAMES, RENDERS, MEDIA_DIR):
         os.makedirs(d, exist_ok=True)
+    if not os.path.isfile(MEDIA_JSON):
+        write_media([])
     return int(argv[3])
 
 

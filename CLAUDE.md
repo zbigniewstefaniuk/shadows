@@ -131,7 +131,7 @@ In the snippets below, `const studio = window.__studio3`.
 - Output goes to `renders/<name>.mp4|.mov`. The unfinished movie is in `frames/movie-<id>/` (git-ignored, removed when the render ends). Media goes to `assets/media/` (git-ignored, large).
 
 ## Data rules
-- `assets/media.json`, `assets/songs/<id>/` and `assets/projects/<id>.json` hold the user's library, songs and projects. Removing an item moves its files to `_removed/`, as `name (2)` when that name is already there (`move_to_trash`). Never hard-delete.
+- `assets/media.json`, `assets/songs/<id>/` and `assets/projects/<id>.json` hold the user's library, songs and projects. All of `assets/` except `logos/` is git-ignored: the repo holds only the program, never a user's projects. Removing an item moves its files to `_removed/`, as `name (2)` when that name is already there (`move_to_trash`). Never hard-delete.
 - `assets/projects/_imports.json` records which browser saves (`browser:<sha256 of key + value>`) and films (`film:wyhi`, `film:experts`) already became projects, so a removed project never comes back. The browser's own `localStorage` keeps only the recent projects (`particle-studio-recent-projects`), the remembered view and the last render settings; which project is open is in the address.
 - The user's own project saves (for example `Downloads\wyhi-project.json`) belong to the user. Read them, don't overwrite them.
-- Commit only when asked. The user usually says "commit" then "push main".
+- Commit only when asked, and only code. The user usually says "commit" then "push main".

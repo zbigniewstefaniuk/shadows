@@ -8,16 +8,9 @@ __pycache__/
 renders/
 frames/
 
-# Media: song audio, photos, videos and the base64 bundles built from them
-assets/media/
-assets/track.*
-assets/songs/*/track.*
-assets/songs/*/source.*
-assets/songs/*/song.detected.json
-assets/songs/_removed/
-assets/projects/_removed/
-assets/projects/_versions/
-assets/brand.js
+# The user's own library: media, songs and projects never go into the repo
+assets/*
+!assets/logos/
 
 # OS / editor
 .DS_Store
