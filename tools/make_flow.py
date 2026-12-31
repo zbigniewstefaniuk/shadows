@@ -139,7 +139,7 @@ def run(src, out_dir, pid, P, stats_only=False):
     meta = json.load(open(meta_p, encoding="utf-8"))
     W, H, rate = _probe(src)
     W2, H2, _ = _probe(rgbd)
-    if (W2, H2) != (W, 2 * H):
+    if W2 != W or H2 < 2 * H:
         raise ValueError("%s is %dx%d, expected %dx%d (colour over depth of %s)" % (rgbd, W2, H2, W, 2 * H, src))
     fps, dt = _rate(rate), 1 / _rate(rate)
     dev = "cuda" if torch.cuda.is_available() else "cpu"
@@ -165,7 +165,7 @@ def run(src, out_dir, pid, P, stats_only=False):
     flicker = []
     d_raw_prev = None
     t0 = time.time()
-    for f, rd in zip(_frames(src, W, H), _frames(rgbd, W, 2 * H)):
+    for f, rd in zip(_frames(src, W, H), (panels[: 2 * H] for panels in _frames(rgbd, W, H2))):
         dep = torch.from_numpy(rd[H:, :, 0].astype(np.float32) / 255).to(dev)
         small = torch.from_numpy(np.ascontiguousarray(f)).permute(2, 0, 1).to(dev)
         small = F.interpolate(small[None].float(), size=(fh, fw), mode="area")[0].round().clamp(0, 255).to(torch.uint8)
@@ -226,6 +226,7 @@ def run(src, out_dir, pid, P, stats_only=False):
         os.remove(out_tmp)
         raise ValueError("frame count mismatch: %d decoded, %s in the json" % (n, meta.get("frames")))
     os.replace(out_tmp, out)
+    meta.pop("plate", None)
     meta.update({"stack": 2.5, "push": dict(P, ts=round(ts, 2), dmax=DMAX, layout="colour/depth/push(Dx|Dy)")})
     with open(os.path.join(out_dir, pid + "_rgbdp.json"), "w", encoding="utf-8") as fh_:
         json.dump(meta, fh_)

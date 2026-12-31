@@ -135,7 +135,7 @@ bool picturePoint(inout uint dice,float depth,out vec3 rest,out vec3 colour){
     vec4 point=texelFetch(uPictureP,at,0), paint=texelFetch(uPictureC,at,0);
     if(uSkipDust&&paint.a*4.0>1.6&&point.w>0.99&&point.w<1.5) continue;
     colour=paint.rgb; float halfWidth=${PLANE_HALF_WIDTH.toFixed(2)}, subject=clamp((point.w-0.25)/0.75,0.0,1.0);
-    if(point.w>1.5){ vec2 onFrame; colour=videoPoint(point,uPictureV,uPictureHalf,onFrame,halfWidth); subject=smoothstep(-0.02,0.12,point.z); }
+    if(point.w>1.5){ vec2 onFrame; float grow; bool hidden; colour=videoPoint(point,uPictureV,uPictureHalf,onFrame,halfWidth,grow,hidden); subject=smoothstep(-0.02,0.12,point.z); }
     if(uPictureKind>0){
       vec2 inside=vec2(halfWidth,1.0)-abs(uPictureKind==1?point.xy*REFERENCE/(REFERENCE-point.z):point.xy);
       vec2 feather=max(min(vec2(uFeather,uFeather*1.15),vec2(0.105,0.14)),vec2(1e-4));

@@ -8,6 +8,7 @@ import tempfile
 import numpy as np
 import torch
 import torch.nn.functional as F
+import video_plate
 from photo_depth.settings import DEPTH_HOME
 
 VDA_HOME = os.path.join(DEPTH_HOME, "Video-Depth-Anything")
@@ -25,7 +26,8 @@ CUT_REACH = 6
 CUT_SPAN = 3
 CUT_MIN_SHOT = 8
 DEPTH_PERCENTILES = (2, 98)
-DEPTH_RAMP_SPAN = 0.05
+PANEL_STACK = 2.5
+TALLEST_FILE = 4096
 LEVEL_SAMPLE_STEP = 7
 LUMA = (0.2126, 0.7152, 0.0722)
 ENCODE = [
@@ -187,15 +189,26 @@ def shot_levels(store, ranges):
     return levels
 
 
-def ramp_far_side(depth, span):
-    ramped = depth
-    for _ in range(span):
-        ramped = torch.maximum(ramped, F.max_pool2d(ramped, 3, stride=1, padding=1) - 1 / span)
-    return ramped
+def panel_size(width, height):
+    scale = min(1.0, TALLEST_FILE / PANEL_STACK / height)
+    return round(width * scale) // 4 * 4, round(height * scale) // 4 * 4
+
+
+def pixels(image):
+    return (image.clamp(0, 1) * 255).round().to(torch.uint8).permute(1, 2, 0).cpu().numpy()
+
+
+def frame_panels(frame, depth):
+    height, width = frame.shape[:2]
+    colour = torch.from_numpy(frame.copy()).cuda().permute(2, 0, 1).float() / 255
+    layers = video_plate.layered(depth)
+    plate = video_plate.hidden_background(colour, layers, (height // 2, width // 2))
+    front = F.interpolate(layers[None, None], size=(height, width), mode="bilinear", align_corners=False)[0]
+    behind = torch.cat([plate[:3], plate[3:].expand(3, -1, -1)], 2)
+    return np.concatenate([frame, pixels(front.expand(3, -1, -1)), pixels(behind)])
 
 
 def encode_pass(path, out, width, height, rate, store, levels):
-    span = max(1, round(DEPTH_RAMP_SPAN * min(store.shape[1:])))
     encoder = subprocess.Popen(
         [
             "ffmpeg",
@@ -207,7 +220,7 @@ def encode_pass(path, out, width, height, rate, store, levels):
             "-pix_fmt",
             "rgb24",
             "-s",
-            f"{width}x{2 * height}",
+            f"{width}x{round(PANEL_STACK * height)}",
             "-r",
             rate,
             "-i",
@@ -224,10 +237,7 @@ def encode_pass(path, out, width, height, rate, store, levels):
         for index, frame in enumerate(decode(path, width, height)):
             low, high = levels[index]
             depth = ((torch.from_numpy(store[index].astype(np.float32)).cuda() - low) / (high - low)).clamp(0, 1)
-            depth = ramp_far_side(depth[None, None], span)
-            depth = F.interpolate(depth, size=(height, width), mode="bilinear", align_corners=False)
-            grey = (depth.clamp(0, 1)[0, 0] * 255).round().to(torch.uint8).cpu().numpy()
-            encoder.stdin.write(np.concatenate([frame, np.repeat(grey[..., None], 3, 2)], 0).tobytes())
+            encoder.stdin.write(frame_panels(frame, depth).tobytes())
             if index % 4 == 0:
                 colour = torch.from_numpy(frame[::4, ::4].copy()).cuda().permute(2, 0, 1).float() / 255
                 lit_samples.append(((colour**2.2) * weights[0]).sum(dim=0).flatten().cpu().numpy())
@@ -243,6 +253,7 @@ def bake(src, out_dir, pid):
     width, height, rate = probe(src)
     ranges = shot_ranges(src)
     count = ranges[-1][1]
+    width, height = panel_size(width, height)
     work_width, work_height = working_size(width, height)
     with tempfile.TemporaryDirectory() as scratch:
         store = np.lib.format.open_memmap(
@@ -263,6 +274,8 @@ def bake(src, out_dir, pid):
         "w": width,
         "h": height,
         "shots": len(ranges),
+        "stack": PANEL_STACK,
+        "plate": True,
         "depth": "video-depth-anything-small",
     }
     with open(os.path.join(out_dir, pid + "_rgbd.json"), "w", encoding="utf-8") as handle:
