@@ -163,7 +163,7 @@ def cmd_info(song: Song, _: argparse.Namespace) -> None:
 
 def main() -> None:
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--song", required=True, help="the song's folder in assets/songs, e.g. wyhi")
+    common.add_argument("--song", required=True, help="the song's folder in assets/songs")
     p = argparse.ArgumentParser(description=DESCRIPTION)
     sub = p.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("repeat", parents=[common], help="play a run of bars again, right after itself")

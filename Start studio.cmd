@@ -1,5 +1,5 @@
 @echo off
-rem Starts the Where Your Heart Is studio on this PC only and opens Studio 3 in your browser.
+rem Starts Particle Studio on this PC only and opens it in your browser.
 rem Keep this window open while you use the studio; close it to stop.
 cd /d "%~dp0"
 start "" http://127.0.0.1:8771/

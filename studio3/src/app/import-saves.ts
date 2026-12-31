@@ -1,21 +1,32 @@
 import {
   BROWSER_LABELS,
+  BROWSER_SAVE_SOURCE,
   IMPORT_HASH_LENGTH,
-  IMPORT_SOURCE,
+  LEGACY_FILMS,
+  LEGACY_FILM_SONG_ID,
   LEGACY_STORAGE,
   UNKNOWN_BROWSER_LABEL,
 } from '../constants.ts';
-import { FILM_IDS, filmProject, isFilmId, type FilmId } from '../model/films.ts';
 import { fromV2, sanitize } from '../model/project.ts';
 import { freeName } from '../model/project-list.ts';
+import { sampleProject } from '../model/sample-project.ts';
 import type { Section, SongMap } from '../model/song.ts';
-import type { Project } from '../model/types.ts';
+import type { Project, ProjectMeta } from '../model/types.ts';
 import { createProject, type ProjectList } from '../server/projects.ts';
+
+type LegacyFilm = keyof typeof LEGACY_FILMS;
+const isLegacyFilm = (id: string): id is LegacyFilm => Object.hasOwn(LEGACY_FILMS, id);
+
+const legacyMeta = (film: LegacyFilm): ProjectMeta => ({
+  ...LEGACY_FILMS[film],
+  id: '',
+  songId: LEGACY_FILM_SONG_ID,
+});
 
 interface BrowserSave {
   key: string;
   raw: string;
-  film: FilmId;
+  film: LegacyFilm;
   songId: string | null;
   studio2: boolean;
 }
@@ -26,14 +37,14 @@ function browserSave(key: string): BrowserSave | null {
   if (raw === null) return null;
   if (key.startsWith(LEGACY_STORAGE.v2Prefix)) {
     const film = key.slice(LEGACY_STORAGE.v2Prefix.length);
-    return isFilmId(film) ? { key, raw, film, songId: null, studio2: true } : null;
+    return isLegacyFilm(film) ? { key, raw, film, songId: null, studio2: true } : null;
   }
   if (!key.startsWith(LEGACY_STORAGE.projectPrefix)) return null;
   const rest = key.slice(LEGACY_STORAGE.projectPrefix.length);
   const at = rest.indexOf(LEGACY_STORAGE.songSeparator);
   const film = at < 0 ? rest : rest.slice(0, at);
   const songId = at < 0 ? null : rest.slice(at + 1);
-  return isFilmId(film) && songId !== '' ? { key, raw, film, songId, studio2: false } : null;
+  return isLegacyFilm(film) && songId !== '' ? { key, raw, film, songId, studio2: false } : null;
 }
 
 const browserSaves = () =>
@@ -46,9 +57,8 @@ async function saveSource(save: BrowserSave): Promise<string> {
   const bytes = new TextEncoder().encode(`${save.key}\n${save.raw}`);
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
   const hex = [...digest].map(byte => byte.toString(16).padStart(2, '0')).join('');
-  return IMPORT_SOURCE.browser + hex.slice(0, IMPORT_HASH_LENGTH);
+  return BROWSER_SAVE_SOURCE + hex.slice(0, IMPORT_HASH_LENGTH);
 }
-const filmSource = (film: FilmId) => IMPORT_SOURCE.film + film;
 const browserLabel = () =>
   BROWSER_LABELS.find(browser => navigator.userAgent.includes(browser.mark))?.label ?? UNKNOWN_BROWSER_LABEL;
 
@@ -60,19 +70,18 @@ function parsed(raw: string): unknown {
   }
 }
 
-async function projectOfSave(save: BrowserSave, film: Project, mediaIds: string[], sectionsOf: SectionsOf) {
+async function projectOfSave(save: BrowserSave, meta: ProjectMeta, mediaIds: string[], sectionsOf: SectionsOf) {
   const data = parsed(save.raw);
-  if (!save.studio2) return typeof data === 'object' && data ? sanitize({ ...data, meta: film.meta }, mediaIds) : null;
-  const sections = await sectionsOf(film.meta.songId);
-  const rebuilt = sections && fromV2(data, film, sections);
+  if (!save.studio2) return typeof data === 'object' && data ? sanitize({ ...data, meta }, mediaIds) : null;
+  const sections = await sectionsOf(meta.songId);
+  const rebuilt = sections && fromV2(data, meta, sections);
   return rebuilt && sanitize(rebuilt, mediaIds);
 }
 
 function fileProject(data: object, mediaIds: string[]): Project | null {
   if ('meta' in data) return sanitize(data, mediaIds);
   const variant = 'variant' in data && typeof data.variant === 'string' ? data.variant : '';
-  const film = filmProject(isFilmId(variant) ? variant : FILM_IDS[0], mediaIds);
-  return sanitize({ ...data, meta: film.meta }, mediaIds);
+  return sanitize({ ...data, meta: legacyMeta(isLegacyFilm(variant) ? variant : 'wyhi') }, mediaIds);
 }
 
 function projectFromFile(data: unknown, mediaIds: string[], taken: ReadonlySet<string>): Project | null {
@@ -95,33 +104,22 @@ export async function importBrowserSaves(
   const imported = new Set(list.imported);
   const taken = new Set(list.projects.map(project => project.name));
   const names: string[] = [];
-  const add = async (project: Project, sources: string[]) => {
-    await createProject(project, sources);
-    for (const source of sources) imported.add(source);
-    taken.add(project.meta.name);
-  };
   for (const save of browserSaves()) {
     const source = await saveSource(save);
     if (imported.has(source)) continue;
-    const film = filmProject(save.film, mediaIds);
-    const songId = save.songId ?? film.meta.songId;
-    const ownSong = songId === film.meta.songId;
+    const film = legacyMeta(save.film);
+    const songId = save.songId ?? film.songId;
     const songName = songs.find(song => song.id === songId)?.name ?? songId;
-    const base = [film.meta.name, ownSong ? '' : songName, save.studio2 ? 'studio 2' : ''].filter(Boolean).join(' · ');
+    const base = [film.name, songId === film.songId ? '' : songName, save.studio2 ? 'studio 2' : '']
+      .filter(Boolean)
+      .join(' · ');
     const name = freeName([base, `${base} · ${browserLabel()}`], taken);
-    const project = await projectOfSave(save, { ...film, meta: { ...film.meta, name, songId } }, mediaIds, sectionsOf);
+    const project = await projectOfSave(save, { ...film, name, songId }, mediaIds, sectionsOf);
     if (!project) continue;
-    const claimsFilm = ownSong && !imported.has(filmSource(save.film));
-    await add(project, claimsFilm ? [source, filmSource(save.film)] : [source]);
+    await createProject(project, [source]);
+    taken.add(name);
     names.push(name);
   }
-  const nothingLeft = list.projects.length === 0 && names.length === 0;
-  for (const id of FILM_IDS) {
-    const unseen = !imported.has(filmSource(id));
-    if (!unseen && !nothingLeft) continue;
-    const film = filmProject(id, mediaIds);
-    const name = freeName([film.meta.name], taken);
-    await add({ ...film, meta: { ...film.meta, name } }, unseen ? [filmSource(id)] : []);
-  }
+  if (list.projects.length === 0 && names.length === 0) await createProject(sampleProject(), []);
   return names;
 }

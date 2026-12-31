@@ -1,4 +1,4 @@
-import { BAR_START, BAR_END, barT, clamp } from '../../model/song.ts';
+import { BAR_START, BAR_END, SONG, barT, clamp } from '../../model/song.ts';
 import { LANE_HEIGHT, PEAK_HZ } from '../../constants.ts';
 import type { LaneView } from './canvas.ts';
 import { LaneCanvas, type DrawLane } from './lane-canvas.tsx';
@@ -31,18 +31,19 @@ function drawPeaks(ctx: CanvasRenderingContext2D, { toX, toBar, from, to }: Lane
   }
 }
 
+function audioState(peaks: Peaks, failed: boolean): string {
+  if (!SONG.audio) return 'no song';
+  if (failed) return 'could not load the song';
+  return peaks ? 'the song' : 'loading…';
+}
+
 export function AudioLane() {
   const { scrub } = useTimeline();
   const { peaks, failed } = useSongPeaks();
   const draw: DrawLane = (ctx, view) => drawPeaks(ctx, view, peaks);
   return (
     <div className="lane audio" style={{ height: LANE_HEIGHT.audio }} title="The song · drag to scrub" {...scrub}>
-      <LaneHead
-        title="Audio"
-        tone="audio"
-        meta={failed ? 'could not load the song' : peaks ? 'the song' : 'loading…'}
-        hint="The song · drag to scrub"
-      />
+      <LaneHead title="Audio" tone="audio" meta={audioState(peaks, failed)} hint="The song · drag to scrub" />
       <LaneCanvas height={LANE_HEIGHT.audio} draw={draw} />
     </div>
   );

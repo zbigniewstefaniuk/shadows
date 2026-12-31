@@ -844,7 +844,7 @@ export const sceneDefaults = (accent: string): Scene => {
 };
 
 type V2Speed = 'still' | 'cruise' | 'fast' | 'overdrive' | 'accel' | 'brake';
-interface Row {
+export interface Row {
   subject: string;
   trans: TransKind;
   camera: CameraMove;
@@ -882,7 +882,7 @@ function windKeysFromRows(rows: Row[], sections: readonly Section[]): Key[] {
   });
   return keys.filter((k, i) => i === 0 || i === keys.length - 1 || !(keys[i - 1].v === k.v && keys[i + 1].v === k.v));
 }
-function projectFromRows(meta: ProjectMeta, rows: Row[], scene: Scene, sections: readonly Section[]): Project {
+export function projectFromRows(meta: ProjectMeta, rows: Row[], scene: Scene, sections: readonly Section[]): Project {
   const clips = sections.map(([a, b], k) => mkClip(a, b, rows[k]));
   const anim: Anim = { wind: windKeysFromRows(rows, sections) };
   const build = sections.find(
@@ -924,7 +924,7 @@ function projectFromRows(meta: ProjectMeta, rows: Row[], scene: Scene, sections:
     format: { ...PHONE_FORMAT },
   };
 }
-const row = (subject: string, trans: TransKind, camera: CameraMove, look: LookKind, wind: V2Speed): Row => ({
+export const row = (subject: string, trans: TransKind, camera: CameraMove, look: LookKind, wind: V2Speed): Row => ({
   subject,
   trans,
   camera,
@@ -1074,7 +1074,7 @@ const V2_DIRS: Record<string, { dir: number; mode: Scene['windMode'] }> = {
   up: { dir: 0, mode: 'directional' },
   vortex: { dir: 0, mode: 'vortex' },
 };
-export function fromV2(e: unknown, film: Project, sections: readonly Section[]): Project | null {
+export function fromV2(e: unknown, meta: ProjectMeta, sections: readonly Section[]): Project | null {
   if (!isObj(e) || !Array.isArray(e.rows) || e.rows.length !== sections.length) return null;
   const fx = isObj(e.fx) ? e.fx : {};
   const sc: Partial<Scene> = {};
@@ -1118,7 +1118,7 @@ export function fromV2(e: unknown, film: Project, sections: readonly Section[]):
       oneOf(c[4], V2_WIND, 'still'),
     );
   });
-  return projectFromRows(film.meta, rows, Object.assign({ ...film.scene }, sc), sections);
+  return projectFromRows(meta, rows, Object.assign(sceneDefaults(meta.accent.hex), sc), sections);
 }
 
 const readAccent = (x: unknown): ProjectAccent => {

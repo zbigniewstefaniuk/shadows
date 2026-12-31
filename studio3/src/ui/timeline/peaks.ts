@@ -32,6 +32,7 @@ const peaksQuery = (audioUrl: string) =>
       const audio = await (await send(audioUrl)).arrayBuffer();
       return peaksOf(await new OfflineAudioContext(1, 1, 44100).decodeAudioData(audio));
     },
+    enabled: audioUrl !== '',
     staleTime: Infinity,
     gcTime: Infinity,
   });

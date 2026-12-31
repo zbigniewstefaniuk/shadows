@@ -1,4 +1,4 @@
-import { NEUTRAL_SONG } from '../constants.ts';
+import { NEUTRAL_SONG, NO_SONG_ID } from '../constants.ts';
 import type { SnapMode } from './types.ts';
 
 export type SectionKind = 'intro' | 'section' | 'build' | 'gap' | 'drop' | 'breakdown' | 'outro';
@@ -22,7 +22,7 @@ export interface SongMap {
   audio: string;
 }
 export const NO_SONG: SongMap = {
-  id: '',
+  id: NO_SONG_ID,
   name: 'No song',
   duration: NEUTRAL_SONG.seconds,
   bpm: NEUTRAL_SONG.bpm,

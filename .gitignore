@@ -9,8 +9,7 @@ renders/
 frames/
 
 # The user's own library: media, songs and projects never go into the repo
-assets/*
-!assets/logos/
+assets/
 
 # OS / editor
 .DS_Store

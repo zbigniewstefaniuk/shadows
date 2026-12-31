@@ -105,12 +105,9 @@ export function subjectView(subject: string, media: MediaItem[], unreadable: Rec
 
 const photoIds = (media: MediaItem[]) => media.filter(item => item.type === 'photo').map(item => item.id);
 
-const defaultLogo = (media: MediaItem[]): string =>
-  photoIds(media).includes(EXPERTS_LOGO_MEDIA_ID) ? EXPERTS_LOGO_MEDIA_ID : (photoIds(media)[0] ?? '');
-
 export function defaultElement(kind: ElementKind, media: MediaItem[]): ClipElement {
   if (kind === 'text') return { kind, text: DEFAULT_ELEMENT_TEXT, hot: '' };
-  const logo = defaultLogo(media);
+  const logo = photoIds(media)[0] ?? '';
   if (kind === 'logo') return { kind, logo };
   return { kind, logo, photo: photoIds(media).find(id => id !== logo) ?? '' };
 }
