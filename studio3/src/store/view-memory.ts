@@ -19,6 +19,7 @@ const CHOICES = {
   snap: ['beat', 'bar', 'off'],
   snapGrid: ['beat', 'bar'],
   projectOrder: ['saved', 'name', 'song'],
+  sceneSettings: ['all', 'changed'],
   graphLane: FOLDS,
   airLane: FOLDS,
   showLibrary: SHOWN,

@@ -23,6 +23,7 @@ export const editorSlice: StudioSlice<EditorSlice> = (set, get) => ({
     tool: 'select',
     keying: 'manual',
     hearing: 'song',
+    sceneSettings: 'all',
     graphLane: 'folded',
     airLane: 'folded',
     showLibrary: true,

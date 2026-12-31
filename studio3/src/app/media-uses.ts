@@ -14,7 +14,11 @@ export interface MediaUse {
 }
 
 export const clipsUsing = (clips: Clip[], mediaIds: readonly string[]) =>
-  clips.filter(clip => usesMedia(clip.subject, mediaIds)).length;
+  clips.filter(
+    ({ subject, rayScene }) =>
+      usesMedia(subject, mediaIds) ||
+      Object.values(rayScene?.pictures ?? {}).some(({ media }) => mediaIds.includes(media)),
+  ).length;
 
 async function findOtherUses(mediaIds: readonly string[], openId: string): Promise<MediaUse[]> {
   const { projects } = await queryClient.fetchQuery(projectsQuery);

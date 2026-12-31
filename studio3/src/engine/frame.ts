@@ -1,4 +1,5 @@
-import { type Engine, type GpuTarget, type ScreenShaft } from './engine.ts';
+import { type DrawLayer, type Engine, type GpuTarget, type ScreenShaft } from './engine.ts';
+import { showsNoForm } from '../model/elements.ts';
 import { DUR, smooth, fadeOutGain } from '../model/song.ts';
 import { emitterLive, type CompiledEmitter } from '../model/compile-emitters.ts';
 import type { Compiled, FrameState, Shaft } from '../model/derive.ts';
@@ -199,6 +200,7 @@ export function drawFrame(
   const emitters = compiled.emitters.filter(e => emitterLive(e, t));
   const glowing = emitters.filter(({ blend }) => blend === 'light');
   const solid = emitters.filter(({ blend }) => blend === 'solid');
+  const solidLayers: DrawLayer[] = engine.hasScene ? ['solid', 'hiding'] : ['solid'];
 
   const evaluateEmitters = (list: CompiledEmitter[], time: number, slot: number) => {
     for (const emitter of list)
@@ -222,7 +224,7 @@ export function drawFrame(
     const frameState = time === t ? S0 : compiled.stateAt(time);
     const targetA = gpuTargets[frameState.a];
     const targetB = gpuTargets[frameState.b];
-    const formReady = !!(targetA && targetB);
+    const formReady = !!(targetA && targetB) && !showsNoForm(frameState.a, frameState.b);
     if (formReady) {
       const eye = eyeLocal(camMats(compiled, time, width, height));
       engine.evalForm(slot, compiled, frameState, targetA, targetB, count, time, eye);
@@ -293,12 +295,15 @@ export function drawFrame(
       const newest = step % 2;
       const oldest = open > 0 ? 1 - newest : newest;
       if (open > 0) evaluateEmitters(solid, t - (step + 1) * stepTime, oldest);
-      engine.beginDraw('solid');
-      for (let slice = 0; slice < slices; slice++) {
-        const view = sliceView(t - step * stepTime, step, slice);
-        for (const emitter of solid) engine.emitters.draw(emitter, compiled, { ...view, newer: newest, older: oldest });
+      for (const layer of solidLayers) {
+        engine.beginDraw(layer);
+        for (let slice = 0; slice < slices; slice++) {
+          const view = sliceView(t - step * stepTime, step, slice);
+          for (const emitter of solid)
+            engine.emitters.draw(emitter, compiled, { ...view, newer: newest, older: oldest });
+        }
+        engine.endDraw();
       }
-      engine.endDraw();
     }
   }
 
@@ -309,6 +314,12 @@ export function drawFrame(
     newer = older;
   }
   drawSolidEmitters();
+  finishFrame(engine, compiled, t);
+}
+
+export function finishFrame(engine: Engine, compiled: Compiled, t: number) {
+  const [width, height] = engine.size;
+  const S0 = compiled.stateAt(t);
   const c = camMats(compiled, t, width, height);
   const motion = c.motion;
   const core = [0, 0.1, 0.12];

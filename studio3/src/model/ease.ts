@@ -47,21 +47,11 @@ function speedSegment(u: number, { from, to, influenceOut, influenceIn, slopeOut
   return bezierAt(s, from, from + slopeOut * x1, to - slopeIn * (1 - x2), to);
 }
 
-function bez(u: number, o: number, i: number) {
-  if (u <= 0) return 0;
-  if (u >= 1) return 1;
-  const x1 = clamp(o, 0, 1);
-  const x2 = 1 - clamp(i, 0, 1);
-  const bx = (s: number) => 3 * (1 - s) * (1 - s) * s * x1 + 3 * (1 - s) * s * s * x2 + s * s * s;
-  let lo = 0;
-  let hi = 1;
-  for (let k = 0; k < 22; k++) {
-    const s = (lo + hi) / 2;
-    if (bx(s) < u) lo = s;
-    else hi = s;
-  }
-  const s = (lo + hi) / 2;
-  return 3 * (1 - s) * s * s + s * s * s;
+export function bezierEase(share: number, leaving: number, arriving: number): number {
+  if (share <= 0) return 0;
+  if (share >= 1) return 1;
+  const position = curvePositionAt(share, clamp(leaving, 0, 1), 1 - clamp(arriving, 0, 1));
+  return bezierAt(position, 0, 0, 1, 1);
 }
 export const EASES: Record<EasePreset, { label: string; o: number; i: number }> = {
   easy: { label: 'Easy Ease', o: 0.33, i: 0.33 },
@@ -100,7 +90,7 @@ function evalAny(keys: readonly KeyShape<Lerpable>[] | null | undefined, t: numb
       slopeIn: (b.speedIn ?? 0) * span,
     });
   if (a.v === b.v) return a.v;
-  const p = a.interp === 'linear' ? u : bez(u, a.o ?? 0.33, b.i ?? 0.33);
+  const p = a.interp === 'linear' ? u : bezierEase(u, a.o ?? 0.33, b.i ?? 0.33);
   return lerpValue(a.v, b.v, p);
 }
 export function evalKeys(keys: readonly KeyShape[] | null | undefined, t: number, fallback = 0): number {

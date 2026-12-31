@@ -29,6 +29,7 @@ export type FoldableLane = 'graphLane' | 'airLane';
 export type LaneFold = 'open' | 'folded';
 export type Keying = 'manual' | 'auto';
 export type Hearing = 'song' | 'both' | 'clip';
+export type SceneSettingsShown = 'all' | 'changed';
 export type LibraryTab = 'media' | 'elements' | 'emitters' | 'song';
 export interface View {
   quality: Quality;
@@ -43,6 +44,7 @@ export interface View {
   tool: TimelineTool;
   keying: Keying;
   hearing: Hearing;
+  sceneSettings: SceneSettingsShown;
   hud?: boolean;
   graphLane: LaneFold;
   airLane: LaneFold;

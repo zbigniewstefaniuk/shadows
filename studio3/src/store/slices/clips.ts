@@ -22,6 +22,7 @@ import {
 import { clipShownAt, findClip, laneOf, layerOf, putOnLayer, takeOffLayer } from '../../model/layers.ts';
 import { copyOwnKeys, forgetOwnKeys } from '../../model/own-settings.ts';
 import { TRANS_LEN, TRANS_LEAD, uid } from '../../model/project.ts';
+import { rayScenePart } from '../../model/ray-scene.ts';
 import { BAR_END, clamp, snapBar, tBar } from '../../model/song.ts';
 import type { Clip, Project } from '../../model/types.ts';
 import { pinContinuing, pinned, startingAt } from '../../model/video-sync.ts';
@@ -115,8 +116,8 @@ export const clipsSlice: StudioSlice<ClipsSlice> = (set, get) => {
         const lane = laneOf(q, c.id);
         const index = lane.findIndex(x => x.id === c.id);
         const tail: Clip = { ...clone(startingAt(lane, index, bar)), id: newId, trans: softCut() };
-        lane[index].end = bar;
-        lane.splice(index + 1, 0, tail);
+        lane[index] = rayScenePart({ ...lane[index], end: bar }, c);
+        lane.splice(index + 1, 0, rayScenePart(tail, c));
         copyOwnKeys(q, c.id, newId);
       });
       set({ selection: { kind: 'clip', id: newId } });

@@ -635,3 +635,52 @@ export const INK_FLOW = {
   inertiaSeconds: 0.35,
 } as const satisfies FlowTuning;
 export const INK_STRAGGLER_SHARE = 0.2;
+export const RAY_TRACER = {
+  frameRate: 60,
+  videoSeekMargin: 0.001,
+  shutter: 0.5,
+  sway: { sideways: 0.32, sidewaysPeriod: 8.3, height: 0.12, heightPeriod: 6.1, roll: 1.6, rollPeriod: 9.7 },
+  crowd: { width: 512, height: 160, frames: 96, pixelsPerMeter: 146, people: 9, raisedArms: 4, seed: 23 },
+  flashSeconds: 2 / 24,
+  focusPull: { seconds: 0.22, nearest: 0.4 },
+  sameCameraPlace: 0.02,
+  figure: { sheets: 3, reach: 0.35, step: 0.0035, floorRows: 8, handHeight: 0.8, palm: 0.04 },
+  noise: { size: 64, cells: [4, 8, 16, 32], falloff: 0.55, seed: 7 },
+  lettering: {
+    font: 'bold condensed 400px Bahnschrift, "Arial Narrow", sans-serif',
+    height: 400,
+    margin: 40,
+    spacing: 6,
+  },
+  bloomLevels: 6,
+  bloomSpread: 0.62,
+  denoiseSpacings: [1, 2, 4, 8, 16],
+  goldenRatioShare: 0.61803398875,
+} as const;
+export const RAY_SCENE_GRADE = { exposure: 1, contrast: 0.5 } as const;
+export const RAY_SCENE_GRAIN = 0.012;
+export const RAY_SCENE_VIDEO = { startStep: 0.05, slowest: 0.1, normal: 1, fastest: 2, speedStep: 0.05 } as const;
+export const RAY_SCENE_DEPTH_VIDEO = '_rgbd';
+export const RAY_SCENE_DEEP_SHADE = 0.34;
+export const RAY_SCENE_ECHO_DELAY = { red: 2 / 24, blue: 4 / 24 } as const;
+export const RAY_SCENE_DRAWN_PERSON = 'drawn';
+export const RAY_SAMPLES = { draft: 16, final: 48, master: 96 } as const;
+export const RAY_SAMPLES_PER_ROUND = 8;
+export const RAY_PREVIEW = {
+  playingScale: 0.5,
+  playingRoundMs: 14,
+  playingSamplesMax: 32,
+  samplesPerRound: 4,
+  firstStillSamples: 24,
+  stillSamples: 96,
+  storeName: 'particle-studio-preview',
+  frameRate: 30,
+  storedLongSide: 1024,
+  storedSamples: 16,
+  storedSamplesPerRound: 8,
+  storeAfterMs: 1200,
+  storedQuality: 0.86,
+  framesAhead: 12,
+  loadedFrames: 40,
+  clipPictureHeight: 96,
+} as const;

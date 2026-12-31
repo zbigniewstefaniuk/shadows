@@ -8,6 +8,9 @@ import {
   NEBULA_SUBJECT,
   PARTICLE_LIFE_GROUP,
   PHONE_FORMAT,
+  RAY_SCENE_DRAWN_PERSON,
+  RAY_SCENE_GRAIN,
+  RAY_SCENE_VIDEO,
   SAME_BAR,
   SPRAY_DEFAULT_AMOUNT,
   SPRAY_DEFAULT_LENGTH,
@@ -21,9 +24,12 @@ import { defaultElement, elementSubject, readSubject } from './elements.ts';
 import { ALL_EMITTER_PARAMS } from './emitter-params.ts';
 import { EMITTER_PRESETS } from './emitter-presets.ts';
 import { scopeOf } from './param-path.ts';
-import { colorParam, defaultsOf, numberParam, selectParam, toggleParam } from './param-specs.ts';
+import { colorParam, defaultsOf, figureParam, numberParam, selectParam, toggleParam } from './param-specs.ts';
+import { deepShadeOf, newRayScene, newScenePicture, pictureSlotsOf } from './ray-scene.ts';
 import { readEmitter } from './read-emitter.ts';
 import { clamp, dropStarts, type Section } from './song.ts';
+import { SCHEMES } from '../ray-tracer/film/palettes.ts';
+import { isStill, PARAMS, paramsOf, type WorldId, WORLDS } from '../ray-tracer/film/worlds.ts';
 import type {
   Anim,
   CameraMove,
@@ -43,6 +49,7 @@ import type {
   Project,
   ProjectAccent,
   ProjectMeta,
+  RayScene,
   Scene,
   TransKind,
   VideoTrim,
@@ -762,6 +769,24 @@ export const LOOK_GROUPS: ParamGroup[] = [
     ],
   },
   {
+    title: '3D scene',
+    params: [
+      colorParam('sceneCold', 'Cold light', SCHEMES[0].palette.cold),
+      colorParam('sceneColdDeep', 'Cold, fading out', SCHEMES[0].palette.coldDeep),
+      colorParam('sceneHot', 'Hot light', SCHEMES[0].palette.hot),
+      colorParam('sceneHotDeep', 'Hot, fading out', SCHEMES[0].palette.hotDeep),
+      figureParam(
+        'scenePerson',
+        'Person',
+        RAY_SCENE_DRAWN_PERSON,
+        'Who stands in the 3D scenes: the drawn figure, or a real body shape made from a photo.',
+      ),
+      numberParam('sceneGrain', 'Film grain', 0, 0.25, 0.002, '', RAY_SCENE_GRAIN),
+      numberParam('sceneGlow', 'Scene glow', 0, 1, 0.05, '', 0),
+      numberParam('sceneVignette', 'Dark corners', 0, 1, 0.05, '', 0),
+    ],
+  },
+  {
     title: 'Colour by speed',
     params: [
       colorParam('spdcol', 'Speed colour', '#ff2a3d'),
@@ -846,6 +871,8 @@ export const sceneDefaults = (accent: string): Scene => {
   const o = defaultsOf(ALL_SCENE_PARAMS) as Scene;
   o.cvcol = accent;
   o.spdcol = accent;
+  o.sceneHot = accent;
+  o.sceneHotDeep = deepShadeOf(accent);
   return o;
 };
 
@@ -1019,6 +1046,8 @@ export function setAccent(project: Project, hex: string) {
   const recolour = (color: string) => (color === meta.accent.hex ? hex : color);
   scene.cvcol = recolour(scene.cvcol);
   scene.spdcol = recolour(scene.spdcol);
+  scene.sceneHot = recolour(scene.sceneHot);
+  if (scene.sceneHotDeep === deepShadeOf(meta.accent.hex)) scene.sceneHotDeep = deepShadeOf(hex);
   for (const emitter of emitters) emitter.color = recolour(emitter.color);
   for (const stop of [
     ...fallOff.colorStops,
@@ -1073,6 +1102,54 @@ const readVideoTrim = (t: unknown): VideoTrim | null =>
   isObj(t) && fin(t.start) && fin(t.end) && (Number(t.start) > 0 || Number(t.end) > 0)
     ? { start: Math.max(0, Number(t.start)), end: Math.max(0, Number(t.end)) }
     : null;
+
+const readRayScene = (raw: unknown): RayScene | null => {
+  if (!isObj(raw) || typeof raw.world !== 'string' || !Object.hasOwn(WORLDS, raw.world)) return null;
+  const world = raw.world as WorldId;
+  const plain = newRayScene(world);
+  const moves = isObj(raw.moves) ? raw.moves : {};
+  const pictures = isObj(raw.pictures) ? raw.pictures : {};
+  return {
+    ...plain,
+    moves: Object.fromEntries(
+      paramsOf(world).flatMap(param => {
+        const move = moves[param];
+        if (!isObj(move) || !fin(move.from) || !fin(move.to)) return [];
+        const { min, max } = PARAMS[param];
+        const from = clamp(Number(move.from), min, max);
+        return [[param, { from, to: isStill(param) ? from : clamp(Number(move.to), min, max) }]];
+      }),
+    ),
+    pictures: Object.fromEntries(
+      pictureSlotsOf(world).flatMap(slot => {
+        const picture = pictures[slot];
+        if (!isObj(picture) || typeof picture.media !== 'string' || !picture.media) return [];
+        const { start, speed } = newScenePicture(picture.media);
+        return [
+          [
+            slot,
+            {
+              media: picture.media,
+              start: fin(picture.start) ? Math.max(0, Number(picture.start)) : start,
+              speed: fin(picture.speed)
+                ? clamp(Number(picture.speed), RAY_SCENE_VIDEO.slowest, RAY_SCENE_VIDEO.fastest)
+                : speed,
+            },
+          ],
+        ];
+      }),
+    ),
+    words: typeof raw.words === 'string' ? raw.words : plain.words,
+  };
+};
+
+const readFormerScenes = (raw: unknown): NonNullable<Clip['formerScenes']> =>
+  Object.fromEntries(
+    Object.values(isObj(raw) ? raw : {}).flatMap(former => {
+      const scene = readRayScene(former);
+      return scene ? [[scene.world, scene]] : [];
+    }),
+  );
 
 const V2_DIRS: Record<string, { dir: number; mode: Scene['windMode'] }> = {
   back: { dir: 180, mode: 'directional' },
@@ -1156,6 +1233,8 @@ function readClip(c: Record<string, unknown>, mediaIds: string[]): Clip {
   const place = readPlace(c.place);
   const targets = readTargets(c.targets);
   const ownValues = readOwnValues(c.ownValues);
+  const rayScene = readRayScene(c.rayScene);
+  const formerScenes = readFormerScenes(c.formerScenes);
   return {
     ...(place ? { place } : {}),
     ...(targets.length ? { targets } : {}),
@@ -1163,6 +1242,8 @@ function readClip(c: Record<string, unknown>, mediaIds: string[]): Clip {
     ...(fin(c.videoLead) ? { videoLead: Number(c.videoLead) } : {}),
     ...(Object.keys(ownValues).length ? { ownValues } : {}),
     ...(c.wholePicture === true ? { wholePicture: true } : {}),
+    ...(rayScene ? { rayScene } : {}),
+    ...(Object.keys(formerScenes).length ? { formerScenes } : {}),
     id: str(c.id, uid('c')),
     start: Number(c.start),
     end: Number(c.end),

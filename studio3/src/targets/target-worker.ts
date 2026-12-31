@@ -16,11 +16,12 @@ import { depthLayers } from './depth-layers.ts';
 import { coverDepth, loadDepth } from './photo-files.ts';
 import { portrait } from './portrait.ts';
 import { coverPixels, loadBitmap } from './sampling.ts';
-import { drawContained, drawTitle, fitTarget, maskTarget, nebula, type WindowPhoto } from './shapes.ts';
+import { drawContained, drawTitle, emptyCloud, fitTarget, maskTarget, nebula, type WindowPhoto } from './shapes.ts';
 import { videoPlane, type RgbdInfo } from './video-plane.ts';
 
 export type TargetRecipe =
   | { readonly kind: 'nebula' }
+  | { readonly kind: 'empty' }
   | { readonly kind: 'photo'; readonly photo: MediaItem }
   | { readonly kind: 'video'; readonly aspect: number; readonly rgbd: RgbdInfo | null }
   | {
@@ -69,6 +70,8 @@ async function build(recipe: TargetRecipe): Promise<TargetData> {
   switch (recipe.kind) {
     case 'nebula':
       return nebula();
+    case 'empty':
+      return emptyCloud();
     case 'photo':
       return photoTarget(recipe.photo);
     case 'video':

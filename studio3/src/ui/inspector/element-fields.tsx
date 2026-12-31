@@ -16,7 +16,7 @@ export function particleOptions(subject: string, media: MediaItem[]): Record<str
   ]);
 }
 
-const imageOptions = (media: MediaItem[]) =>
+export const imageOptions = (media: MediaItem[]) =>
   Object.fromEntries(media.filter(item => item.type === 'photo').map(item => [item.id, item.label]));
 
 const textStyle = { width: '100%', textAlign: 'left', fontFamily: 'var(--font)' } as const;
@@ -28,7 +28,7 @@ interface TextRowProps {
   onCommit: (value: string) => void;
 }
 
-function TextRow({ label, value, multiline, onCommit }: TextRowProps) {
+export function TextRow({ label, value, multiline, onCommit }: TextRowProps) {
   const [draft, setDraft] = useState(value);
   const commit = () => {
     if (draft !== value) onCommit(draft);
@@ -71,7 +71,7 @@ interface PickerRowProps {
   onChange: (value: string) => void;
 }
 
-const PickerRow = ({ label, value, options, onChange }: PickerRowProps) => (
+export const PickerRow = ({ label, value, options, onChange }: PickerRowProps) => (
   <div className="row">
     <div className="lab static">{label}</div>
     <div className="ctl">
@@ -89,6 +89,7 @@ interface ElementFieldsProps {
 export function ElementFields({ element, onChange }: ElementFieldsProps) {
   const media = useMedia();
   const update = (next: ClipElement) => onChange(elementSubject(next));
+  if (element.kind === 'empty') return null;
   if (element.kind === 'text')
     return (
       <>

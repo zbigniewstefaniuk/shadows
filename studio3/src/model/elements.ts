@@ -5,8 +5,9 @@ export const ELEMENTS: Record<ElementKind, string> = {
   text: 'Text',
   logo: 'Logo',
   logoPhoto: 'Logo over photo',
+  empty: 'No particles',
 };
-export const ELEMENT_KINDS = ['text', 'logo', 'logoPhoto'] as const satisfies readonly ElementKind[];
+export const ELEMENT_KINDS = ['text', 'logo', 'logoPhoto', 'empty'] as const satisfies readonly ElementKind[];
 
 export function elementSubject(element: ClipElement): string {
   switch (element.kind) {
@@ -16,6 +17,8 @@ export function elementSubject(element: ClipElement): string {
       return JSON.stringify({ kind: element.kind, logo: element.logo });
     case 'logoPhoto':
       return JSON.stringify({ kind: element.kind, logo: element.logo, photo: element.photo });
+    case 'empty':
+      return JSON.stringify({ kind: element.kind });
   }
 }
 
@@ -25,6 +28,7 @@ const asString = (value: unknown): string => (typeof value === 'string' ? value 
 function readElement(value: unknown): ClipElement | null {
   if (!isRecord(value)) return null;
   if (value.kind === 'text') return { kind: 'text', text: asString(value.text), hot: asString(value.hot) };
+  if (value.kind === 'empty') return { kind: 'empty' };
   if (value.kind === 'logo') return { kind: 'logo', logo: asString(value.logo) };
   if (value.kind === 'logoPhoto')
     return { kind: 'logoPhoto', logo: asString(value.logo), photo: asString(value.photo) };
@@ -52,6 +56,9 @@ export function elementOf(subject: string): ClipElement | null {
 
 export const isElementSubject = (subject: string): boolean => elementOf(subject) !== null;
 
+export const showsNoForm = (...subjects: string[]): boolean =>
+  subjects.every(subject => elementOf(subject)?.kind === 'empty');
+
 export const isShapeSubject = (subject: string): boolean => {
   const element = elementOf(subject);
   return subject === NEBULA_SUBJECT || (element !== null && element.kind !== 'logoPhoto');
@@ -61,7 +68,7 @@ function mediaIdsOf(subject: string): string[] {
   if (subject === NEBULA_SUBJECT) return [];
   const element = elementOf(subject);
   if (!element) return [subject];
-  if (element.kind === 'text') return [];
+  if (element.kind === 'text' || element.kind === 'empty') return [];
   return (element.kind === 'logo' ? [element.logo] : [element.logo, element.photo]).filter(Boolean);
 }
 
@@ -106,6 +113,7 @@ export function subjectView(subject: string, media: MediaItem[], unreadable: Rec
 const photoIds = (media: MediaItem[]) => media.filter(item => item.type === 'photo').map(item => item.id);
 
 export function defaultElement(kind: ElementKind, media: MediaItem[]): ClipElement {
+  if (kind === 'empty') return { kind };
   if (kind === 'text') return { kind, text: DEFAULT_ELEMENT_TEXT, hot: '' };
   const logo = photoIds(media)[0] ?? '';
   if (kind === 'logo') return { kind, logo };

@@ -7,10 +7,16 @@ import { queryClient } from '../server/client.ts';
 import { mediaQuery } from '../server/media.ts';
 import { fetchProject, keepVersion, projectsQuery } from '../server/projects.ts';
 import { playedSong, type PlayedSong } from '../server/songs.ts';
+import { studioWasUpdated } from '../server/studio-build.ts';
 import { currentProject, playState, studio } from '../store.ts';
 import { addRecentProject, flushSave, isNewerThanOpen, persist, startFrom } from '../store/persistence.ts';
 import { rememberedPlace } from '../store/view-memory.ts';
 import { rememberView } from './use-remembered-view.ts';
+
+const reloadPage = () =>
+  new Promise<never>(() => {
+    location.reload();
+  });
 
 export interface LoadedProject {
   id: string;
@@ -21,6 +27,7 @@ export interface LoadedProject {
 }
 
 export async function loadProject(id: string): Promise<LoadedProject> {
+  if (await studioWasUpdated()) await reloadPage();
   const [media, list, stored] = await Promise.all([
     queryClient.fetchQuery(mediaQuery),
     queryClient.fetchQuery(projectsQuery),

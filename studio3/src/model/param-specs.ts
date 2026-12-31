@@ -1,4 +1,4 @@
-import type { BoolSpec, ColorSpec, NumSpec, ParamSpec, ParamValue, SelectSpec } from './types.ts';
+import type { BoolSpec, ColorSpec, FigureSpec, NumSpec, ParamSpec, ParamValue, SelectSpec } from './types.ts';
 
 export const numberParam = (
   key: string,
@@ -26,6 +26,13 @@ export const selectParam = (
   help,
 });
 export const colorParam = (key: string, label: string, def: string): ColorSpec => ({ key, label, type: 'color', def });
+export const figureParam = (key: string, label: string, def: string, help: string): FigureSpec => ({
+  key,
+  label,
+  type: 'figure',
+  def,
+  help,
+});
 export const toggleParam = (key: string, label: string, def: boolean, help = ''): BoolSpec => ({
   key,
   label,

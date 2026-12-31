@@ -1,6 +1,6 @@
-const fractionDigits = (step: number) => (step >= 1 ? 0 : step >= 0.1 ? 1 : 2);
+const fractionDigits = (step: number) => (step >= 1 ? 0 : step >= 0.1 ? 1 : step >= 0.01 ? 2 : 3);
 
-const NUMBER_FORMATS: Intl.NumberFormatOptions[] = [0, 1, 2].map(digits => ({
+const NUMBER_FORMATS: Intl.NumberFormatOptions[] = [0, 1, 2, 3].map(digits => ({
   minimumFractionDigits: digits,
   maximumFractionDigits: digits,
   useGrouping: false,

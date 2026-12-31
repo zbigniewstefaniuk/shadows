@@ -7,10 +7,12 @@ import {
   FS_DOWN,
   FS_UP,
   FS_COMP,
+  FS_SCENE,
   VS_DEPTH,
   FS_DEPTH,
   FS_CLOSE,
 } from './glsl.ts';
+import { showsNoForm } from '../model/elements.ts';
 import { TRANSITION_FX } from '../model/transitions.ts';
 import { clamp } from '../model/song.ts';
 import type { Compiled, FrameState } from '../model/derive.ts';
@@ -117,6 +119,11 @@ export interface PhysOptions {
   windAff?: number;
 }
 export type Uniforms = [name: string, value: number][];
+interface SceneTargets {
+  light: RenderTarget;
+  kept: RenderTarget;
+}
+export type DrawLayer = 'light' | 'solid' | 'hiding';
 
 export interface Engine {
   gl: WebGL2RenderingContext;
@@ -147,7 +154,9 @@ export interface Engine {
     thickness: number,
     hasForm: boolean,
   ): void;
-  beginDraw(blend: 'light' | 'solid'): void;
+  readonly hasScene: boolean;
+  showScene(picture: HTMLCanvasElement | ImageBitmap | null): void;
+  beginDraw(layer: DrawLayer): void;
   camU(pr: Program, c1: CamMats, c0: CamMats, sc: Scene, aper: number): void;
   drawForm(
     cur: number,
@@ -317,6 +326,10 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
     zTmp: RenderTarget;
   } | null = null;
   let occ: [number, number, number, number, number] = [0, 64, 0.03, 0.05, 0.03];
+  let sceneProgram: Program | null = null;
+  let scenePicture: WebGLTexture | null = null;
+  let sceneTargets: SceneTargets | null = null;
+  let hasScene = false;
   let motTex: WebGLTexture | null = null;
   let motStamp: number | null = null;
   let motN = 1;
@@ -324,6 +337,13 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
     if (!frame) throw new Error('setSize() must be called before drawing');
     return frame;
   };
+  const freeSceneTargets = () => {
+    if (!sceneTargets) return;
+    freeRt(sceneTargets.light);
+    freeRt(sceneTargets.kept);
+    sceneTargets = null;
+  };
+  const sceneBuffers = () => (sceneTargets ??= { light: rt(width, height), kept: rt(width, height) });
   const bindProgram = (pr: Program) => {
     pr.check();
     gl.useProgram(pr.p);
@@ -351,6 +371,16 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       ['uEvo', sc.evo],
       ['uWindAff', o.windAff ?? 1],
     ]);
+  };
+  const drawSceneLight = (): WebGLTexture => {
+    const { light, kept } = sceneBuffers();
+    const pr = bindProgram((sceneProgram ??= prog(VS_TRI, FS_SCENE, 'scene')));
+    gl.bindFramebuffer(gl.FRAMEBUFFER, light.f);
+    gl.viewport(0, 0, light.w, light.h);
+    bindT(pr, 'uPicture', scenePicture, 0);
+    bindT(pr, 'uKept', kept.t, 1);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    return light.t;
   };
   const coverageLevel = (levels: number) => {
     const cellPixels = COVERAGE_EVENING.cellShare * height * Math.sqrt(MAX_PARTICLES / formCount);
@@ -392,6 +422,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         freeRt(out16);
         out16 = null;
       }
+      freeSceneTargets();
       if (frame) {
         freeRt(frame.hdr);
         freeRt(frame.z);
@@ -447,6 +478,16 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       gl.bindTexture(gl.TEXTURE_2D, g.video.tex);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, g.video.el);
     },
+    get hasScene() {
+      return hasScene;
+    },
+    showScene(picture) {
+      hasScene = picture !== null;
+      if (!picture) return;
+      scenePicture ??= mkTex(1, 1, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, null, gl.LINEAR);
+      gl.bindTexture(gl.TEXTURE_2D, scenePicture);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, picture);
+    },
     prepare(compiled) {
       if (compiled.clips.some(clip => clip.trans.kind in TRANSITION_FX && clip.trans.kind !== 'none'))
         formEffectsProgram();
@@ -462,6 +503,10 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       gl.bindFramebuffer(gl.FRAMEBUFFER, targets().hdr.f);
       gl.viewport(0, 0, width, height);
       gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      if (!hasScene) return;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, sceneBuffers().kept.f);
+      gl.clearColor(1, 1, 1, 1);
       gl.clear(gl.COLOR_BUFFER_BIT);
     },
     evalForm(slot, compiled, frameState, targetA, targetB, count, t, eyeLocal) {
@@ -655,11 +700,11 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       gl.depthFunc(gl.LESS);
       gl.disable(gl.DEPTH_TEST);
     },
-    beginDraw(blend) {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, targets().hdr.f);
+    beginDraw(layer) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, layer === 'hiding' ? sceneBuffers().kept.f : targets().hdr.f);
       gl.viewport(0, 0, width, height);
       gl.enable(gl.BLEND);
-      gl.blendFunc(gl.ONE, blend === 'solid' ? gl.ONE_MINUS_SRC_ALPHA : gl.ONE);
+      gl.blendFunc(layer === 'hiding' ? gl.ZERO : gl.ONE, layer === 'light' ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
     },
     camU(pr, c1, c0, sc, aper) {
       gl.uniformMatrix4fv(pr.u('uVP1'), false, c1.viewProjection);
@@ -717,6 +762,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       }
       const sc = compiled.project.scene;
       const { hdr, chain } = targets();
+      const sceneLight = hasScene ? drawSceneLight() : null;
       let src = hdr;
       let pr = bindProgram(programs.down);
       chain.forEach((d, k) => {
@@ -727,6 +773,13 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         gl.uniform1f(pr.u('uThr'), k === 0 ? 0.95 : 0);
         gl.uniform1f(pr.u('uKaris'), k === 0 ? 1 : 0);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
+        if (k === 0 && sceneLight) {
+          gl.enable(gl.BLEND);
+          gl.blendFunc(gl.ONE, gl.ONE);
+          bindT(pr, 'uT', sceneLight, 0);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+          gl.disable(gl.BLEND);
+        }
         src = d;
       });
       pr = bindProgram(programs.up);
@@ -748,7 +801,9 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       pr = bindProgram(programs.comp);
       bindT(pr, 'uH', hdr.t, 0);
       bindT(pr, 'uB', chain[0].t, 1);
-      bindT(pr, 'uCoverage', chain[coverageLevel(chain.length)].t, 2);
+      const coverage = showsNoForm(frameState.a, frameState.b) ? zeroF : chain[coverageLevel(chain.length)].t;
+      bindT(pr, 'uCoverage', coverage, 2);
+      bindT(pr, 'uScene', sceneLight ?? zeroMask, 3);
       const cv = hexToLinear(sc.cvcol);
       const blend = clamp(compiled.val('cvblend', t) / 100 + 0.85 * frameState.cv, 0, 1);
       f1(pr, [
@@ -762,6 +817,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         ['uAsp', width / height],
         ['uCVB', blend],
         ['uVib', sc.vib / 100],
+        ['uHaze', sceneLight ? 0 : 1],
         ['uHot', VIBRANCE_HOT_HIGHLIGHTS],
         ['uPal', clamp((compiled.val('palette', t) ?? DEFAULT_PALETTE) / 100, 0, 1)],
         ['uSplit', (sc.split ?? 50) / 100],

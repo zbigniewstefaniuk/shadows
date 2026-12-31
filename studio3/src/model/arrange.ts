@@ -2,6 +2,7 @@ import { CLIP_MIN_BARS, SAME_BAR, SPLICE_EDGE_SHARE } from '../constants.ts';
 import { forgetOwnKeys, ownPaths } from './own-settings.ts';
 import { clipPath, scopeOf } from './param-path.ts';
 import { MOTION_PARAMS, TRANS_LEN, uid } from './project.ts';
+import { rayScenePart } from './ray-scene.ts';
 import { BEATS_PER_BAR, clamp, snapBar } from './song.ts';
 import type { Anim, Clip, Key, Project, SnapMode, Transition } from './types.ts';
 import { pinContinuing, pinned, startingAt } from './video-sync.ts';
@@ -218,12 +219,9 @@ export function insertClip(p: Project, { hostId, side, cut }: ClipSpot, content:
     return side === 'before'
       ? [
           { ...content, id, start: clip.start, end: cut, trans: clip.trans },
-          { ...startingAt(p.clips, index, cut), trans: softCut() },
+          rayScenePart({ ...startingAt(p.clips, index, cut), trans: softCut() }, clip),
         ]
-      : [
-          { ...clip, end: cut },
-          { ...content, id, start: cut, end: clip.end },
-        ];
+      : [rayScenePart({ ...clip, end: cut }, clip), { ...content, id, start: cut, end: clip.end }];
   });
   carryMotion(p, after, motion ? new Map([[id, withFreshIds(motion)]]) : NOTHING_ARRIVES, false);
   return id;

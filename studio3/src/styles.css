@@ -473,6 +473,133 @@ select {
 .row > span:empty {
   display: none;
 }
+.sb > .section {
+  margin: 0 calc(-1 * var(--pad));
+  border-top: 1px solid var(--sep);
+  border-bottom: 0;
+}
+.pop.scene-trigger {
+  flex: none;
+  width: 100%;
+  height: 46px;
+  gap: 10px;
+  margin-bottom: 8px;
+  padding-left: 4px;
+}
+.scene-trigger .scene-tile-picture {
+  height: 36px;
+  flex: none;
+}
+.scene-trigger .scene-tile-name {
+  flex: 1;
+  text-align: left;
+  font-weight: 600;
+}
+.scene-tile-picture {
+  display: block;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--field);
+}
+.scene-tile-picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.scene-pop {
+  width: 560px;
+  padding: 8px;
+}
+.scene-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.scene-tile {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  padding: 4px;
+  border-radius: 6px;
+  outline: 0;
+  color: var(--t2);
+  font-size: 11.5px;
+  line-height: 1.3;
+  cursor: default;
+}
+.scene-tile[data-selected] {
+  background: var(--raised);
+  color: var(--t1);
+}
+.scene-tile[data-highlighted] {
+  box-shadow: 0 0 0 2px var(--blue);
+  color: var(--t1);
+}
+.scene-settings-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: var(--ctl);
+  margin: 8px 0;
+}
+.scene-changes {
+  color: var(--tone-image);
+}
+.scene-setting {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr) 16px 16px;
+  align-items: center;
+  gap: 0 6px;
+  min-height: 30px;
+  padding: 2px 0;
+}
+.scene-setting + .scene-setting {
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+}
+.scene-setting-name {
+  color: var(--t2);
+  font-size: 11.5px;
+  line-height: 1.25;
+}
+.scene-setting-name small {
+  display: block;
+  color: var(--t3);
+  font-size: 10px;
+}
+.scene-setting.changed .scene-setting-name {
+  color: var(--t1);
+  font-weight: 600;
+}
+.scene-setting.changed .scene-setting-name small {
+  font-weight: 400;
+}
+.scene-setting-move {
+  grid-column: 3;
+}
+.scene-setting-move[aria-pressed='true'] {
+  color: var(--tone-image);
+}
+.scene-setting-reset {
+  grid-column: 4;
+}
+.scene-value {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+}
+.scene-value .num {
+  width: 50px;
+}
+.scene-value > span {
+  width: 26px;
+  flex: none;
+  color: var(--t3);
+  font-size: 10.5px;
+}
 .row > .ctl:last-child,
 .row > .ctl:has(+ span:empty) {
   grid-column: 2 / -1;
@@ -1289,6 +1416,12 @@ select {
   flex: none;
   width: 118px;
   margin-left: 5px;
+}
+.tr-readiness {
+  margin-right: 6px;
+  color: var(--t3);
+  font: 500 11px var(--mono);
+  white-space: nowrap;
 }
 .tr-quality .tb.icon.on {
   color: var(--yellow);
@@ -3299,6 +3432,10 @@ select {
   background-size: auto 100%;
   background-repeat: repeat-x;
   background-position: left center;
+}
+.clip .thumb.scene {
+  background-size: auto 100%;
+  background-repeat: repeat-x;
 }
 .clip .thumb.vid {
   width: 100%;

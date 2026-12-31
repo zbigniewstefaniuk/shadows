@@ -218,3 +218,9 @@ export function nebula(): TargetData {
   for (let i = 0; i < MAX_PARTICLES; i++) dust(target, i, 0.6, 6.5, 0.55);
   return target;
 }
+
+export function emptyCloud(): TargetData {
+  const target = nebula();
+  target.col.fill(0);
+  return target;
+}

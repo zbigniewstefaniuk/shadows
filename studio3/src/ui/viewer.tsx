@@ -6,6 +6,7 @@ import { Icon, icons } from './controls/icons.tsx';
 import { Popup } from './controls/popup.tsx';
 import { fmt, fmtBar, tBar, BEAT, DUR, sectionAt, clamp } from '../model/song.ts';
 import { tearShare } from '../model/derive.ts';
+import { usePreviewReadiness } from '../ray-scene-frames.ts';
 import { EmitterHandle } from './emitter-handle.tsx';
 
 export default function Viewer() {
@@ -106,6 +107,18 @@ function TimeCode() {
     </div>
   );
 }
+function PreviewReadiness() {
+  const share = usePreviewReadiness(({ ready, total }) => (total ? Math.floor((100 * ready) / total) : 100));
+  if (share === 100) return null;
+  return (
+    <small
+      className="tr-readiness"
+      title="The 3D scenes are being drawn in full quality in the background, from the playhead on. Finished parts play sharp and smooth."
+    >
+      Preview {share}%
+    </small>
+  );
+}
 function Transport() {
   const playing = usePlay(s => s.playing);
   const quality = useStudio(s => s.view.quality);
@@ -143,6 +156,7 @@ function Transport() {
         </button>
       </div>
       <div className="tr-quality">
+        <PreviewReadiness />
         <button
           className={'tb icon' + (loop ? ' on' : '')}
           title={loop ? 'Looping · click to play through (L)' : 'Loop the selected clip (L)'}

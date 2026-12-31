@@ -2,6 +2,7 @@ import { CLIP_MIN_BARS, SAME_BAR } from '../constants.ts';
 import { extendBack, type Span } from './arrange.ts';
 import { copyOwnKeys, forgetOwnKeys } from './own-settings.ts';
 import { uid } from './project.ts';
+import { rayScenePart } from './ray-scene.ts';
 import { BAR_END, BAR_START, clamp } from './song.ts';
 import type { Clip, Layer, Project } from './types.ts';
 import { pinContinuing, pinned, startSeconds } from './video-sync.ts';
@@ -73,7 +74,8 @@ export function shownClips(lanes: Lanes): ShownClip[] {
     if (last?.sourceId === clip.id) last.end = end;
     else pieces.push(pieceOf(clip, { start, end }, pieces));
   });
-  return pieces;
+  const sources = [...main, ...above];
+  return pieces.map(piece => rayScenePart(piece, sources.find(({ id }) => id === piece.sourceId) ?? piece));
 }
 
 function roomsOn(clips: readonly Clip[]): Span[] {

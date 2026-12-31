@@ -603,6 +603,10 @@ export const FS_UP = `#version 300 es
 precision highp float; uniform sampler2D uT; uniform vec2 uTx; uniform float uK; in vec2 vUv; out vec4 o;
 void main(){ vec2 t=uTx; vec3 c=texture(uT,vUv+vec2(-2.0*t.x,0.0)).rgb+texture(uT,vUv+vec2(2.0*t.x,0.0)).rgb+texture(uT,vUv+vec2(0.0,-2.0*t.y)).rgb+texture(uT,vUv+vec2(0.0,2.0*t.y)).rgb;
   c+=(texture(uT,vUv+vec2(-t.x,t.y)).rgb+texture(uT,vUv+vec2(t.x,t.y)).rgb+texture(uT,vUv+vec2(-t.x,-t.y)).rgb+texture(uT,vUv+vec2(t.x,-t.y)).rgb)*2.0; o=vec4(c/12.0*uK,0.0); }`;
+export const FS_SCENE = `#version 300 es
+precision highp float; uniform sampler2D uPicture,uKept; in vec2 vUv; out vec4 o;
+vec3 unAces(vec3 y){ vec3 a=2.51-2.43*y,b=0.59*y-0.03; return (b+sqrt(b*b+0.56*a*y))/(2.0*a); }
+void main(){ o=vec4(unAces(pow(texture(uPicture,vec2(vUv.x,1.0-vUv.y)).rgb,vec3(2.2)))*texture(uKept,vUv).r,0.0); }`;
 const healingTaps = Array.from({ length: COVERAGE_HEALING.taps }, (_, tap) => {
   const turn = tap * GOLDEN_ANGLE_RADIANS;
   const distance = Math.sqrt((tap + 0.5) / COVERAGE_HEALING.taps);
@@ -611,7 +615,7 @@ const healingTaps = Array.from({ length: COVERAGE_HEALING.taps }, (_, tap) => {
 }).join();
 
 export const FS_COMP = `#version 300 es
-precision highp float; uniform sampler2D uH,uB,uCoverage; uniform float uBI,uEx,uGrain,uT,uFade,uFlash,uAsp,uCVB,uVib,uHot,uCA; uniform vec2 uCore; uniform vec3 uAcc,uCV; in vec2 vUv; out vec4 o;
+precision highp float; uniform sampler2D uH,uB,uCoverage,uScene; uniform float uBI,uEx,uGrain,uT,uFade,uFlash,uAsp,uCVB,uVib,uHot,uCA,uHaze; uniform vec2 uCore; uniform vec3 uAcc,uCV; in vec2 vUv; out vec4 o;
 uniform float uPal,uSplit; uniform vec3 uLook;
 const int MAX_SHAFTS=${MAX_SHAFTS};
 uniform int uShaftN; uniform vec4 uShaftAB[MAX_SHAFTS],uShaftW[MAX_SHAFTS]; uniform vec3 uShaftCol; uniform float uRays,uVeil,uClock; uniform vec4 uLeak;
@@ -666,6 +670,7 @@ void main(){ vec2 d=vUv-0.5;
   float ca=uCA*(1.0+1.5*uFlash);
   vec3 c=ca>1e-5?vec3(evened(vUv-d*ca).r,evened(vUv).g,evened(vUv+d*ca).b):evened(vUv);
   c*=sharpening(vUv);
+  c+=vec3(texture(uScene,vUv-d*ca).r,texture(uScene,vUv).g,texture(uScene,vUv+d*ca).b);
   c+=texture(uB,vUv).rgb*uBI;
   if(uShaftN>0||uVeil>0.0) c+=stageLight(vUv);
   vec2 q=(vUv-uCore)*vec2(uAsp,1.0); float q2=dot(q,q);
@@ -681,7 +686,7 @@ void main(){ vec2 d=vUv-0.5;
     c*=mix(vec3(1.0),vec3(0.84,0.92,1.14),sh*uSplit)*mix(vec3(1.0),vec3(1.05,1.0,0.93),hi*uSplit);
   }
   float l=dot(c,LW); vec3 tcv=uCV*(l/max(dot(uCV,LW),0.04))*smoothstep(0.002,0.06,l); tcv=mix(tcv,vec3(l),smoothstep(0.7,3.5,l)*uHot); c=mix(c,tcv,uCVB);
-  c+=vec3(0.004,0.004,0.0055)*smoothstep(0.9,0.0,length(d*vec2(1.0,0.7)));
+  c+=uHaze*vec3(0.004,0.004,0.0055)*smoothstep(0.9,0.0,length(d*vec2(1.0,0.7)));
   l=dot(c,LW); float mx=max(c.r,max(c.g,c.b)),mn=min(c.r,min(c.g,c.b)),sat=(mx-mn)/max(mx,1e-4);
   c=max(vec3(l)+(c-vec3(l))*(1.0+uVib*(1.0-sat)),0.0);
   if(uLeak.w>0.0){ vec3 lk=filmLeak(vUv)*(0.7+0.45*vn(vec2(uClock*11.0,2.3))+0.25*vn(vec2(uClock*3.1,7.9))); c=c*(1.0+2.2*dot(lk,LW))+lk*1.6; }

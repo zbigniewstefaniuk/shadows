@@ -2,7 +2,7 @@ import { QueryObserver } from '@tanstack/react-query';
 import { create } from 'zustand';
 import { compile, type Compiled } from './model/derive.ts';
 import { createEngine, type Engine } from './engine/engine.ts';
-import { drawFrame, type FrameOptions } from './engine/frame.ts';
+import { drawFrame, finishFrame, type FrameOptions } from './engine/frame.ts';
 import {
   createTargets,
   setMedia,
@@ -25,6 +25,19 @@ import { startFrameUploads } from './server/frame-uploads.ts';
 import { request, send, withJson } from './server/request.ts';
 import { errMsg } from './util.ts';
 import { hearClip, hushClip } from './clip-sound.ts';
+import { sceneFilmAt } from './ray-scene-film.ts';
+import { dropOldFrames, nextFrameToStore, pictureOf, storedPictureAt, storeFrame } from './ray-scene-frames.ts';
+import {
+  forgetRefined,
+  isPrepared,
+  isRefined,
+  prepareWorlds,
+  refineScene,
+  type SceneView,
+  traceFully,
+  traceQuietly,
+  traceRoughly,
+} from './ray-scene-tracer.ts';
 import { followDepthJobs } from './app/depth-jobs.ts';
 import { notices, reportProblem } from './app/notices.ts';
 import {
@@ -36,6 +49,8 @@ import {
   PARTICLES_PER_QUALITY,
   PHONE_FORMAT,
   QUICK_CHECK_PARTICLES,
+  RAY_PREVIEW,
+  RAY_SAMPLES,
   PRORES_BYTES_PER_PHONE_FRAME,
   REFINE_MS,
   SERVER,
@@ -71,6 +86,7 @@ interface RenderOptions {
   h: number;
   count: number;
   passes?: number;
+  sceneSamples: number;
   output?: 'h264' | 'prores';
   name?: string;
 }
@@ -130,6 +146,7 @@ export const runtime: Runtime = {
     const giveBack = borrowEngine(engine, w ?? half[0], h ?? half[1]);
     try {
       await seekVideos(t);
+      await traceSceneAt(t, RAY_SAMPLES.final);
       runtime.drawAt(t, opts);
       engine.sync();
       const blob = await (await fetch(canvas.toDataURL('image/jpeg', STILL_JPEG_QUALITY))).blob();
@@ -144,6 +161,7 @@ export const runtime: Runtime = {
 };
 
 const SONG_PROBLEM = 'The song cannot be played';
+const SCENE_PROBLEM = 'The 3D scene cannot be drawn';
 const currentFormat = (): Format => useStudio.getState().project?.format ?? PHONE_FORMAT;
 const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
 function previewSize(f: Format): [number, number] {
@@ -257,7 +275,9 @@ function syncProject(force = false) {
   const reshaped = runtime.lastProject?.format !== p.format;
   runtime.lastProject = p;
   if (runtime.engine && !runtime.rendering) sizePreview(runtime.engine, p.format);
-  useCompiled.setState({ latest: compile(p, force ? null : runtime.compiled) });
+  const compiled = compile(p, force ? null : runtime.compiled);
+  useCompiled.setState({ latest: compiled });
+  void prepareScenes(compiled);
   runtime.needDraw = true;
   const ids = subjectsOf(p);
   targets.drop(
@@ -300,6 +320,7 @@ function loop() {
   const interacting = !play.playing && performance.now() < runtime.interactUntil;
   if (!interacting && runtime.draftShown) runtime.needDraw = true;
   if (runtime.canvas.isConnected && (play.playing || runtime.needDraw)) drawPreview(interacting);
+  if (runtime.canvas.isConnected && !runtime.rendering) void previewScene(play, interacting);
   requestAnimationFrame(loop);
 }
 function followAudio(play: PlayState, audio: HTMLAudioElement) {
@@ -331,6 +352,7 @@ function drawPreview(interacting: boolean) {
   const full = PARTICLES_PER_QUALITY[useStudio.getState().view.quality] || BASE_PARTICLES / 4;
   const final = renderPresets(currentFormat()).final;
   const seeking = previewVideos(t, engine, targets, compiled);
+  if (!compiled.clipAt(t).rayScene) engine.showScene(null);
   try {
     drawFrame(
       engine,
@@ -348,6 +370,86 @@ function drawPreview(interacting: boolean) {
     useStudio.getState().setError(errMsg(e));
   }
   countPreviewFrame();
+}
+
+async function prepareScenes(compiled: Compiled) {
+  const used = compiled.clips.flatMap(({ rayScene }) => (rayScene ? [rayScene.world] : []));
+  const worlds = [...new Set(used)].filter(world => !isPrepared(world));
+  if (!worlds.length) return;
+  const { setStatus } = useStudio.getState();
+  setStatus('Preparing the 3D scene…');
+  try {
+    await prepareWorlds(worlds);
+  } catch (e) {
+    reportProblem(SCENE_PROBLEM, errMsg(e));
+  }
+  setStatus('');
+}
+async function traceSceneAt(t: number, samples: number) {
+  const { engine, compiled } = runtime;
+  const film = compiled && sceneFilmAt(compiled, mediaNow(), t);
+  if (!engine) return;
+  if (!film) {
+    engine.showScene(null);
+    return;
+  }
+  const [width, height] = engine.size;
+  await traceFully({ film, time: t, width, height }, samples, picture => engine.showScene(picture));
+}
+let sceneIsTracing = false;
+let sceneFailedFor: Compiled | null = null;
+const roughView = (view: SceneView): SceneView => {
+  const scale = view.film.shot.world === 'clip' ? 1 : RAY_PREVIEW.playingScale;
+  return { ...view, width: even(view.width * scale), height: even(view.height * scale) };
+};
+async function previewScene({ playing, t }: PlayState, interacting: boolean) {
+  const { engine, compiled } = runtime;
+  if (!engine || !compiled) return;
+  const show = (picture: HTMLCanvasElement | ImageBitmap) => {
+    if (runtime.rendering) return;
+    if (!engine.hasScene) runtime.needDraw = true;
+    engine.showScene(picture);
+    if (!playing && !runtime.needDraw) finishFrame(engine, compiled, t);
+  };
+  const roughly = playing || interacting;
+  const stored = roughly ? storedPictureAt(compiled, mediaNow(), t) : null;
+  if (stored) {
+    forgetRefined();
+    show(stored);
+    return;
+  }
+  if (sceneIsTracing || sceneFailedFor === compiled) return;
+  const film = sceneFilmAt(compiled, mediaNow(), t);
+  if (film && !isPrepared(film.shot.world)) return;
+  const [width, height] = engine.size;
+  const view = film && { film, time: t, width, height };
+  const settled = !roughly && (!view || (engine.hasScene && isRefined(view)));
+  if (settled && performance.now() < runtime.interactUntil + RAY_PREVIEW.storeAfterMs) return;
+  sceneIsTracing = true;
+  try {
+    if (settled) while (canStoreFor(compiled, t) && (await storeNextFrame(compiled, t)));
+    else if (view) await (roughly ? traceRoughly(roughView(view), show) : refineScene(view, show));
+  } catch (e) {
+    sceneFailedFor = compiled;
+    engine.showScene(null);
+    reportProblem(SCENE_PROBLEM, errMsg(e));
+  }
+  sceneIsTracing = false;
+}
+const canStoreFor = (compiled: Compiled, t: number): boolean => {
+  const play = usePlay.getState();
+  return runtime.compiled === compiled && !runtime.rendering && !play.playing && play.t === t && !document.hidden;
+};
+async function storeNextFrame(compiled: Compiled, t: number): Promise<boolean> {
+  const frame = nextFrameToStore(compiled, mediaNow(), t);
+  if (!frame) await dropOldFrames();
+  if (!frame || !isPrepared(frame.film.shot.world)) return false;
+  let picture: Promise<Blob> | null = null;
+  await traceQuietly(frame, RAY_PREVIEW.storedSamples, canvas => {
+    picture = pictureOf(canvas);
+  });
+  if (picture) await storeFrame(frame, picture);
+  return true;
 }
 
 let meterFrames = 0;
@@ -460,10 +562,11 @@ const missingSubjects = (t: number): string[] => {
   const { targets, compiled } = runtime;
   return targets && compiled ? [...shownSubjects(compiled, t)].filter(id => !targets.gpuTargets[id]) : [];
 };
-async function prepareFrame(t: number) {
+async function prepareFrame(t: number, sceneSamples: number) {
   const missing = missingSubjects(t);
   if (missing.length) await runtime.targets?.ensureAll(missing);
   await seekVideos(t);
+  await traceSceneAt(t, sceneSamples);
 }
 const isVideoAt = (el: HTMLVideoElement, vt: number) =>
   !el.seeking && el.readyState >= 2 && Math.abs(el.currentTime - vt) <= VIDEO_SEEK_TOLERANCE;
@@ -495,6 +598,7 @@ export function renderPresets(f: Format) {
       h: dh,
       count: QUICK_CHECK_PARTICLES,
       passes: 1,
+      sceneSamples: RAY_SAMPLES.draft,
     },
     final: {
       label: `For ${dest} · ${full} · 60 fps MP4`,
@@ -504,6 +608,7 @@ export function renderPresets(f: Format) {
       h: f.h,
       count: MAX_PARTICLES,
       passes: 4,
+      sceneSamples: RAY_SAMPLES.final,
     },
     master: {
       label: `Master for editing · ${full} · ProRes 10-bit + MP4`,
@@ -513,6 +618,7 @@ export function renderPresets(f: Format) {
       h: f.h,
       count: MAX_PARTICLES,
       passes: 8,
+      sceneSamples: RAY_SAMPLES.master,
       output: 'prores',
     },
   } satisfies Record<string, RenderPreset>;
@@ -530,7 +636,8 @@ export async function measureRender(opts: RenderOptions, t: number): Promise<num
   const giveBack = borrowEngine(engine, opts.w, opts.h);
   try {
     await seekVideos(t);
-    const frame = () => {
+    const frame = async () => {
+      await traceSceneAt(t, opts.sceneSamples);
       drawFrame(engine, compiled, targets.gpuTargets, t, {
         sub: opts.sub,
         count: opts.count,
@@ -539,9 +646,9 @@ export async function measureRender(opts: RenderOptions, t: number): Promise<num
       });
       engine.sync();
     };
-    frame();
+    await frame();
     const a = performance.now();
-    frame();
+    await frame();
     return (performance.now() - a) / 1000;
   } finally {
     giveBack();
@@ -557,7 +664,7 @@ export async function renderRange(
   const { engine, targets, canvas, compiled: C0 } = runtime;
   if (runtime.rendering || !engine || !targets || !C0) return null;
   setPlaying(false);
-  const { fps, sub, w, h, count, name, passes = 1, output = 'h264' } = opts;
+  const { fps, sub, w, h, count, name, sceneSamples, passes = 1, output = 'h264' } = opts;
   const master = output === 'prores';
   const total = Math.round((t1 - t0) * fps);
   const started = performance.now();
@@ -578,7 +685,7 @@ export async function renderRange(
     for (let f = 0; f < total; f++) {
       if (render.stop) throw new Error('stopped');
       const t = t0 + f / fps;
-      await prepareFrame(t);
+      await prepareFrame(t, sceneSamples);
       const compiled = runtime.compiled ?? C0;
       drawFrame(engine, compiled, targets.gpuTargets, t, { sub, count, fps, passes });
       if (engine.gl.isContextLost())

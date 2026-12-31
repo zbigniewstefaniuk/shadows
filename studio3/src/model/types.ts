@@ -1,3 +1,6 @@
+import type { ClipSlot, Move } from '../ray-tracer/film/types.ts';
+import type { ParamId, WorldId } from '../ray-tracer/film/worlds.ts';
+
 export type Interp = 'ease' | 'linear' | 'hold';
 export type SnapMode = 'beat' | 'bar' | 'off';
 export type TransKind =
@@ -93,8 +96,22 @@ export interface LogoPhotoElement {
   logo: string;
   photo: string;
 }
-export type ClipElement = TextElement | LogoElement | LogoPhotoElement;
+export interface EmptyElement {
+  kind: 'empty';
+}
+export type ClipElement = TextElement | LogoElement | LogoPhotoElement | EmptyElement;
 export type ElementKind = ClipElement['kind'];
+export interface ScenePicture {
+  media: string;
+  start: number;
+  speed: number;
+}
+export interface RayScene {
+  world: WorldId;
+  moves: Partial<Record<ParamId, Move>>;
+  pictures: Partial<Record<ClipSlot, ScenePicture>>;
+  words: string;
+}
 export interface Clip {
   id: string;
   start: number;
@@ -109,6 +126,8 @@ export interface Clip {
   wholePicture?: boolean;
   place?: ClipPlace;
   targets?: PictureTarget[];
+  rayScene?: RayScene;
+  formerScenes?: Partial<Record<WorldId, RayScene>>;
 }
 
 export type LayerVisibility = 'shown' | 'hidden';
@@ -184,6 +203,14 @@ export interface Scene {
   fog: number;
   vib: number;
   cvcol: string;
+  sceneCold: string;
+  sceneColdDeep: string;
+  sceneHot: string;
+  sceneHotDeep: string;
+  scenePerson: string;
+  sceneGrain: number;
+  sceneGlow: number;
+  sceneVignette: number;
   cvblend: number;
   exposure: number;
   bloom: number;
@@ -369,7 +396,11 @@ export interface BoolSpec extends SpecBase {
   type: 'bool';
   def: boolean;
 }
-export type ParamSpec = NumSpec | SelectSpec | ColorSpec | BoolSpec;
+export interface FigureSpec extends SpecBase {
+  type: 'figure';
+  def: string;
+}
+export type ParamSpec = NumSpec | SelectSpec | ColorSpec | BoolSpec | FigureSpec;
 export interface ParamGroup {
   readonly title: string;
   readonly params: ParamSpec[];
@@ -385,6 +416,7 @@ export interface MediaItem {
   fy?: number;
   duration?: number;
   rgbd?: boolean;
+  figure?: string;
 }
 export type JobState = 'queued' | 'running' | 'ready' | 'error';
 export type Jobs = Record<string, JobState>;

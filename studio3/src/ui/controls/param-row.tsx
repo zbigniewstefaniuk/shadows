@@ -8,8 +8,19 @@ import type { Span } from '../../model/arrange.ts';
 import { hasOwn, isAnimated, isMotion } from '../../model/own-settings.ts';
 import { scopeOf } from '../../model/param-path.ts';
 import { BAR_END, BAR_START, tBar } from '../../model/song.ts';
-import type { BoolSpec, ColorSpec, Key, ParamSpec, ParamValue, Scene, SelectSpec } from '../../model/types.ts';
+import type {
+  BoolSpec,
+  ColorSpec,
+  FigureSpec,
+  Key,
+  ParamSpec,
+  ParamValue,
+  Scene,
+  SelectSpec,
+} from '../../model/types.ts';
 import { Check } from './icons.tsx';
+import { useMedia } from '../../server/media.ts';
+import { RAY_SCENE_DRAWN_PERSON } from '../../constants.ts';
 import { useInspectedClip } from '../inspector/inspected-clip.ts';
 import { formatValue } from '../timeline/labels.ts';
 import type { ClientPoint } from '../timeline/layout.ts';
@@ -221,16 +232,26 @@ function FollowFoot({ path, settingKey }: { path: string; settingKey: string }) 
   );
 }
 
+function FigurePicker({ value, onChange }: { value: string; onChange: (person: string) => void }) {
+  const figures = useMedia().filter(({ figure }) => figure);
+  const options = {
+    [RAY_SCENE_DRAWN_PERSON]: 'Drawn figure',
+    ...Object.fromEntries(figures.map(({ id, label }) => [id, label])),
+  };
+  return <Popup value={value} options={options} onChange={onChange} />;
+}
+
 function ValueControl({
   spec,
   value,
   onChange,
 }: {
-  spec: SelectSpec | ColorSpec | BoolSpec;
+  spec: SelectSpec | ColorSpec | BoolSpec | FigureSpec;
   value: ParamValue;
   onChange: (v: ParamValue) => void;
 }) {
   if (spec.type === 'select') return <Popup value={String(value)} options={spec.options} onChange={onChange} />;
+  if (spec.type === 'figure') return <FigurePicker value={String(value)} onChange={onChange} />;
   if (spec.type === 'color')
     return (
       <>

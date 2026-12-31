@@ -22,6 +22,7 @@ export type {
   LaneFold,
   Keying,
   Hearing,
+  SceneSettingsShown,
   View,
   FoundKey,
   ValueClipboard,

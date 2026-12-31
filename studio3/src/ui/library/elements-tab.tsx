@@ -10,6 +10,7 @@ const ELEMENT_DESCRIPTIONS: Record<ElementKind, string> = {
   text: 'Particles spell your words; pick them in the Inspector',
   logo: 'Particles trace an image from the library',
   logoPhoto: 'A logo with a photo showing through its black areas',
+  empty: 'Only the 3D scene and the emitters show',
 };
 
 interface ElementItem {

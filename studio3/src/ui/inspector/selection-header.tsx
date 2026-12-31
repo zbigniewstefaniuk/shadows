@@ -1,12 +1,16 @@
 import { studio, usePlay, useProject, useStudio } from '../../store.ts';
 import { seek } from '../../runtime.ts';
+import { useMedia } from '../../server/media.ts';
+import { useScenePictures } from '../../ray-scene-frames.ts';
 import { useSubjectView } from '../use-subject-view.ts';
 import { scopeOf } from '../../model/param-path.ts';
 import { clipShownAt, laneOf, layerOf } from '../../model/layers.ts';
+import { raySceneLabel, showsOnlyScene } from '../../model/ray-scene.ts';
 import type { Clip, Project } from '../../model/types.ts';
 import { fmtBar, sectionAt, tBar } from '../../model/song.ts';
 import { clipStartTime } from '../timeline/clips/clip-menu.ts';
 import { paramLabel } from '../timeline/labels.ts';
+import { scenePictureOf } from './scene-pictures.ts';
 import { useCurrentClip } from './use-current-clip.ts';
 
 export function SelectionHeader() {
@@ -25,21 +29,17 @@ function clipPlace(project: Project, { id }: Clip): string {
 
 function ClipHeader() {
   const clip = useCurrentClip();
-  const { label, item, problem } = useSubjectView(clip.subject);
+  const media = useMedia();
+  const { label, problem } = useSubjectView(clip.subject);
+  const { rayScene } = clip;
   const place = useProject(p => clipPlace(p, clip));
   return (
     <div className="selhead for-clip">
       <div className="selhead-thumb">
-        {item?.type === 'photo' ? (
-          <img src={`/${item.src}`} alt="" />
-        ) : item?.type === 'video' ? (
-          <video src={`/${item.src}#t=0.5`} muted preload="metadata" />
-        ) : (
-          <i className="selhead-icon">✦</i>
-        )}
+        <ClipThumb clip={clip} />
       </div>
       <div className="selhead-text">
-        <b title={problem || undefined}>{label}</b>
+        <b title={problem || undefined}>{rayScene && showsOnlyScene(clip) ? raySceneLabel(rayScene, media) : label}</b>
         <small>
           {place} · {sectionAt(clip.start)[2]} · {bars(clip.start, clip.end)}
         </small>
@@ -47,6 +47,16 @@ function ClipHeader() {
       </div>
     </div>
   );
+}
+
+function ClipThumb({ clip }: { clip: Clip }) {
+  const { item } = useSubjectView(clip.subject);
+  const drawnScene = useScenePictures(pictures => pictures[clip.id]);
+  const scenePicture = clip.rayScene && (drawnScene ?? scenePictureOf(clip.rayScene.world));
+  if (scenePicture && showsOnlyScene(clip)) return <img src={scenePicture} alt="" />;
+  if (item?.type === 'photo') return <img src={`/${item.src}`} alt="" />;
+  if (item?.type === 'video') return <video src={`/${item.src}#t=0.5`} muted preload="metadata" />;
+  return <i className="selhead-icon">✦</i>;
 }
 
 function PreviewNote({ clip }: { clip: Clip }) {

@@ -52,6 +52,8 @@ function elementRecipe(element: ClipElement): TargetRecipe {
       return { kind: 'logo', logo: forWorker(element.logo), window: null, accent };
     case 'logoPhoto':
       return { kind: 'logo', logo: forWorker(element.logo), window: forWorker(element.photo), accent };
+    case 'empty':
+      return { kind: 'empty' };
   }
 }
 

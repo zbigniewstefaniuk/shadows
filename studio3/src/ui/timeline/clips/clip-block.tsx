@@ -1,8 +1,12 @@
 import type { PointerEvent, ReactNode } from 'react';
 import { CLIP_GAP_PX } from '../../../constants.ts';
 import { CAMP, LOOKS, TRANS } from '../../../model/project.ts';
+import { raySceneLabel, showsOnlyScene } from '../../../model/ray-scene.ts';
 import type { Clip, MediaItem } from '../../../model/types.ts';
+import { useScenePictures } from '../../../ray-scene-frames.ts';
+import { worldOf } from '../../../ray-tracer/film/worlds.ts';
 import { seek } from '../../../runtime.ts';
+import { useMedia } from '../../../server/media.ts';
 import { studio, useStudio } from '../../../store.ts';
 import type { MenuEntry } from '../../controls/context-menu.tsx';
 import { useClipSound } from '../../use-clip-sound.ts';
@@ -38,7 +42,9 @@ interface ClipBlockProps {
 export function ClipBlock({ clip, startDrag, menuAt, children }: ClipBlockProps) {
   const { openMenu } = useTimeline();
   const { barAt, cutBarAt } = useClipsLane();
-  const { kind, label, item, problem } = useSubjectView(clip.subject);
+  const { kind, label: subjectLabel, item, problem } = useSubjectView(clip.subject);
+  const media = useMedia();
+  const scenePicture = useScenePictures(pictures => pictures[clip.id]);
   const selected = useStudio(s => s.selection.kind === 'clip' && s.selection.id === clip.id);
   const tool = useStudio(s => s.view.tool);
   const sound = useClipSound(clip);
@@ -46,6 +52,8 @@ export function ClipBlock({ clip, startDrag, menuAt, children }: ClipBlockProps)
   const dx = useLaneGesture(gesture => liftedBy(gesture, clip.id));
   const camera = CAMP[clip.camera]?.label ?? clip.camera;
   const look = LOOKS[clip.look]?.label ?? clip.look;
+  const { rayScene } = clip;
+  const label = rayScene && showsOnlyScene(clip) ? raySceneLabel(rayScene, media) : subjectLabel;
   return (
     <div
       className={`clip ${kind} ${role}${selected ? ' on' : ''}${sound ? ' has-sound' : ''}`}
@@ -74,12 +82,14 @@ export function ClipBlock({ clip, startDrag, menuAt, children }: ClipBlockProps)
         openMenu(e.clientX, e.clientY, menuAt(barAt(e)));
       }}
     >
+      {rayScene && scenePicture && <div className="thumb scene" style={{ backgroundImage: `url(${scenePicture})` }} />}
       {item && kind !== 'unreadable' && <ClipPicture item={item} />}
       <ClipTransition clip={clip} />
       <div className="cl">{label}</div>
       <div className="cs">
         <span className="cbadge">{camera}</span>
         <span className="cbadge look">{look}</span>
+        {rayScene && <span className="cbadge">{worldOf(rayScene.world).label}</span>}
       </div>
       {sound && <SoundGrip clip={clip} />}
       {children}
