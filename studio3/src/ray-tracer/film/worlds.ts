@@ -1,4 +1,5 @@
 import { EASES } from '../../model/ease.ts';
+import { FOCUS_PULL } from '../constants.ts';
 
 export interface ParamSpec {
   readonly label: string;
@@ -26,6 +27,14 @@ export const PARAMS = {
   flow: {
     label: 'Flow',
     note: '1 = moves on through the cuts, never stops',
+    min: 0,
+    max: 1,
+    step: 0.05,
+    still: true,
+  },
+  surge: {
+    label: 'Surge',
+    note: 'speeds up into the cut, settles softly after it',
     min: 0,
     max: 1,
     step: 0.05,
@@ -84,11 +93,19 @@ export const PARAMS = {
   cut: { label: 'Laser cut across the picture', min: 0, max: 1, step: 0.01 },
   digitsZ: { label: 'Floating numbers back / forward', note: '0 none', min: 0, max: 12, step: 0.05, still: true },
   rackAt: {
-    label: 'Focus jumps to the person',
-    note: 'share of the clip, 0 none',
+    label: 'Focus moves to the person after',
+    note: 'share of the clip, 0 = on the person all the time',
     min: 0,
     max: 1,
     step: 0.005,
+    still: true,
+  },
+  rackTime: {
+    label: 'Focus change length',
+    note: 'seconds',
+    min: 0.05,
+    max: 4,
+    step: 0.05,
     still: true,
   },
   depthFlash: { label: 'Depth map flash', note: 'share of the clip, 0 none', min: 0, max: 1, step: 0.005, still: true },
@@ -121,7 +138,7 @@ export interface World {
   readonly params: Readonly<Partial<Record<ParamId, number>>>;
 }
 
-const EASING = { ease: 0, leaving: EASES.easy.o, arriving: EASES.easy.i, flow: 0 } as const;
+const EASING = { ease: 0, leaving: EASES.easy.o, arriving: EASES.easy.i, flow: 0, surge: 0 } as const;
 const CAMERA_PATH = { roll: 0, orbit: 0, arc: 0, ...EASING, sway: 0.4 } as const;
 const LIGHTING = { heat: 0, color: 1, light: 1, pulse: 0 } as const;
 const PICTURES = { ownColor: 0, beatColor: 0 } as const;
@@ -485,6 +502,7 @@ export const WORLDS = {
       lasers: 0,
       digitsZ: 0,
       rackAt: 0,
+      rackTime: FOCUS_PULL.seconds,
       flicker: 0,
       spread: 16,
       sweep: 0,

@@ -1,5 +1,5 @@
 import { SAME_CAMERA_PLACE } from '../constants.ts';
-import { moveOf, type Span } from './timeline.ts';
+import { moveOf, type Span, valueAt } from './timeline.ts';
 import type { Neighbour } from './types.ts';
 import type { ParamId } from './worlds.ts';
 
@@ -49,8 +49,9 @@ export function flowingValue(span: Span, param: ParamId, progress: number): numb
   const { before, after } = span;
   const { from, to } = moveOf(span.shot, param);
   const leg = legOf(span, param);
-  const enters = before && continuesIn(before, span) ? speedBetween(legOf(before, param), leg) : leg.speed;
-  const leaves = after && continuesIn(span, after) ? speedBetween(leg, legOf(after, param)) : leg.speed;
+  const speedAtCut = leg.speed * (1 + valueAt(span.shot, 'surge', 0));
+  const enters = before && continuesIn(before, span) ? speedBetween(legOf(before, param), leg) : speedAtCut;
+  const leaves = after && continuesIn(span, after) ? speedBetween(leg, legOf(after, param)) : speedAtCut;
   const left = 1 - progress;
   return (
     from * left * left * (1 + 2 * progress) +

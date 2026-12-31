@@ -44,9 +44,10 @@ function focusDistance(span: Span, camera: Camera, time: number): number {
   const person = personDistance(span, camera);
   const pullAt = valueAt(shot, 'rackAt', 0);
   if (pullAt <= 0) return person;
-  const pulled = clamp((time - start - pullAt * (end - start)) / FOCUS_PULL.seconds, 0, 1);
+  const pullSeconds = valueAt(shot, 'rackTime', 0);
+  const pulled = clamp((time - start - pullAt * (end - start)) / pullSeconds, 0, 1);
   const numbers = Math.max(FOCUS_PULL.nearest, camera.eyeZ - valueAt(shot, 'digitsZ', 0));
-  return lerp(numbers, person, pulled * pulled * (3 - 2 * pulled));
+  return 1 / lerp(1 / numbers, 1 / person, pulled * pulled * (3 - 2 * pulled));
 }
 
 const FLASHES = ['depthFlash', 'wireFlash', 'pointFlash'] as const satisfies readonly ParamId[];
