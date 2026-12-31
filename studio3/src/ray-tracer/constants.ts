@@ -5,6 +5,7 @@ export const VIDEO_SEEK_MARGIN = RAY_TRACER.videoSeekMargin;
 export const FRAME_RATE = RAY_TRACER.frameRate;
 export const SHUTTER_SECONDS = RAY_TRACER.shutterSeconds;
 export const FILMED_SAMPLES = RAY_TRACER.filmedSamples;
+export const MEDIA_WAIT_MS = RAY_TRACER.mediaWaitMs;
 export const SWAY = RAY_TRACER.sway;
 export const CROWD = RAY_TRACER.crowd;
 export const FLASH_SECONDS = RAY_TRACER.flashSeconds;

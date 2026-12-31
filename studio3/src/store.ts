@@ -20,6 +20,7 @@ export type {
   LibraryTab,
   FoldableLane,
   LaneFold,
+  FilmView,
   Keying,
   Hearing,
   SceneSettingsShown,

@@ -20,8 +20,7 @@ async function bringOver(): Promise<string[]> {
     queryClient.fetchQuery(songsQuery),
     queryClient.fetchQuery(projectsQuery),
   ]);
-  const mediaIds = media.map(item => item.id);
-  return importBrowserSaves(list, songs, mediaIds, sectionsOf);
+  return importBrowserSaves(list, songs, media, sectionsOf);
 }
 
 export const browserSavesQuery = queryOptions({

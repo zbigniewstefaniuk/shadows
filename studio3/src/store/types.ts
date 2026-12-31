@@ -2,6 +2,9 @@ import type { StateCreator } from 'zustand';
 import type { ClipSpot, CopiedClip, Span } from '../model/arrange.ts';
 import type { EmitterPreset } from '../model/emitter-presets.ts';
 import type { EasePreset } from '../model/ease.ts';
+import type { StandIns } from '../model/media-ids.ts';
+import type { MediaKind, MediaOrder } from '../model/media-list.ts';
+import type { PicturePlace } from '../model/picture-places.ts';
 import type { ProjectOrder } from '../model/project-list.ts';
 import type { SnapTarget } from '../model/snapping.ts';
 import type {
@@ -32,10 +35,16 @@ export type Keying = 'manual' | 'auto';
 export type Hearing = 'song' | 'both' | 'clip';
 export type SceneSettingsShown = 'all' | 'changed';
 export type LibraryTab = 'media' | 'elements' | 'emitters' | 'song';
+export type FilmView = 'timeline' | 'storyboard';
 export interface View {
   quality: Quality;
   inspector: InspectorTab;
   library: LibraryTab;
+  mediaKind: MediaKind;
+  mediaOrder: MediaOrder;
+  picking: PicturePlace | null;
+  tidying: boolean;
+  filmView: FilmView;
   pxPerBar: number;
   snap: SnapMode;
   showLibrary: boolean;
@@ -129,6 +138,7 @@ export interface HistorySlice {
   edit: (fn: (p: Project) => void, tag?: string | null) => void;
   undo: () => void;
   redo: () => void;
+  followMedia: (standIns: StandIns) => void;
 }
 
 export interface ParamsSlice {

@@ -16,11 +16,17 @@ const plain = (text: string) =>
     .replace(/\p{Mark}/gu, '')
     .toLowerCase();
 
+export function matchesQuery({ text, query }: { text: string; query: string }): boolean {
+  const searched = plain(text);
+  return plain(query)
+    .split(/\s+/)
+    .every(word => searched.includes(word));
+}
+
 export function arrangeProjects<Entry extends Listed>(
   projects: Entry[],
   { query, order, songName }: Arrangement,
 ): Entry[] {
-  const words = plain(query).split(/\s+/).filter(Boolean);
   const byName = (a: Entry, b: Entry) => a.name.localeCompare(b.name);
   const orders: Record<ProjectOrder, (a: Entry, b: Entry) => number> = {
     saved: (a, b) => b.saved - a.saved,
@@ -28,10 +34,7 @@ export function arrangeProjects<Entry extends Listed>(
     song: (a, b) => songName(a.songId).localeCompare(songName(b.songId)) || byName(a, b),
   };
   return projects
-    .filter(project => {
-      const text = plain(`${project.name} ${songName(project.songId)}`);
-      return words.every(word => text.includes(word));
-    })
+    .filter(project => matchesQuery({ text: `${project.name} ${songName(project.songId)}`, query }))
     .sort(orders[order]);
 }
 

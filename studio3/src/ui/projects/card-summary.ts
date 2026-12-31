@@ -29,8 +29,7 @@ function mediaIdOf(subject: string): string {
 }
 
 function summarize(stored: unknown, media: MediaItem[]): CardSummary {
-  const mediaIds = media.map(item => item.id);
-  const project = sanitize(stored, mediaIds);
+  const project = sanitize(stored, media);
   if (!project) return { facts: ['cannot be read'], thumbs: [] };
   const subjects = [...new Set(allClips(project).map(clip => mediaIdOf(clip.subject)))];
   const thumbs = subjects.flatMap(subject => media.find(item => item.id === subject) ?? []);

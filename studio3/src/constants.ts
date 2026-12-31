@@ -123,6 +123,9 @@ export const COMPILE_REST_RATIO = 3;
 export const DRAFT_PARTICLES = BASE_PARTICLES / 16;
 export const QUICK_CHECK_PARTICLES = BASE_PARTICLES / 4;
 export const REFINE_MS = 150;
+export const PREVIEW_FRAME_GAP_MS = 12;
+export const SIGNS_OF_WORK = ['wheel', 'scroll', 'pointerdown', 'keydown'] as const;
+export const SCENE_PROBLEM = 'The 3D scene cannot be drawn';
 export const VIDEO_SEEK_TIMEOUT_MS = 4000;
 export const VIDEO_SEEK_TOLERANCE = 1 / 240;
 export const FORMAT_DESTINATIONS: Record<string, string> = {
@@ -152,6 +155,10 @@ export const LAYOUT_STORAGE_KEY = `${STORAGE_PREFIX}layout`;
 export const PLACE_STORAGE_PREFIX = `${STORAGE_PREFIX}place-`;
 export const FIRST_OPENED_AT_S = 30;
 export const VERSION_ROW_HEIGHT = 40;
+export const PICTURE_USES_SHOWN = 6;
+export const SAME_FRAME_S = 0.04;
+export const IMPORTED_NAME_LENGTH = 60;
+export const BYTES_PER_MB = 1e6;
 export const PROJECT_CARD_THUMBS = 4;
 export const LEGACY_STORAGE = {
   projectPrefix: 'wyhi-studio3-',
@@ -184,6 +191,8 @@ export const SERVER = {
   projects: '/api/projects',
   media: '/api/media',
   mediaUpload: '/api/media/upload',
+  mediaFaults: '/api/media/faults',
+  mediaFiles: '/assets/media',
   jobs: '/api/jobs',
   songs: '/api/songs',
   songUpload: '/api/songs/upload',
@@ -651,6 +660,7 @@ export const RAY_TRACER = {
   videoSeekMargin: 0.001,
   shutterSeconds: 1 / 32,
   filmedSamples: 8,
+  mediaWaitMs: 10_000,
   sway: { sideways: 0.32, sidewaysPeriod: 8.3, height: 0.12, heightPeriod: 6.1, roll: 1.6, rollPeriod: 9.7 },
   crowd: { width: 512, height: 160, frames: 96, pixelsPerMeter: 146, people: 9, raisedArms: 4, seed: 23 },
   flashSeconds: 2 / 24,
@@ -700,10 +710,13 @@ export const RAY_PREVIEW = {
   frameRate: 30,
   storedLongSide: 1024,
   storedSamples: 16,
-  storedSamplesPerRound: 8,
+  quietRoundMs: 10,
+  quietSamplesMax: 8,
   storeAfterMs: 1200,
+  storeRestRatio: 1,
+  userAwayAfterMs: 20_000,
   storedQuality: 0.86,
   framesAhead: 12,
   loadedFrames: 40,
-  clipPictureHeight: 96,
+  clipPictureShortSide: 200,
 } as const;

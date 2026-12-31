@@ -1,5 +1,8 @@
 import { IMPORT_EXTENSIONS } from '../constants.ts';
-import { uploadMedia } from '../server/media.ts';
+import { mediaIdsOfFault, type MediaFault } from '../model/media-faults.ts';
+import type { MediaItem } from '../model/types.ts';
+import { queryClient } from '../server/client.ts';
+import { faultsQuery, mediaNow, uploadMedia } from '../server/media.ts';
 import { uploadSong } from '../server/songs.ts';
 import { studio } from '../store.ts';
 import { errMsg } from '../util.ts';
@@ -50,6 +53,7 @@ async function importMedia(file: File) {
   const entry = await uploadMedia(file);
   studio().setView({ library: 'media' });
   studio().setStatus(`Imported ${entry.label}. Its AI depth is being made; until then it looks flat.`);
+  return entry;
 }
 
 async function importSong(file: File) {
@@ -62,28 +66,67 @@ async function importSong(file: File) {
     timeout: 0,
     data: { kind: 'song-imported', song },
   });
+  return null;
 }
 
-const IMPORTERS: Record<ImportKind, (file: File) => Promise<void>> = {
+const IMPORTERS: Record<ImportKind, (file: File) => Promise<MediaItem | null>> = {
   photo: async file => {
     await checkPhoto(file);
-    await importMedia(file);
+    return importMedia(file);
   },
   video: async file => {
     await checkVideo(file);
-    await importMedia(file);
+    return importMedia(file);
   },
   song: importSong,
 };
 
+function describeFault(fault: MediaFault): { title: string; description: string } {
+  const labelOf = (id: string) => `“${mediaNow().find(item => item.id === id)?.label ?? id}”`;
+  switch (fault.kind) {
+    case 'twin':
+      return {
+        title: 'The same picture is in the library twice',
+        description: `${labelOf(fault.drop.id)} and ${labelOf(fault.keep.id)} show the same.`,
+      };
+    case 'frame':
+      return {
+        title: `${labelOf(fault.id)} has a white frame`,
+        description: 'The frame would show in the film as a white border.',
+      };
+    case 'unreadable':
+      return { title: `${labelOf(fault.id)} can’t be read`, description: 'The studio cannot open the file.' };
+  }
+}
+
+async function checkImported(items: readonly MediaItem[]) {
+  const faults = await queryClient.fetchQuery({ ...faultsQuery, staleTime: 0 });
+  const found = faults.filter(fault => items.some(({ id }) => mediaIdsOfFault(fault).includes(id)));
+  if (!found.length) return;
+  const told =
+    found.length === 1
+      ? describeFault(found[0])
+      : {
+          title: `${found.length} of the imported files need tidying up`,
+          description: 'They are in the library twice or have a white frame.',
+        };
+  notices.add({ ...told, timeout: 0, data: { kind: 'media-untidy' } });
+}
+
 export async function importFiles(files: readonly File[]) {
+  const imported: MediaItem[] = [];
   for (const file of files) {
     studio().setImporting({ state: 'working', fileName: file.name });
     try {
-      await IMPORTERS[kindOf(file)](file);
+      const item = await IMPORTERS[kindOf(file)](file);
+      if (item) imported.push(item);
     } catch (e) {
       reportProblem(`${file.name} was not imported`, errMsg(e));
     }
   }
   studio().setImporting({ state: 'idle' });
+  if (!imported.length) return;
+  await checkImported(imported).catch((e: unknown) =>
+    reportProblem('The imported files were not checked for doubles and frames', errMsg(e)),
+  );
 }

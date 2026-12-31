@@ -13,6 +13,7 @@ interface PreviewSize {
 
 interface PlannedFrame extends PreviewSize {
   readonly film: Film;
+  readonly clip: string;
   readonly time: number;
   readonly address: string;
 }
@@ -30,6 +31,11 @@ interface Plan {
   readonly frameAt: (index: number) => PlannedFrame | null;
 }
 
+interface ShownPicture {
+  readonly address: string;
+  readonly sources: string;
+}
+
 interface FilmPlan {
   readonly plan: Plan;
   readonly frames: readonly (PlannedFrame | null)[];
@@ -43,6 +49,13 @@ interface Shelf {
   readonly stored: Set<string>;
 }
 
+interface Search {
+  readonly compiled: Compiled;
+  readonly media: readonly MediaItem[];
+  readonly time: number;
+  readonly skipped: ReadonlySet<string>;
+}
+
 interface Readiness {
   readonly ready: number;
   readonly total: number;
@@ -52,7 +65,7 @@ export const usePreviewReadiness = create<Readiness>(() => ({ ready: 0, total: 0
 
 export const useScenePictures = create<Readonly<Record<string, string>>>(() => ({}));
 
-const shownPictures = new Map<string, string>();
+const shownPictures = new Map<string, ShownPicture>();
 const loaded = new Map<string, ImageBitmap>();
 const loading = new Set<string>();
 let plan: Plan | null = null;
@@ -63,6 +76,11 @@ let openingShelf = false;
 
 const frameIndexAt = (time: number): number => Math.round(time * RAY_PREVIEW.frameRate);
 const addressOf = (url: string): string => new URL(url).pathname;
+
+function sourcesOf({ shot }: Film): string {
+  const cuts = [shot.clip, shot.left, shot.right].flatMap(cut => (cut ? [cut.name] : []));
+  return [shot.world, ...new Set(cuts)].join(' ');
+}
 
 function fingerprint(text: string): string {
   let first = 0xdeadbeef;
@@ -104,7 +122,13 @@ function makePlan(compiled: Compiled, media: readonly MediaItem[]): Plan {
     if (known !== undefined) return known;
     const time = index / RAY_PREVIEW.frameRate;
     const named = filmOf(time);
-    const frame = named && { ...size, film: named.film, time, address: `/preview/${named.folder}/${index}` };
+    const frame = named && {
+      ...size,
+      film: named.film,
+      clip: compiled.clipAt(time).id,
+      time,
+      address: `/preview/${named.folder}/${index}`,
+    };
     frames.set(index, frame);
     return frame;
   };
@@ -149,8 +173,19 @@ function countReady() {
   let ready = 0;
   for (const address of wanted) if (stored.has(address)) ready++;
   usePreviewReadiness.setState({ ready, total: wanted.size });
-  for (const [clip, { address }] of middleFrames)
-    if (stored.has(address) && shownPictures.get(clip) !== address) void showPicture(clip, address, shelf);
+  for (const [clip, frame] of middleFrames) {
+    const shown = shownPictures.get(clip);
+    if (shown?.address === frame.address) continue;
+    if (stored.has(frame.address)) void showPicture(clip, frame, shelf);
+    else if (shown && shown.sources !== sourcesOf(frame.film)) forgetPicture(clip);
+  }
+}
+
+function forgetPicture(clip: string) {
+  const { [clip]: picture, ...others } = useScenePictures.getState();
+  if (picture) URL.revokeObjectURL(picture);
+  shownPictures.delete(clip);
+  useScenePictures.setState(others, true);
 }
 
 function forgetPictures() {
@@ -159,16 +194,18 @@ function forgetPictures() {
   useScenePictures.setState({}, true);
 }
 
-async function showPicture(clip: string, address: string, { cache }: Shelf) {
-  shownPictures.set(clip, address);
+async function showPicture(clip: string, { address, film, width, height }: PlannedFrame, { cache }: Shelf) {
+  shownPictures.set(clip, { address, sources: sourcesOf(film) });
   const response = await cache.match(address);
   if (!response) return;
-  const picture = await createImageBitmap(await response.blob(), { resizeHeight: RAY_PREVIEW.clipPictureHeight });
+  const shortSide = RAY_PREVIEW.clipPictureShortSide;
+  const size = width < height ? { resizeWidth: shortSide } : { resizeHeight: shortSide };
+  const picture = await createImageBitmap(await response.blob(), size);
   const canvas = new OffscreenCanvas(picture.width, picture.height);
   canvas.getContext('2d')?.drawImage(picture, 0, 0);
   picture.close();
   const url = URL.createObjectURL(await canvas.convertToBlob({ type: 'image/jpeg' }));
-  if (shownPictures.get(clip) !== address) {
+  if (shownPictures.get(clip)?.address !== address) {
     URL.revokeObjectURL(url);
     return;
   }
@@ -222,12 +259,13 @@ export function storedPictureAt(compiled: Compiled, media: readonly MediaItem[],
   return (wanted && loaded.get(wanted.address)) ?? null;
 }
 
-export function nextFrameToStore(compiled: Compiled, media: readonly MediaItem[], time: number): PlannedFrame | null {
+export function nextFrameToStore({ compiled, media, time, skipped }: Search): PlannedFrame | null {
   const current = planFilm(compiled, media);
   const stored = shelfFor(current.plan.project)?.stored;
   if (!stored || current === finishedPlan) return null;
   const { frames, middleFrames } = current;
-  const isMissing = (frame: PlannedFrame | null) => frame !== null && !stored.has(frame.address);
+  const isMissing = (frame: PlannedFrame | null) =>
+    frame !== null && !stored.has(frame.address) && !skipped.has(frame.clip);
   const from = frameIndexAt(time);
   return (
     [...middleFrames.values()].find(isMissing) ??

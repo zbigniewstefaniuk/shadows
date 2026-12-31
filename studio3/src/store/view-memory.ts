@@ -16,6 +16,9 @@ const SHOWN: readonly boolean[] = [true, false];
 const CHOICES = {
   inspector: ['selection', 'physics', 'look'],
   library: ['media', 'elements', 'emitters', 'song'],
+  mediaKind: ['all', 'video', 'photo'],
+  mediaOrder: ['used', 'newest', 'name'],
+  filmView: ['timeline', 'storyboard'],
   snap: ['beat', 'bar', 'off'],
   snapGrid: ['beat', 'bar'],
   projectOrder: ['saved', 'name', 'song'],

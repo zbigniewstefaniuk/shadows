@@ -23,6 +23,7 @@ import { defaultFallOff, hexToRgb, isHex, readFallOff } from './life-curves.ts';
 import { defaultElement, elementSubject, readSubject } from './elements.ts';
 import { ALL_EMITTER_PARAMS } from './emitter-params.ts';
 import { EMITTER_PRESETS } from './emitter-presets.ts';
+import { standInsOf, withStandIns } from './media-ids.ts';
 import { scopeOf } from './param-path.ts';
 import { colorParam, defaultsOf, figureParam, numberParam, selectParam, toggleParam } from './param-specs.ts';
 import { deepShadeOf, newRayScene, newScenePicture, pictureSlotsOf } from './ray-scene.ts';
@@ -1280,10 +1281,11 @@ const readLayers = (layers: unknown, mediaIds: string[]): Layer[] =>
     }))
     .filter(({ clips }) => clips.length > 0);
 
-export function sanitize(p: unknown, mediaIds: string[] = []): Project | null {
+export function sanitize(p: unknown, media: readonly MediaItem[] = []): Project | null {
   if (!isObj(p) || p.version !== 3 || !Array.isArray(p.clips) || !p.clips.length) return null;
   const meta = readMeta(p.meta);
   const def = sceneDefaults(meta.accent.hex);
+  const mediaIds = media.map(({ id }) => id);
   const clips = readClips(p.clips, mediaIds);
   if (!clips.length) return null;
   const scene: Scene = { ...def };
@@ -1316,7 +1318,7 @@ export function sanitize(p: unknown, mediaIds: string[] = []): Project | null {
   const emitters = (Array.isArray(p.emitters) ? (p.emitters as unknown[]) : [])
     .filter(isObj)
     .map((raw): Emitter => ({ ...readEmitter(raw, meta.accent.hex, mediaIds), id: str(raw.id, uid('e')) }));
-  return {
+  const project: Project = {
     version: 3,
     meta,
     clips,
@@ -1328,4 +1330,5 @@ export function sanitize(p: unknown, mediaIds: string[] = []): Project | null {
     snap: p.snap === 'bar' || p.snap === 'off' ? p.snap : 'beat',
     format: readFormat(p.format),
   };
+  return withStandIns(project, standInsOf(media));
 }

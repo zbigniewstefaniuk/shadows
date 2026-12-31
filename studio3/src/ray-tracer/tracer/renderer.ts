@@ -75,6 +75,19 @@ const BODY_SIZE = [SOLID_FIGURE.columns, SOLID_FIGURE.rows, SOLID_FIGURE.slices]
   count => count * SOLID_FIGURE.step,
 );
 
+interface Remembered<Name, Thing> {
+  readonly known: Map<Name, Promise<Thing>>;
+  readonly name: Name;
+  readonly open: () => Promise<Thing>;
+}
+
+function remembered<Name, Thing>({ known, name, open }: Remembered<Name, Thing>): Promise<Thing> {
+  const thing = known.get(name) ?? open();
+  known.set(name, thing);
+  thing.catch(() => known.delete(name));
+  return thing;
+}
+
 export async function createRenderer(canvas: HTMLCanvasElement): Promise<Renderer> {
   const gl = openContext(canvas);
   const worlds = new Map<WorldId, Promise<Program>>();
@@ -96,9 +109,11 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
   let scene: Scene | null = null;
 
   const worldProgram = (world: WorldId): Promise<Program> => {
-    const known = worlds.get(world) ?? buildProgram(gl, VERTEX_SHADER, WORLD_SHADERS[world]);
-    worlds.set(world, known);
-    return known;
+    return remembered({
+      known: worlds,
+      name: world,
+      open: () => buildProgram(gl, VERTEX_SHADER, WORLD_SHADERS[world]),
+    });
   };
 
   const showPicture = async (span: Span, slot: ClipSlot, time: number, taken?: ClipCut): Promise<Picture | null> => {
@@ -106,17 +121,13 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
     if (!cut) return null;
     const place = taken?.name === cut.name ? `coming ${slot}` : slot;
     const name = `${place} ${cut.name} ${cut.depth ?? ''}`;
-    const known = pictures.get(name) ?? openPicture(gl, cut);
-    pictures.set(name, known);
-    const picture = await known;
+    const picture = await remembered({ known: pictures, name, open: () => openPicture(gl, cut) });
     await picture.show(clipSecond(cut, span, time));
     return picture;
   };
 
   const figureFor = (address: string): Promise<Figure> => {
-    const known = figures.get(address) ?? openFigure(gl, address);
-    figures.set(address, known);
-    return known;
+    return remembered({ known: figures, name: address, open: () => openFigure(gl, address) });
   };
 
   const letteringFor = (words: string): Lettering => {

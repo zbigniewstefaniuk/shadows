@@ -1,3 +1,4 @@
+import { flushSync } from 'react-dom';
 import { CLIP_GRAPH_SHARE, MAX_PX_PER_BAR, TIMELINE_LEFT } from '../../constants.ts';
 import { lengthOf } from '../../model/arrange.ts';
 import { findClip } from '../../model/layers.ts';
@@ -19,7 +20,7 @@ function zoomTo(body: Element, clip: Clip) {
 
 export function showGraph(path: string) {
   studio().setFocusParam(path);
-  studio().setView({ graphLane: 'open' });
+  flushSync(() => studio().setView({ graphLane: 'open', filmView: 'timeline' }));
   const scope = scopeOf(path);
   const clip = scope.kind === 'clip' ? findClip(currentProject(), scope.id) : undefined;
   const body = document.querySelector('.tl-body');

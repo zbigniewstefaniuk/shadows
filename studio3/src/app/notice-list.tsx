@@ -2,6 +2,7 @@ import { Toast } from '@base-ui/react/toast';
 import { Link, useParams } from '@tanstack/react-router';
 import { NOTICE_MS } from '../constants.ts';
 import type { SongMap } from '../model/song.ts';
+import { studio, useStudio } from '../store.ts';
 import { notices, type NoticeData } from './notices.ts';
 import { showSongs } from './show-songs.ts';
 import { useChangeSong } from './use-change-song.ts';
@@ -13,6 +14,7 @@ interface NoticeActionsProps {
 
 function NoticeActions({ data, onDone }: NoticeActionsProps) {
   if (data.kind === 'song-imported') return <ImportedSongActions song={data.song} onDone={onDone} />;
+  if (data.kind === 'media-untidy') return <UntidyMediaActions onDone={onDone} />;
   return (
     <div className="notice-actions">
       <button
@@ -49,6 +51,24 @@ function ImportedSongActions({ song, onDone }: { song: SongMap; onDone: () => vo
       <Link className={'tb' + (projectId ? '' : ' prominent')} to="/new" search={{ song: song.id }} onClick={onDone}>
         New project with this song
       </Link>
+    </div>
+  );
+}
+
+function UntidyMediaActions({ onDone }: { onDone: () => void }) {
+  const isEditing = useStudio(s => s.project !== null);
+  if (!isEditing) return null;
+  return (
+    <div className="notice-actions">
+      <button
+        className="tb prominent"
+        onClick={() => {
+          studio().setView({ showLibrary: true, library: 'media', tidying: true });
+          onDone();
+        }}
+      >
+        Review
+      </button>
     </div>
   );
 }

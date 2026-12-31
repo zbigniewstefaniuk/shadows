@@ -154,7 +154,7 @@ export function EmitterPicture({ e }: { e: Emitter }) {
       key={e.id}
       label="Picture"
       subject={e.subject}
-      offers={['photo']}
+      mediaLabel="Photo"
       onChange={subject => setEmitter(e.id, { subject })}
     />
   );

@@ -1,6 +1,7 @@
 import { useRef, type DragEvent, type ReactNode } from 'react';
 import { SUBJECT_DRAG_TYPE } from '../../../constants.ts';
 import { studio, useStudio } from '../../../store.ts';
+import { replaceSubject } from '../../media/picture-target.ts';
 import type { ClientPoint } from '../layout.ts';
 import { createSnapper } from '../snapping.ts';
 import { useTimeline } from '../timeline-context.ts';
@@ -13,7 +14,7 @@ function placePicture(subject: string, drop: PictureDrop) {
   if (drop.kind === 'insert') studio().insertPicture(subject, drop.spot);
   if (drop.kind === 'layer') studio().addOnLayer(subject, drop.layerId, { start: drop.from, end: drop.to });
   if (drop.kind === 'replace') {
-    studio().assignSubject(drop.id, subject);
+    replaceSubject({ clipId: drop.id, subject });
     studio().select('clip', drop.id);
   }
 }

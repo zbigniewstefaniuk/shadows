@@ -11,7 +11,7 @@ import { fromV2, sanitize } from '../model/project.ts';
 import { freeName } from '../model/project-list.ts';
 import { sampleProject } from '../model/sample-project.ts';
 import type { Section, SongMap } from '../model/song.ts';
-import type { Project, ProjectMeta } from '../model/types.ts';
+import type { MediaItem, Project, ProjectMeta } from '../model/types.ts';
 import { createProject, type ProjectList } from '../server/projects.ts';
 
 type LegacyFilm = keyof typeof LEGACY_FILMS;
@@ -70,27 +70,32 @@ function parsed(raw: string): unknown {
   }
 }
 
-async function projectOfSave(save: BrowserSave, meta: ProjectMeta, mediaIds: string[], sectionsOf: SectionsOf) {
+async function projectOfSave(
+  save: BrowserSave,
+  meta: ProjectMeta,
+  media: readonly MediaItem[],
+  sectionsOf: SectionsOf,
+) {
   const data = parsed(save.raw);
-  if (!save.studio2) return typeof data === 'object' && data ? sanitize({ ...data, meta }, mediaIds) : null;
+  if (!save.studio2) return typeof data === 'object' && data ? sanitize({ ...data, meta }, media) : null;
   const sections = await sectionsOf(meta.songId);
   const rebuilt = sections && fromV2(data, meta, sections);
-  return rebuilt && sanitize(rebuilt, mediaIds);
+  return rebuilt && sanitize(rebuilt, media);
 }
 
-function fileProject(data: object, mediaIds: string[]): Project | null {
-  if ('meta' in data) return sanitize(data, mediaIds);
+function fileProject(data: object, media: readonly MediaItem[]): Project | null {
+  if ('meta' in data) return sanitize(data, media);
   const variant = 'variant' in data && typeof data.variant === 'string' ? data.variant : '';
-  return sanitize({ ...data, meta: legacyMeta(isLegacyFilm(variant) ? variant : 'wyhi') }, mediaIds);
+  return sanitize({ ...data, meta: legacyMeta(isLegacyFilm(variant) ? variant : 'wyhi') }, media);
 }
 
-function projectFromFile(data: unknown, mediaIds: string[], taken: ReadonlySet<string>): Project | null {
-  const project = typeof data === 'object' && data !== null ? fileProject(data, mediaIds) : null;
+function projectFromFile(data: unknown, media: readonly MediaItem[], taken: ReadonlySet<string>): Project | null {
+  const project = typeof data === 'object' && data !== null ? fileProject(data, media) : null;
   return project && { ...project, meta: { ...project.meta, name: freeName([project.meta.name], taken) } };
 }
 
-export async function importProjectFile(file: File, mediaIds: string[], names: string[]): Promise<string> {
-  const project = projectFromFile(parsed(await file.text()), mediaIds, new Set(names));
+export async function importProjectFile(file: File, media: readonly MediaItem[], names: string[]): Promise<string> {
+  const project = projectFromFile(parsed(await file.text()), media, new Set(names));
   if (!project) throw new Error(`${file.name} is damaged, or it is not a studio project`);
   return createProject(project, []);
 }
@@ -98,7 +103,7 @@ export async function importProjectFile(file: File, mediaIds: string[], names: s
 export async function importBrowserSaves(
   list: ProjectList,
   songs: SongMap[],
-  mediaIds: string[],
+  media: readonly MediaItem[],
   sectionsOf: SectionsOf,
 ): Promise<string[]> {
   const imported = new Set(list.imported);
@@ -114,7 +119,7 @@ export async function importBrowserSaves(
       .filter(Boolean)
       .join(' · ');
     const name = freeName([base, `${base} · ${browserLabel()}`], taken);
-    const project = await projectOfSave(save, { ...film, name, songId }, mediaIds, sectionsOf);
+    const project = await projectOfSave(save, { ...film, name, songId }, media, sectionsOf);
     if (!project) continue;
     await createProject(project, [source]);
     taken.add(name);

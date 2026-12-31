@@ -64,7 +64,7 @@ export const isShapeSubject = (subject: string): boolean => {
   return subject === NEBULA_SUBJECT || (element !== null && element.kind !== 'logoPhoto');
 };
 
-function mediaIdsOf(subject: string): string[] {
+export function mediaIdsOf(subject: string): string[] {
   if (subject === NEBULA_SUBJECT) return [];
   const element = elementOf(subject);
   if (!element) return [subject];

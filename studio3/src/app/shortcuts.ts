@@ -83,6 +83,7 @@ function plainShortcut({ e, k, studio, play, proj, keyIds }: Press): ShortcutAct
       if (t != null) seek(t);
     };
   if (e.code === 'Escape' && studio.view.cinema) return () => studio.setView({ cinema: false });
+  if (e.code === 'Escape' && studio.view.picking) return () => studio.setView({ picking: null });
   if (e.code === 'Escape' && studio.view.tool === 'cut') return () => studio.setView({ tool: 'select' });
   if (e.code === 'Escape' && keyIds.length) return () => studio.selectKeys([], null);
   if (e.code === 'Space') return () => setPlaying(!play.playing);

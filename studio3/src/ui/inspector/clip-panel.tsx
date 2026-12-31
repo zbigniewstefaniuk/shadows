@@ -13,6 +13,7 @@ import { VideoTrimSection } from './video-trim.tsx';
 import { CameraTargets } from './camera-targets.tsx';
 import { ClipSoundSection } from './clip-sound-section.tsx';
 import { OwnSettingsSection } from './own-settings-section.tsx';
+import { PictureSection } from './picture-section.tsx';
 import { RaySceneSection } from './ray-scene-section.tsx';
 import { TransitionSection } from './transition-section.tsx';
 
@@ -28,6 +29,10 @@ export function ClipPanel() {
   const video = media.find(m => m.id === clip.subject && m.type === 'video');
   return (
     <>
+      <PictureSection clip={clip} />
+      {video && <ClipSoundSection clip={clip} item={video} />}
+      {video && <VideoTrimSection key={`trim ${id}`} clip={clip} item={video} />}
+      <RaySceneSection clip={clip} />
       <Section
         title="Clip"
         remember="clip"
@@ -37,13 +42,15 @@ export function ClipPanel() {
           </span>
         }
       >
-        <SubjectPicker
-          key={id}
-          label="On screen"
-          subject={clip.subject}
-          offers={['photo', 'video']}
-          onChange={subject => setClip(id, { subject })}
-        />
+        {clip.rayScene && (
+          <SubjectPicker
+            key={id}
+            label="On screen"
+            subject={clip.subject}
+            mediaLabel="Photo or video"
+            onChange={subject => setClip(id, { subject })}
+          />
+        )}
         {!flying && hasParticles && (
           <div className="row">
             <div className="lab static">Camera</div>
@@ -79,9 +86,6 @@ export function ClipPanel() {
         </div>
       </Section>
       {flying && <CameraTargets key={id} clip={clip} />}
-      {video && <ClipSoundSection clip={clip} item={video} />}
-      {video && <VideoTrimSection key={id} clip={clip} item={video} />}
-      <RaySceneSection clip={clip} />
       <TransitionSection clip={clip} />
       {hasParticles && <MotionSection clip={clip} />}
       <OwnSettingsSection clip={clip} />

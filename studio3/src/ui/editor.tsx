@@ -12,7 +12,9 @@ import { playState, studio, useProject, useStudio } from '../store.ts';
 import { useKeyboard } from './controls/use-keyboard.ts';
 import Inspector from './inspector.tsx';
 import Library from './library.tsx';
+import { PictureBrowser } from './picture-browser/picture-browser.tsx';
 import { OtherWindowDialog } from './other-window-dialog.tsx';
+import { Storyboard } from './storyboard/storyboard.tsx';
 import Timeline from './timeline.tsx';
 import Toolbar from './toolbar.tsx';
 import Viewer from './viewer.tsx';
@@ -31,6 +33,8 @@ export function Editor() {
   const showLibrary = useStudio(s => s.view.showLibrary);
   const showInspector = useStudio(s => s.view.showInspector);
   const cinema = useStudio(s => !!s.view.cinema);
+  const isPicking = useStudio(s => s.view.picking !== null);
+  const filmView = useStudio(s => s.view.filmView);
   const timelineHeight = useStudio(s => s.view.tlh);
   return (
     <div
@@ -51,8 +55,13 @@ export function Editor() {
         </PanelGuard>
       )}
       <PanelGuard name="The timeline" className="timeline">
-        <Timeline />
+        {filmView === 'storyboard' ? <Storyboard /> : <Timeline />}
       </PanelGuard>
+      {isPicking && (
+        <PanelGuard name="The picture browser" className="picture-browser">
+          <PictureBrowser />
+        </PanelGuard>
+      )}
       <ShortcutSheet />
       <Outlet />
       {saveState === 'conflict' && <OtherWindowDialog />}

@@ -1,7 +1,7 @@
 import { Dialog } from '@base-ui/react/dialog';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { clipsUsing, otherUsesQuery, type MediaUse } from '../../app/media-uses.ts';
+import { countClipsUsing, otherUsesQuery, type MediaUse } from '../../app/media-uses.ts';
 import type { MediaItem } from '../../model/types.ts';
 import { removeMedia, renameMedia } from '../../server/media.ts';
 import { studio, useProject } from '../../store.ts';
@@ -96,12 +96,13 @@ function RemoveMedia({ items, onClose }: { items: MediaItem[]; onClose: () => vo
 }
 
 function MediaUses({ mediaIds }: { mediaIds: string[] }) {
-  const { meta, clips } = useProject(p => p);
+  const project = useProject(p => p);
+  const { meta } = project;
   const others = useQuery(otherUsesQuery(mediaIds, meta.id));
   const here: MediaUse = {
     projectId: meta.id,
     name: `${meta.name} (open now)`,
-    clipCount: clipsUsing(clips, mediaIds),
+    clipCount: countClipsUsing(project, mediaIds),
   };
   const uses = [here, ...(others.data ?? [])].filter(use => use.clipCount > 0);
   return (

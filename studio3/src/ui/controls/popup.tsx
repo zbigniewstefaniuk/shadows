@@ -1,5 +1,5 @@
 import { Select } from '@base-ui/react/select';
-import { Check } from './icons.tsx';
+import { Check, PopupArrows } from './icons.tsx';
 
 type PopupOption = string | { label: string };
 type PopupGroup = readonly [label: string, options: Record<string, PopupOption>];
@@ -42,9 +42,7 @@ export function Popup<T extends string>({
       <Select.Trigger className="pop">
         <Select.Value className="pop-val" />
         <Select.Icon className="pop-icon">
-          <svg viewBox="0 0 8 12">
-            <path d="M1 4l3-3 3 3M1 8l3 3 3-3" />
-          </svg>
+          <PopupArrows />
         </Select.Icon>
       </Select.Trigger>
       <Select.Portal>

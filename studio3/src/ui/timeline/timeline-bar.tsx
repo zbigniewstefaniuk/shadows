@@ -8,6 +8,7 @@ import { animatedPaths, paramLabel } from './labels.ts';
 import { useAxis } from './timeline-context.ts';
 import { useGraphPath, useSelectedKeyIds } from './use-timeline-state.ts';
 import { allClips } from '../../model/layers.ts';
+import { FilmViewSwitch } from '../film-view-switch.tsx';
 import { HearingControl } from '../hearing-control.tsx';
 import { useSoundsOf } from '../use-clip-sound.ts';
 import { splitAtPlayhead, toggleSnap } from '../../app/shortcuts.ts';
@@ -16,6 +17,8 @@ import { MAX_PX_PER_BAR } from '../../constants.ts';
 export function TimelineBar() {
   return (
     <div className="tl-bar">
+      <FilmViewSwitch />
+      <span className="tl-div" />
       <SnapControls />
       <span className="tl-div" />
       <CutControls />

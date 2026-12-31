@@ -80,7 +80,7 @@ function HomeActions() {
     mutationFn: (file: File) =>
       importProjectFile(
         file,
-        media.map(item => item.id),
+        media,
         projects.map(project => project.name),
       ),
     onSuccess: async projectId => {

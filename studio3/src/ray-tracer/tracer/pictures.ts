@@ -1,4 +1,4 @@
-import { FRAME_RATE, VIDEO_ENDINGS, VIDEO_SEEK_MARGIN } from '../constants.ts';
+import { FRAME_RATE, MEDIA_WAIT_MS, VIDEO_ENDINGS, VIDEO_SEEK_MARGIN } from '../constants.ts';
 import type { ClipCut } from '../film/types.ts';
 import { setSampling } from './gl.ts';
 
@@ -24,8 +24,17 @@ function uploadPicture(gl: WebGL2RenderingContext, texture: WebGLTexture, source
 
 function once(video: HTMLVideoElement, event: 'loadeddata' | 'seeked', address: string): Promise<void> {
   return new Promise((resolve, reject) => {
-    video.addEventListener(event, () => resolve(), { once: true });
-    video.addEventListener('error', () => reject(new Error(`The video ${address} cannot be read`)), { once: true });
+    const waiting = new AbortController();
+    const { signal } = waiting;
+    const finish = (end: () => void) => () => {
+      clearTimeout(timer);
+      waiting.abort();
+      end();
+    };
+    const fail = (reason: string) => finish(() => reject(new Error(`The video ${address} ${reason}`)));
+    const timer = setTimeout(fail('took too long to load'), MEDIA_WAIT_MS);
+    video.addEventListener(event, finish(resolve), { signal });
+    video.addEventListener('error', fail('cannot be read'), { signal });
   });
 }
 
@@ -35,7 +44,13 @@ async function openVideo(gl: WebGL2RenderingContext, address: string, layers: nu
   video.preload = 'auto';
   const loaded = once(video, 'loadeddata', address);
   video.src = address;
-  await loaded;
+  try {
+    await loaded;
+  } catch (error) {
+    video.removeAttribute('src');
+    video.load();
+    throw error;
+  }
   const texture = gl.createTexture();
   const lastSecond = video.duration - 1 / FRAME_RATE;
   let shown = -1;
@@ -61,13 +76,13 @@ function stackOf(info: unknown): number {
 }
 
 async function openDeepVideo(gl: WebGL2RenderingContext, { name, depth }: DeepCut): Promise<Picture> {
-  const response = await fetch(`${depth}.json`);
+  const response = await fetch(`${depth}.json`, { signal: AbortSignal.timeout(MEDIA_WAIT_MS) });
   if (!response.ok) return openVideo(gl, name, COLOR_ONLY);
   return openVideo(gl, `${depth}.mp4`, stackOf(await response.json()));
 }
 
 export async function loadPhoto(address: string): Promise<ImageBitmap> {
-  const response = await fetch(address);
+  const response = await fetch(address, { signal: AbortSignal.timeout(MEDIA_WAIT_MS) });
   if (!response.ok) throw new Error(`The photo ${address} cannot be read`);
   return createImageBitmap(await response.blob());
 }

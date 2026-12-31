@@ -29,6 +29,7 @@ import { LANE_HEIGHT, TIMELINE_LEFT, TIMELINE_PADDING } from '../constants.ts';
 
 export default function Timeline() {
   const zoom = useStudio(s => s.view.pxPerBar);
+  const isPicking = useStudio(s => s.view.picking !== null);
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuEntry[] } | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const bodyWidth = useElementWidth(bodyRef, 1000);
@@ -49,7 +50,7 @@ export default function Timeline() {
   return (
     <TimelineContext value={{ bodyRef, axisRef, scrollRef, scrub, openMenu }}>
       <AxisContext value={{ axis, fitPxPerBar, viewWidth: bodyWidth }}>
-        <div className="timeline">
+        <div className="timeline" inert={isPicking}>
           <ResizeHandle />
           <TimelineBar />
           <div className="tl-body" ref={bodyRef}>

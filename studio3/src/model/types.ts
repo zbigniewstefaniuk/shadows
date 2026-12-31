@@ -419,6 +419,8 @@ export interface MediaItem {
   rgbd?: boolean;
   figure?: string;
   figureName?: string;
+  fine?: string[];
+  replaces?: string[];
 }
 export type JobState = 'queued' | 'running' | 'ready' | 'error';
 export type Jobs = Record<string, JobState>;

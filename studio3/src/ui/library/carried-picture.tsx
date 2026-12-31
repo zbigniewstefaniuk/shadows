@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { MediaItem } from '../../model/types.ts';
+import { stillOf } from '../../server/media.ts';
 import type { ClientPoint } from '../timeline/layout.ts';
 
 export function CarriedPicture({ item }: { item: MediaItem }) {
@@ -14,7 +15,7 @@ export function CarriedPicture({ item }: { item: MediaItem }) {
     pointer &&
     createPortal(
       <div className="carried" style={{ left: pointer.clientX, top: pointer.clientY }}>
-        {item.type === 'photo' && <img src={'/' + item.src} alt="" />}
+        <img src={stillOf(item)} alt="" />
         <span>{item.label}</span>
       </div>,
       document.body,

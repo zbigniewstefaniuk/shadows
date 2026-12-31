@@ -27,6 +27,12 @@ export const Icon = ({ d, size = 16, style }: { d: string; size?: number; style?
   </svg>
 );
 
+export const PopupArrows = () => (
+  <svg viewBox="0 0 8 12">
+    <path d="M1 4l3-3 3 3M1 8l3 3 3-3" />
+  </svg>
+);
+
 export const Check = () => (
   <svg viewBox="0 0 12 12" className="chk">
     <path d="M2 6.5l2.5 2.5L10 3.5" />

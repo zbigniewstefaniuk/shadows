@@ -19,6 +19,7 @@ import traceback
 import typing
 import urllib.parse
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 APP_NAME = "Particle Studio"
@@ -41,9 +42,30 @@ LIBRARY_ID = re.compile(r"^[a-z0-9][a-z0-9_\-]{0,40}$")
 DEFAULT_BEATS_PER_BAR = 4
 MAX_BEATS_PER_BAR = 12
 RENDER_FOLDER = "movie-"
+STILL_ENDING = "_still.jpg"
+STILL_URL = re.compile(r"/assets/media/([A-Za-z0-9_\-]+)" + re.escape(STILL_ENDING) + "$")
+STILL_SIZE = 640
+STILL_FRAMES_COMPARED = 100
+STILL_TIMEOUT_S = 30
+LOOK_CELLS = 16
+LOOK_ALIKE = 5
+LOOK_SAME_LENGTH_S = 0.5
+LOOK_SAME_SHAPE = 0.03
+LOOK_VIDEO_AT = (0.2, 0.5, 0.8)
+LOOK_WORKERS = 2
+LOOK_TIMEOUT_S = 30
+FRAME_WHITE = 235
+FRAME_WHITE_SHARE = 0.97
+FRAME_ENDS_SHARE = 0.5
+FRAME_SOFT_PX = 3
+FRAME_MAX_PART = 3
+WHITE_PIXELS = bytes(level >= FRAME_WHITE for level in range(256))
+CROPPED_ENDING = "_cropped.jpg"
+FINE_AS_IT_IS = re.compile(r"^(name|frame|twin:[A-Za-z0-9_\-]+)$")
 RENDER_IDLE_S = 600
 MAX_FRAME_BYTES = 30_000_000
 CHUNK = 1 << 20
+OPEN_RANGE_BYTES = 1 << 20
 MAX_JSON = 4 << 20
 SLUG_LENGTH = 32
 PROJECT_VERSION = 3
@@ -137,6 +159,13 @@ def write_media(media: list[dict]) -> None:
     write_json_atomic(MEDIA_JSON, media)
 
 
+def find_media(media: list[dict], mid: object) -> dict:
+    e = next((x for x in media if x.get("id") == mid), None)
+    if not e:
+        raise HttpError(404, "no such media")
+    return e
+
+
 def flat_depth_png(path: str, v: int = 128) -> None:
     w = h = 4
     raw = b"".join(b"\x00" + bytes([v]) * w for _ in range(h))
@@ -155,7 +184,7 @@ def flat_depth_png(path: str, v: int = 128) -> None:
 
 MADE_FROM = (
     r"(_depth\.png|_depthL\.png|_geo\.json|_person\.png|_labels\.png|_rgbd\.mp4|_rgbd\.json|_rgbdp\.mp4|_rgbdp\.json"
-    r"|_fgL\.png|_bgL\.png|_fg\.jpg|_plate\.jpg|\.[A-Za-z0-9]+)$"
+    r"|_fgL\.png|_bgL\.png|_fg\.jpg|_plate\.jpg|_still\.jpg|_cropped\.jpg|\.[A-Za-z0-9]+)$"
 )
 
 
@@ -173,6 +202,167 @@ def rgbd_base(e: dict) -> str:
 
 def public(media: list[dict]) -> list[dict]:
     return [dict(e, rgbd=os.path.isfile(rgbd_base(e) + "_rgbd.json")) if e.get("type") == "video" else e for e in media]
+
+
+def make_still(mid: str) -> None:
+    with LOCK:
+        e = next((x for x in read_media() if x.get("id") == mid), None)
+    if not e:
+        return
+    source = os.path.join(ROOT, e["src"])
+    still = os.path.join(MEDIA_DIR, mid + STILL_ENDING)
+    part = f"{still}.{secrets.token_hex(4)}.part"
+    best_frame = f"thumbnail=n={STILL_FRAMES_COMPARED}," if e["type"] == "video" else ""
+    shape = f"scale={STILL_SIZE}:{STILL_SIZE}:force_original_aspect_ratio=decrease:force_divisible_by=2"
+    try:
+        run(
+            ffmpeg("-i", source, "-vf", best_frame + shape, "-frames:v", "1", "-q:v", "4", "-f", "mjpeg", part),
+            STILL_TIMEOUT_S,
+        )
+        if os.path.getsize(part) > 0:
+            os.replace(part, still)
+    except (OSError, subprocess.TimeoutExpired) as problem:
+        print("no still for", mid, problem, flush=True)
+    finally:
+        remove_quietly(part)
+
+
+class Gray(typing.NamedTuple):
+    width: int
+    height: int
+    pixels: bytes
+
+
+class Crop(typing.NamedTuple):
+    x: int
+    y: int
+    width: int
+    height: int
+
+
+@dataclass(frozen=True)
+class Look:
+    width: int
+    height: int
+    size: int
+    inside: Crop
+    framed: bool
+    picture: bytes
+
+
+LOOKS: dict[tuple[str, int, int], Look | None] = {}
+
+
+def gray_picture(path: str, at: float) -> Gray | None:
+    seek = ["-ss", f"{at:.2f}"] if at else []
+    one_picture = ["-frames:v", "1", "-pix_fmt", "gray", "-c:v", "pgm", "-f", "image2pipe", "-"]
+    shown = subprocess.run(
+        ffmpeg(*seek, "-i", path, *one_picture), capture_output=True, timeout=LOOK_TIMEOUT_S, check=False
+    ).stdout
+    if not shown:
+        return None
+    _format, size, _brightest, pixels = shown.split(b"\n", 3)
+    width, height = map(int, size.split())
+    return Gray(width, height, pixels)
+
+
+def white_edge(white_share: typing.Callable[[int], float], length: int) -> int:
+    edge = next((n for n in range(length // FRAME_MAX_PART) if white_share(n) < FRAME_WHITE_SHARE), 0)
+    ends_sharply = edge > 0 and white_share(edge + FRAME_SOFT_PX) < FRAME_ENDS_SHARE
+    return edge + FRAME_SOFT_PX if ends_sharply else 0
+
+
+def inside_of_frame(gray: Gray) -> Crop:
+    width, height, pixels = gray
+    white = pixels.translate(WHITE_PIXELS)
+
+    def row(y: int) -> float:
+        return white.count(1, y * width, (y + 1) * width) / width
+
+    top, bottom = white_edge(row, height), white_edge(lambda n: row(height - 1 - n), height)
+    middle = white[top * width : (height - bottom) * width]
+
+    def column(x: int) -> float:
+        return middle[x::width].count(1) / (height - top - bottom)
+
+    left, right = white_edge(column, width), white_edge(lambda n: column(width - 1 - n), width)
+    has_frame = (top and bottom) or (left and right)
+    return Crop(left, top, width - left - right, height - top - bottom) if has_frame else Crop(0, 0, width, height)
+
+
+def shrunk(gray: Gray, inside: Crop) -> bytes:
+    columns = [inside.x + inside.width * n // LOOK_CELLS for n in range(LOOK_CELLS + 1)]
+    rows = [inside.y + inside.height * n // LOOK_CELLS for n in range(LOOK_CELLS + 1)]
+    return bytes(
+        sum(sum(gray.pixels[y * gray.width + left : y * gray.width + right]) for y in range(top, bottom))
+        // max(1, (right - left) * (bottom - top))
+        for top, bottom in itertools.pairwise(rows)
+        for left, right in itertools.pairwise(columns)
+    )
+
+
+def look_at(path: str, e: dict) -> Look | None:
+    is_video = e["type"] == "video"
+    moments = [float(e.get("duration") or 0) * part for part in LOOK_VIDEO_AT] if is_video else [0.0]
+    shots = [shot for at in moments if (shot := gray_picture(path, at))]
+    if not shots:
+        return None
+    first = shots[0]
+    whole = Crop(0, 0, first.width, first.height)
+    inside = whole if is_video else inside_of_frame(first)
+    picture = b"".join(shrunk(shot, inside) for shot in shots)
+    return Look(first.width, first.height, os.path.getsize(path), inside, inside != whole, picture)
+
+
+def look_of(e: dict) -> Look | None:
+    path = os.path.join(ROOT, e["src"])
+    if not os.path.isfile(path):
+        return None
+    file = os.stat(path)
+    key = (path, file.st_size, file.st_mtime_ns)
+    if key not in LOOKS:
+        LOOKS[key] = look_at(path, e)
+    return LOOKS[key]
+
+
+def show_the_same(a: dict, look_a: Look, b: dict, look_b: Look) -> bool:
+    if a["type"] != b["type"] or len(look_a.picture) != len(look_b.picture):
+        return False
+    if f"twin:{a['id']}" in b.get("fine", []) or f"twin:{b['id']}" in a.get("fine", []):
+        return False
+    if abs(a.get("duration", 0) - b.get("duration", 0)) > LOOK_SAME_LENGTH_S:
+        return False
+    shape_a, shape_b = (look.inside.width / look.inside.height for look in (look_a, look_b))
+    if abs(shape_a / shape_b - 1) > LOOK_SAME_SHAPE:
+        return False
+    difference = sum(abs(x - y) for x, y in zip(look_a.picture, look_b.picture, strict=True))
+    return difference <= LOOK_ALIKE * len(look_a.picture)
+
+
+def find_faults(media: list[dict]) -> list[dict]:
+    with ThreadPoolExecutor(LOOK_WORKERS) as workers:
+        looks = list(zip(media, workers.map(look_of, media), strict=True))
+    faults = [{"kind": "unreadable", "id": e["id"]} for e, look in looks if not look]
+    readable = [(e, look) for e, look in looks if look]
+    best_first = sorted(
+        readable,
+        key=lambda seen: ("figure" in seen[0], not seen[1].framed, seen[1].width * seen[1].height, seen[1].size),
+        reverse=True,
+    )
+
+    def facts(e: dict, look: Look) -> dict:
+        return {"id": e["id"], "width": look.width, "height": look.height, "bytes": look.size, "framed": look.framed}
+
+    kept: list[tuple[dict, Look]] = []
+    for e, look in best_first:
+        twin = next((other for other in kept if show_the_same(*other, e, look)), None)
+        if twin:
+            faults.append({"kind": "twin", "drop": facts(e, look), "keep": facts(*twin)})
+            continue
+        kept.append((e, look))
+        if look.framed and "frame" not in e.get("fine", []):
+            faults.append({"kind": "frame", "id": e["id"]})
+    return faults
 
 
 def probe_duration(path: str) -> float:
@@ -935,12 +1125,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self._range = None
         self._cache = "no-store"
         path = self.translate_path(self.path)
+        url = urllib.parse.urlsplit(self.path).path
+        if (still := STILL_URL.match(url)) and not os.path.isfile(path):
+            make_still(still.group(1))
         try:
             f = open(path, "rb")
         except OSError:
             self.send_error(404, "File not found")
             return None
-        url = urllib.parse.urlsplit(self.path).path
         if url.startswith(f"/{BUILT_DIR}/"):
             self._cache = "public, max-age=31536000, immutable"
         elif not url.startswith(("/frames/", "/renders/")):
@@ -992,7 +1184,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             start, end = max(0, size - int(m.group(2))), size - 1
         else:
             start = int(m.group(1))
-            end = min(int(m.group(2)) if m.group(2) else size - 1, size - 1)
+            end = min(int(m.group(2)) if m.group(2) else start + OPEN_RANGE_BYTES - 1, size - 1)
         return "unsatisfiable" if start >= size or start > end else (start, end)
 
     def copyfile(self, source, outputfile):
@@ -1014,6 +1206,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 def get_media(h: Handler):
     with LOCK:
         return 200, public(read_media())
+
+
+def get_media_faults(h: Handler):
+    with LOCK:
+        media = read_media()
+    return 200, find_faults(media)
 
 
 def get_jobs(h: Handler):
@@ -1112,37 +1310,96 @@ def patch_media(h: Handler, mid: str):
     body = h.read_json()
     with LOCK:
         media = read_media()
-        e = next((x for x in media if x.get("id") == mid), None)
-        if not e:
-            raise HttpError(404, "no such media")
+        e = find_media(media, mid)
         if isinstance(body.get("label"), str) and body["label"].strip():
             e["label"] = body["label"].strip()[:80]
         for k in ("fx", "fy"):
             v = body.get(k)
             if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v):
                 e[k] = max(0.0, min(1.0, float(v)))
+        fine = body.get("fine")
+        if isinstance(fine, str) and FINE_AS_IT_IS.match(fine):
+            e["fine"] = sorted({*e.get("fine", []), fine})
         write_media(media)
         return 200, {"media": public(media)}
+
+
+def take_out(media: list[dict], mid: str) -> list[dict]:
+    trash_files(mid)
+    left = [x for x in media if x.get("id") != mid]
+    write_media(left)
+    if JOBS.get(mid) in ("ready", "error"):
+        JOBS.pop(mid, None)
+    return left
 
 
 def delete_media(h: Handler, mid: str):
     with LOCK:
         media = read_media()
-        if not any(x.get("id") == mid for x in media):
-            raise HttpError(404, "no such media")
-        trash_files(mid)
-        media = [x for x in media if x.get("id") != mid]
-        write_media(media)
-        if JOBS.get(mid) in ("ready", "error"):
-            JOBS.pop(mid, None)
-        return 200, {"media": public(media)}
+        find_media(media, mid)
+        return 200, {"media": public(take_out(media, mid))}
+
+
+def post_media_merge(h: Handler, mid: str):
+    into = h.read_json().get("into")
+    if into == mid:
+        raise HttpError(400, "a file cannot replace itself")
+    with LOCK:
+        media = read_media()
+        dropped, kept = find_media(media, mid), find_media(media, into)
+        kept["replaces"] = [*kept.get("replaces", []), mid, *dropped.get("replaces", [])]
+        return 200, {"media": public(take_out(media, mid))}
+
+
+def post_media_crop(h: Handler, mid: str):
+    with LOCK:
+        e = find_media(read_media(), mid)
+    if JOBS.get(mid) in ("queued", "running"):
+        raise HttpError(409, "its AI depth is still being made")
+    look = look_of(e)
+    if not look or not look.framed:
+        raise HttpError(409, "it has no white frame")
+    x, y, width, height = look.inside
+    cropped = os.path.join(MEDIA_DIR, mid + CROPPED_ENDING)
+    part = f"{cropped}.{secrets.token_hex(4)}.part"
+    try:
+        run(
+            ffmpeg(
+                "-i",
+                os.path.join(ROOT, e["src"]),
+                "-vf",
+                f"crop={width}:{height}:{x}:{y}",
+                "-frames:v",
+                "1",
+                "-q:v",
+                "2",
+                "-f",
+                "mjpeg",
+                part,
+            ),
+            LOOK_TIMEOUT_S,
+        )
+        if not os.path.isfile(part) or os.path.getsize(part) == 0:
+            raise HttpError(500, "the picture could not be cropped")
+        with LOCK:
+            media = read_media()
+            e = find_media(media, mid)
+            trash_files(mid)
+            os.replace(part, cropped)
+            flat_depth_png(os.path.join(MEDIA_DIR, mid + "_depth.png"))
+            e["src"] = f"assets/media/{mid}{CROPPED_ENDING}"
+            e["fx"] = max(0.0, min(1.0, (e.get("fx", 0.5) * look.width - x) / width))
+            e["fy"] = max(0.0, min(1.0, (e.get("fy", 0.5) * look.height - y) / height))
+            write_media(media)
+    finally:
+        remove_quietly(part)
+    queue_depth(e)
+    return 200, {"media": public(media)}
 
 
 def post_media_depth(h: Handler, mid: str):
     with LOCK:
-        e = next((x for x in read_media() if x.get("id") == mid), None)
-    if not e:
-        raise HttpError(404, "no such media")
+        e = find_media(read_media(), mid)
     if JOBS.get(mid) in ("queued", "running"):
         raise HttpError(409, "already being generated")
     if not os.path.isfile(os.path.join(ROOT, e["src"])):
@@ -1334,6 +1591,7 @@ ROUTES = [
     (m, re.compile(p + "$"), fn)
     for m, p, fn in [
         ("GET", r"/api/media", get_media),
+        ("GET", r"/api/media/faults", get_media_faults),
         ("GET", r"/api/jobs", get_jobs),
         ("GET", r"/api/songs", get_songs),
         ("PUT", r"/frames/(\d{5})\.jpg", put_frame),
@@ -1345,6 +1603,8 @@ ROUTES = [
         ("PATCH", rf"/api/media/{MEDIA_ID}", patch_media),
         ("DELETE", rf"/api/media/{MEDIA_ID}", delete_media),
         ("POST", rf"/api/media/{MEDIA_ID}/depth", post_media_depth),
+        ("POST", rf"/api/media/{MEDIA_ID}/merge", post_media_merge),
+        ("POST", rf"/api/media/{MEDIA_ID}/crop", post_media_crop),
         ("POST", r"/api/songs/upload", post_song_upload),
         ("PUT", rf"/api/songs/{LIBRARY_SLUG}", put_song),
         ("POST", rf"/api/songs/{LIBRARY_SLUG}/detect", post_song_detect),

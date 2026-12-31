@@ -16,6 +16,7 @@ import {
 import { useStudio, usePlay, type PlayState } from './store.ts';
 import { DUR, SONG, barT, clamp, fadeOutGain, fadeOutSpan, tBar } from './model/song.ts';
 import { allClips } from './model/layers.ts';
+import { standInsOf } from './model/media-ids.ts';
 import type { Clip, Format, MediaItem, Project } from './model/types.ts';
 import { formatPreset } from './model/project.ts';
 import { isElementSubject, usesMedia } from './model/elements.ts';
@@ -23,28 +24,11 @@ import { queryClient } from './server/client.ts';
 import { mediaNow, mediaQuery } from './server/media.ts';
 import { startFrameUploads } from './server/frame-uploads.ts';
 import { request, send, withJson } from './server/request.ts';
-import { errMsg } from './util.ts';
+import { errMsg, even } from './util.ts';
 import { hearClip, hushClip } from './clip-sound.ts';
 import { sceneFilmAt } from './ray-scene-film.ts';
-import {
-  dropOldFrames,
-  nextFrameToStore,
-  pictureOf,
-  planFilm,
-  storedPictureAt,
-  storeFrame,
-} from './ray-scene-frames.ts';
-import {
-  forgetRefined,
-  isPrepared,
-  isRefined,
-  prepareWorlds,
-  refineScene,
-  type SceneView,
-  traceFully,
-  traceQuietly,
-  traceRoughly,
-} from './ray-scene-tracer.ts';
+import { isPrepared, prepareWorlds, traceFully } from './ray-scene-tracer.ts';
+import { followHands, noteWork, previewScene } from './scene-preview.ts';
 import { followDepthJobs } from './app/depth-jobs.ts';
 import { notices, reportProblem } from './app/notices.ts';
 import {
@@ -55,11 +39,12 @@ import {
   MAX_PARTICLES,
   PARTICLES_PER_QUALITY,
   PHONE_FORMAT,
+  PREVIEW_FRAME_GAP_MS,
   QUICK_CHECK_PARTICLES,
-  RAY_PREVIEW,
   RAY_SAMPLES,
   PRORES_BYTES_PER_PHONE_FRAME,
   REFINE_MS,
+  SCENE_PROBLEM,
   SERVER,
   STILL_JPEG_QUALITY,
   VIDEO_SEEK_TIMEOUT_MS,
@@ -168,9 +153,7 @@ export const runtime: Runtime = {
 };
 
 const SONG_PROBLEM = 'The song cannot be played';
-const SCENE_PROBLEM = 'The 3D scene cannot be drawn';
 const currentFormat = (): Format => useStudio.getState().project?.format ?? PHONE_FORMAT;
-const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
 function previewSize(f: Format): [number, number] {
   const k = Math.sqrt((540 * 960) / (f.w * f.h));
   return [even(f.w * k), even(f.h * k)];
@@ -225,17 +208,6 @@ export function showPreviewIn(place: HTMLElement) {
   return () => runtime.canvas.remove();
 }
 
-let touchedAt = 0;
-function followHands() {
-  const touch = () => {
-    touchedAt = performance.now();
-  };
-  const watching = { capture: true, passive: true };
-  for (const action of ['wheel', 'scroll', 'pointerdown', 'keydown']) window.addEventListener(action, touch, watching);
-  window.addEventListener('pointermove', ({ buttons }) => buttons && touch(), watching);
-}
-const isAtWork = () => performance.now() < Math.max(runtime.interactUntil, touchedAt) + RAY_PREVIEW.storeAfterMs;
-
 function followMedia() {
   let known = mediaNow();
   new QueryObserver(queryClient, mediaQuery).subscribe(({ data: media = known }) => {
@@ -243,6 +215,8 @@ function followMedia() {
     const cameOrWent = [...onlyIn(media, known), ...onlyIn(known, media)];
     known = media;
     setMedia(media);
+    const standIns = standInsOf(media);
+    if (standIns.size) useStudio.getState().followMedia(standIns);
     if (cameOrWent.length) invalidateMedia(cameOrWent);
   });
 }
@@ -330,17 +304,26 @@ const invalidateMedia = (ids: string[]) => {
 };
 
 const markInteraction = () => {
+  noteWork();
   runtime.interactUntil = performance.now() + REFINE_MS;
   runtime.needDraw = true;
 };
-function loop() {
+let previewedAt = 0;
+function loop(now: number) {
+  const isDue = now - previewedAt >= PREVIEW_FRAME_GAP_MS;
+  if (isDue) {
+    previewedAt = now;
+    updatePreview();
+  }
+  requestAnimationFrame(loop);
+}
+function updatePreview() {
   const play = usePlay.getState();
   if (play.playing) followAudio(play, runtime.audio);
   const interacting = !play.playing && performance.now() < runtime.interactUntil;
   if (!interacting && runtime.draftShown) runtime.needDraw = true;
   if (runtime.canvas.isConnected && (play.playing || runtime.needDraw)) drawPreview(interacting);
-  if (runtime.canvas.isConnected && !runtime.rendering) void previewScene(play, interacting);
-  requestAnimationFrame(loop);
+  if (runtime.canvas.isConnected && !runtime.rendering) showSceneAt(play);
 }
 function followAudio(play: PlayState, audio: HTMLAudioElement) {
   const t = audio.currentTime;
@@ -415,63 +398,26 @@ async function traceSceneAt(t: number, samples: number) {
   const [width, height] = engine.size;
   await traceFully({ film, time: t, width, height }, samples, picture => engine.showScene(picture));
 }
-let sceneIsTracing = false;
-let sceneFailedFor: Compiled | null = null;
-const roughView = (view: SceneView): SceneView => {
-  const scale = view.film.shot.world === 'clip' ? 1 : RAY_PREVIEW.playingScale;
-  return { ...view, width: even(view.width * scale), height: even(view.height * scale) };
-};
-async function previewScene({ playing, t }: PlayState, interacting: boolean) {
+function showSceneAt({ playing, t }: PlayState) {
   const { engine, compiled } = runtime;
   if (!engine || !compiled) return;
-  const show = (picture: HTMLCanvasElement | ImageBitmap) => {
-    if (runtime.rendering) return;
-    if (!engine.hasScene) runtime.needDraw = true;
-    engine.showScene(picture);
-    if (!playing && !runtime.needDraw) finishFrame(engine, compiled, t);
-  };
-  const roughly = playing || interacting;
-  const isBeingEdited = performance.now() < runtime.interactUntil;
-  if (!isBeingEdited) planFilm(compiled, mediaNow());
-  const stored = roughly ? storedPictureAt(compiled, mediaNow(), t) : null;
-  if (stored) {
-    forgetRefined();
-    show(stored);
-    return;
-  }
-  if (sceneIsTracing || sceneFailedFor === compiled) return;
-  const film = sceneFilmAt(compiled, mediaNow(), t);
-  if (film && !isPrepared(film.shot.world)) return;
   const [width, height] = engine.size;
-  const view = film && { film, time: t, width, height };
-  const settled = !roughly && (!view || (engine.hasScene && isRefined(view)));
-  if (settled && isAtWork()) return;
-  sceneIsTracing = true;
-  try {
-    if (settled) while (canStoreFor(compiled, t) && (await storeNextFrame(compiled, t)));
-    else if (view) await (roughly ? traceRoughly(roughView(view), show) : refineScene(view, show));
-  } catch (e) {
-    sceneFailedFor = compiled;
-    engine.showScene(null);
-    reportProblem(SCENE_PROBLEM, errMsg(e));
-  }
-  sceneIsTracing = false;
-}
-const canStoreFor = (compiled: Compiled, t: number): boolean => {
-  const play = usePlay.getState();
-  const isUnchanged = runtime.compiled === compiled && play.t === t;
-  return isUnchanged && !runtime.rendering && !play.playing && !document.hidden && !isAtWork();
-};
-async function storeNextFrame(compiled: Compiled, t: number): Promise<boolean> {
-  const frame = nextFrameToStore(compiled, mediaNow(), t);
-  if (!frame) await dropOldFrames();
-  if (!frame || !isPrepared(frame.film.shot.world)) return false;
-  let picture: Promise<Blob> | null = null;
-  await traceQuietly(frame, RAY_PREVIEW.storedSamples, canvas => {
-    picture = pictureOf(canvas);
+  previewScene({
+    compiled,
+    media: mediaNow(),
+    time: t,
+    width,
+    height,
+    isPlaying: playing,
+    isBeingEdited: performance.now() < runtime.interactUntil,
+    hasScene: engine.hasScene,
+    show: picture => {
+      if (runtime.rendering) return;
+      if (engine.hasScene !== (picture !== null)) runtime.needDraw = true;
+      engine.showScene(picture);
+      if (!playing && !runtime.needDraw) finishFrame(engine, compiled, t);
+    },
   });
-  if (picture) await storeFrame(frame, picture);
-  return true;
 }
 
 let meterFrames = 0;

@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { useMedia } from '../../server/media.ts';
 import { NEBULA_SUBJECT } from '../../constants.ts';
 import { defaultElement, elementOf, elementSubject, ELEMENT_KINDS, ELEMENTS } from '../../model/elements.ts';
 import type { ClipElement, MediaItem } from '../../model/types.ts';
 import { Popup } from '../controls/popup.tsx';
+import { PictureRow } from './picture-button.tsx';
 
 export function particleOptions(subject: string, media: MediaItem[]): Record<string, string> {
   const current = elementOf(subject);
@@ -15,9 +15,6 @@ export function particleOptions(subject: string, media: MediaItem[]): Record<str
     ]),
   ]);
 }
-
-export const imageOptions = (media: MediaItem[]) =>
-  Object.fromEntries(media.filter(item => item.type === 'photo').map(item => [item.id, item.label]));
 
 const textStyle = { width: '100%', textAlign: 'left', fontFamily: 'var(--font)' } as const;
 
@@ -87,7 +84,6 @@ interface ElementFieldsProps {
 }
 
 export function ElementFields({ element, onChange }: ElementFieldsProps) {
-  const media = useMedia();
   const update = (next: ClipElement) => onChange(elementSubject(next));
   if (element.kind === 'empty') return null;
   if (element.kind === 'text')
@@ -110,23 +106,12 @@ export function ElementFields({ element, onChange }: ElementFieldsProps) {
         <p className="help">One line per row of text. The hot word glows in the accent colour.</p>
       </>
     );
-  const images = imageOptions(media);
   return (
     <>
-      <PickerRow
-        label="Logo image"
-        value={element.logo}
-        options={images}
-        onChange={logo => update({ ...element, logo })}
-      />
+      <PictureRow place="logo" mediaId={element.logo} />
       {element.kind === 'logoPhoto' && (
         <>
-          <PickerRow
-            label="Photo"
-            value={element.photo}
-            options={images}
-            onChange={photo => update({ ...element, photo })}
-          />
+          <PictureRow place="photo" mediaId={element.photo} />
           <p className="help">The photo shows through the black areas of the logo image.</p>
         </>
       )}

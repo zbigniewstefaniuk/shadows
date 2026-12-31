@@ -1,9 +1,6 @@
 import type { MediaItem } from '../../model/types.ts';
+import { stillOf } from '../../server/media.ts';
 
 export function Thumb({ item }: { item: MediaItem }) {
-  return item.type === 'photo' ? (
-    <img src={'/' + item.src} alt="" loading="lazy" />
-  ) : (
-    <video src={'/' + item.src + '#t=1'} muted preload="metadata" />
-  );
+  return <img src={stillOf(item)} alt="" loading="lazy" />;
 }

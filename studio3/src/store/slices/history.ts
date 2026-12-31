@@ -1,4 +1,6 @@
 import { produce } from 'immer';
+import { withStandIns } from '../../model/media-ids.ts';
+import type { Project } from '../../model/types.ts';
 import { ensureKeyIds, loaded } from '../helpers.ts';
 import { persist } from '../persistence.ts';
 import type { HistorySlice, StudioSlice } from '../types.ts';
@@ -45,6 +47,14 @@ export const historySlice: StudioSlice<HistorySlice> = (set, get) => {
       const p = state.future[0];
       set({ project: p, future: state.future.slice(1), past: [...state.past, proj()], lastTag: null });
       persist(p);
+    },
+    followMedia(standIns) {
+      const { project, past, future } = get();
+      if (!project) return;
+      const next = withStandIns(project, standIns);
+      const inHistory = (projects: Project[]) => projects.map(former => withStandIns(former, standIns));
+      set({ project: next, past: inHistory(past), future: inHistory(future) });
+      if (next !== project) persist(next);
     },
   };
 };

@@ -1,7 +1,7 @@
 import { Toast } from '@base-ui/react/toast';
 import type { SongMap } from '../model/song.ts';
 
-export type NoticeData = { kind: 'song-imported'; song: SongMap } | { kind: 'song-silent' };
+export type NoticeData = { kind: 'song-imported'; song: SongMap } | { kind: 'song-silent' } | { kind: 'media-untidy' };
 
 export const notices = Toast.createToastManager<NoticeData>();
 

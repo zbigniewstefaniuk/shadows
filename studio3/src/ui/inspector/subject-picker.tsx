@@ -1,44 +1,42 @@
+import { NEBULA_SUBJECT } from '../../constants.ts';
+import { elementOf } from '../../model/elements.ts';
 import { useMedia } from '../../server/media.ts';
-import { clipLabel, elementOf, missingMedia } from '../../model/elements.ts';
-import type { MediaItem } from '../../model/types.ts';
+import { studio } from '../../store.ts';
 import { Popup } from '../controls/popup.tsx';
 import { ElementFields, particleOptions } from './element-fields.tsx';
+import { LargePictureButton } from './picture-button.tsx';
 
-type MediaType = MediaItem['type'];
-
-const GROUP_LABELS: Record<MediaType, string> = { photo: 'Photos', video: 'Videos' };
-
-const mediaOptions = (media: MediaItem[], type: MediaType) =>
-  Object.fromEntries(media.filter(m => m.type === type).map(m => [m.id, `${m.id} · ${m.label}`]));
+const FROM_LIBRARY = 'library';
 
 interface SubjectPickerProps {
   label: string;
   subject: string;
-  offers: readonly MediaType[];
+  mediaLabel: string;
   onChange: (subject: string) => void;
 }
 
-export function SubjectPicker({ label, subject, offers, onChange }: SubjectPickerProps) {
+export function SubjectPicker({ label, subject, mediaLabel, onChange }: SubjectPickerProps) {
   const media = useMedia();
   const element = elementOf(subject);
-  const pictureGone = !element && missingMedia(subject, media) !== undefined;
+  const isPicture = !element && subject !== NEBULA_SUBJECT;
+  const pick = (next: string) => {
+    if (next === FROM_LIBRARY) studio().setView({ picking: 'subject' });
+    else onChange(next);
+  };
   return (
     <>
       <div className="row">
         <div className="lab static">{label}</div>
         <div className="ctl">
           <Popup
-            value={subject}
-            groups={[
-              ...(pictureGone ? [['Missing', { [subject]: clipLabel(subject, media) }] as const] : []),
-              ['Particles', particleOptions(subject, media)],
-              ...offers.map(type => [GROUP_LABELS[type], mediaOptions(media, type)] as const),
-            ]}
-            onChange={onChange}
+            value={isPicture ? FROM_LIBRARY : subject}
+            options={{ [FROM_LIBRARY]: mediaLabel, ...particleOptions(subject, media) }}
+            onChange={pick}
           />
         </div>
         <span />
       </div>
+      {isPicture && <LargePictureButton place="subject" mediaId={subject} />}
       {element && <ElementFields element={element} onChange={onChange} />}
     </>
   );

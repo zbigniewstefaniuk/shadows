@@ -23,6 +23,9 @@ export const layerOf = ({ layers }: Lanes, clipId: string | null) =>
   layers.find(layer => layer.clips.some(clip => clip.id === clipId));
 export const laneOf = (lanes: Lanes, clipId: string): Clip[] => layerOf(lanes, clipId)?.clips ?? lanes.clips;
 
+export const clipNumber = (lanes: Lanes, clipId: string) =>
+  laneOf(lanes, clipId).findIndex(clip => clip.id === clipId) + 1;
+
 const shownLayers = ({ layers }: Lanes) => layers.filter(({ visibility }) => visibility === 'shown');
 
 export function clipShownAt(lanes: Lanes, bar: number): Clip {

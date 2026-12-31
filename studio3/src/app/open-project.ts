@@ -33,8 +33,7 @@ export async function loadProject(id: string): Promise<LoadedProject> {
     queryClient.fetchQuery(projectsQuery),
     fetchProject(id),
   ]);
-  const mediaIds = media.map(item => item.id);
-  const project = sanitize(stored.data, mediaIds);
+  const project = sanitize(stored.data, media);
   if (!project) throw new Error(`${id} is not a studio project`);
   return {
     id,
