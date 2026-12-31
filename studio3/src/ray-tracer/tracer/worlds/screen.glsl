@@ -7,7 +7,10 @@ const float HALL_SHIFT = 16.0;
 const int STAGE_SOURCES = 4;
 const int STAGE_BEAMS = 5;
 const int LAMPS = 14;
-const int NUMBERS = 16;
+const int NUMBERS = 30;
+const float SHARP_NUMBERS = 5.0;
+const float NUMBERS_BEHIND = 3.3;
+const float NUMBERS_BEFORE = 0.7;
 const float NUMBER_SCALE = 0.30;
 
 bool isFrozen(vec3 point) {
@@ -37,15 +40,15 @@ vec3 screenGlow(Relief relief, float level) {
 void floatingNumbers(vec3 origin, vec3 direction, inout Hit hit) {
   for (int i = 0; i < NUMBERS; i++) {
     float seed = float(i);
-    float across = (hash(seed * 1.7 + 0.3) * 2.0 - 1.0) * 1.15;
-    float deep = (hash(seed * 5.3 + 0.1) - 0.5) * step(4.0, seed) * 1.8;
+    float deep = mix(-NUMBERS_BEHIND, NUMBERS_BEFORE, hash(seed * 5.3 + 0.1)) * step(SHARP_NUMBERS, seed);
+    float across = (hash(seed * 1.7 + 0.3) * 2.0 - 1.0) * (1.15 - 0.25 * deep);
     vec3 place = vec3(across, 0.55 + hash(seed * 2.9 + 0.7) * 1.7, uDigitsZ + deep);
     float distance = (place.z - origin.z) / direction.z;
     if (distance <= 0.0 || distance >= hit.distance) continue;
     vec2 spot = (origin + direction * distance - place).xy / NUMBER_SCALE + 0.5 * CELL;
     if (spot.x < 0.0 || spot.y < 0.0 || spot.x > CELL.x || spot.y > CELL.y) continue;
     if (numberInk(vec2(seed, 3.0) * CELL + spot) < 0.5) continue;
-    hit = Hit(distance, vec3(0.0, 0.0, 1.0), GLOW, tone(0.0) * 1.6 * uLight, 1.0);
+    hit = Hit(distance, vec3(0.0, 0.0, 1.0), GLOW, tone(0.0) * 1.6 * exp(0.28 * deep) * uLight, 1.0);
   }
 }
 

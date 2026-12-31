@@ -47,12 +47,18 @@ export interface Neighbour {
   readonly end: number;
 }
 
-export interface Film {
-  readonly palette: Palette;
-  readonly grade: Grade;
+export interface PlacedShot extends Neighbour {
   readonly shot: Shot;
   readonly before?: Neighbour;
   readonly after?: Neighbour;
-  readonly start: number;
-  readonly end: number;
+}
+
+export interface Melt extends PlacedShot {
+  readonly share: number;
+}
+
+export interface Film extends PlacedShot {
+  readonly palette: Palette;
+  readonly grade: Grade;
+  readonly melt?: Melt;
 }

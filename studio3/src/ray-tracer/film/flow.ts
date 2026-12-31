@@ -2,7 +2,7 @@ import { SLOPE_PROBE } from '../../constants.ts';
 import { SAME_CAMERA_PLACE } from '../constants.ts';
 import { moveOf, type Span, valueAt } from './timeline.ts';
 import type { Neighbour } from './types.ts';
-import type { ParamId } from './worlds.ts';
+import { type ParamId, worldOf } from './worlds.ts';
 
 interface Leg {
   readonly speed: number;
@@ -46,11 +46,28 @@ function speedBetween(first: Leg, second: Leg): number {
   return (firstWeight + secondWeight) / (firstWeight / first.speed + secondWeight / second.speed);
 }
 
-function continuesIn(first: Neighbour, second: Neighbour): boolean {
-  if (first.shot.world !== second.shot.world) return false;
-  return PLACE.every(
-    param => Math.abs(moveOf(first.shot, param).to - moveOf(second.shot, param).from) < SAME_CAMERA_PLACE,
-  );
+const PERSON_PLACE: Partial<Record<ParamId, ParamId>> = {
+  eyeX: 'personX',
+  lookX: 'personX',
+  eyeZ: 'personZ',
+  lookZ: 'personZ',
+};
+
+const hasPerson = ({ shot }: Neighbour): boolean => worldOf(shot.world).params.personZ !== undefined;
+
+function fromPerson({ shot }: Neighbour, param: ParamId): number {
+  const personParam = PERSON_PLACE[param];
+  return personParam ? moveOf(shot, personParam).from : 0;
+}
+
+export function continuesIn(first: Neighbour, second: Neighbour): boolean {
+  const melts = moveOf(first.shot, 'melt').from > 0 && hasPerson(first) && hasPerson(second);
+  if (first.shot.world !== second.shot.world && !melts) return false;
+  return PLACE.every(param => {
+    const moved = melts ? fromPerson(second, param) - fromPerson(first, param) : 0;
+    const gap = moveOf(first.shot, param).to + moved - moveOf(second.shot, param).from;
+    return Math.abs(gap) < SAME_CAMERA_PLACE;
+  });
 }
 
 export function flowingValue(span: Span, param: ParamId, progress: number): number {

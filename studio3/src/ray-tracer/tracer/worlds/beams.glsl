@@ -46,11 +46,12 @@ vec3 lasers(vec3 origin, vec3 direction, float limit) {
     int beams = index == 0 ? MIDDLE_BEAMS : SIDE_BEAMS;
     float spread = index == 0 ? uSpread : uSpread * 0.8;
     float strength = (index == 0 ? 1.0 : SIDE_STRENGTH) * mix(1.0, 0.6, float(sourceCount() - 1) / 5.0);
+    float swing = swingOf(source);
     vec3 sheet = index == 0 ? tone(0.35) : 0.7 * beamColor(index, 0);
-    total += fan(source, sheet * uLight * power * strength, origin, direction, limit);
+    total += fan(source, swing, sheet * uLight * power * strength, origin, direction, limit);
     for (int beam = 0; beam < beams; beam++) {
       float share = float(beam) / float(beams - 1) * 2.0 - 1.0;
-      float angle = share * spread + uSweep * source.mirror;
+      float angle = share * spread + swing;
       float shown = laserPower(float(index * MIDDLE_BEAMS + beam), 0.5 + 0.5 * share);
       vec3 color = beamColor(index, beam) * uLight * power * strength * shown;
       total += beamFrom(source, angle, color, origin, direction, limit, pixel);

@@ -148,6 +148,7 @@ void main() {
   vec3 color = mix(tinted, own, uOwnColor);
   if (uEcho > 0.0 && uLayers > 2.0) color = withEcho(color, uv);
   outColor = vec4(color, 1.0);
-  outGuide = vec4(0.0, 0.0, 1.0, 0.0);
+  float brightness = dot(color, vec3(0.30, 0.59, 0.11));
+  outGuide = vec4(0.0, 0.0, 1.0, brightness * brightness);
   outGlow = vec4(0.0, 0.0, 0.0, 1.0);
 }

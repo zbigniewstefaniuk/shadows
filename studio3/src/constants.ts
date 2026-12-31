@@ -649,7 +649,8 @@ export const INK_STRAGGLER_SHARE = 0.2;
 export const RAY_TRACER = {
   frameRate: 60,
   videoSeekMargin: 0.001,
-  shutter: 0.5,
+  shutterSeconds: 1 / 32,
+  filmedSamples: 8,
   sway: { sideways: 0.32, sidewaysPeriod: 8.3, height: 0.12, heightPeriod: 6.1, roll: 1.6, rollPeriod: 9.7 },
   crowd: { width: 512, height: 160, frames: 96, pixelsPerMeter: 146, people: 9, raisedArms: 4, seed: 23 },
   flashSeconds: 2 / 24,
@@ -677,6 +678,7 @@ export const RAY_TRACER = {
   bloomSpread: 0.62,
   denoiseSpacings: [1, 2, 4, 8, 16],
   goldenRatioShare: 0.61803398875,
+  plasticRatioShare: 0.75487766625,
 } as const;
 export const RAY_SCENE_GRADE = { exposure: 1, contrast: 0.5 } as const;
 export const RAY_SCENE_GRAIN = 0.012;

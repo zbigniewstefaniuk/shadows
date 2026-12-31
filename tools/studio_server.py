@@ -24,7 +24,9 @@ from dataclasses import dataclass
 APP_NAME = "Particle Studio"
 ROOT = FRAMES = APP_DIR = ""
 MEDIA_JSON = MEDIA_DIR = SONGS_DIR = PROJECTS_DIR = IMPORTS_JSON = RENDERS = ""
-DEPTH_PY = os.environ.get("WYHI_DEPTH_PY", r"D:\depth-ai\venv\Scripts\python.exe")
+DEPTH_HOME = os.environ.get("DEPTH_HOME", r"D:\depth-ai")
+VENV_PYTHON = ("Scripts", "python.exe") if os.name == "nt" else ("bin", "python")
+DEPTH_PY = os.environ.get("WYHI_DEPTH_PY", os.path.join(DEPTH_HOME, "venv", *VENV_PYTHON))
 DEPTH_TOOL = ANALYSE_PY = ""
 
 LOCK = threading.Lock()

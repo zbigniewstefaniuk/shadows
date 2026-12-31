@@ -29,7 +29,11 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-os.environ.setdefault("TORCH_HOME", r"D:\depth-ai\torch")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from photo_depth.device import DEVICE  # noqa: E402
+from photo_depth.settings import DEPTH_HOME  # noqa: E402
+
+os.environ.setdefault("TORCH_HOME", os.path.join(DEPTH_HOME, "torch"))
 from torchvision.models.optical_flow import Raft_Large_Weights, raft_large  # noqa: E402
 
 DMAX = 0.35   # |D| that maps to the panel's full range (uv units); the shader uses the same constant
@@ -142,7 +146,7 @@ def run(src, out_dir, pid, P, stats_only=False):
     if W2 != W or H2 < 2 * H:
         raise ValueError("%s is %dx%d, expected %dx%d (colour over depth of %s)" % (rgbd, W2, H2, W, 2 * H, src))
     fps, dt = _rate(rate), 1 / _rate(rate)
-    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    dev = DEVICE
     flow = Flow(dev)
     # flow and push field at half resolution, rounded to RAFT's multiple of 8
     fw, fh = max(8, (W // 2) // 8 * 8), max(8, (H // 2) // 8 * 8)

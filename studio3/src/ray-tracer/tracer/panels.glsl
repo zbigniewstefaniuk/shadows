@@ -1,5 +1,6 @@
 uniform float uHasLeft;
 uniform float uHasRight;
+uniform float uPictureSize;
 
 #ifndef PANEL_POWER
 #define PANEL_POWER 1.0
@@ -7,8 +8,9 @@ uniform float uHasRight;
 
 Screen panelAt(bool left) {
   vec3 person = vec3(uPersonX, 0.0, uPersonZ);
-  if (left) return Screen(person + vec3(-2.75, 1.85, -1.4), 0.40, vec2(1.10, 1.70));
-  return Screen(person + vec3(2.95, 1.60, -2.6), -0.32, vec2(0.95, 1.45));
+  float larger = uPictureSize - 1.0;
+  if (left) return Screen(person + vec3(-2.75 - 0.95 * larger, 0.15 + 1.70 * uPictureSize, -1.4 - 0.9 * larger), 0.40, vec2(1.10, 1.70) * uPictureSize);
+  return Screen(person + vec3(2.95 + 0.80 * larger, 0.15 + 1.45 * uPictureSize, -2.6 - 0.6 * larger), -0.32, vec2(0.95, 1.45) * uPictureSize);
 }
 
 vec3 panelGlow(bool left, vec2 uv, float level) {

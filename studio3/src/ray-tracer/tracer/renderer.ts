@@ -1,9 +1,18 @@
-import { BLOOM_LEVELS, BLOOM_SPREAD, DENOISE_SPACINGS, FIGURE, FRAME_RATE, SOLID_FIGURE } from '../constants.ts';
-import { clipSecond, progressIn, type Span, spanAt, valueAt } from '../film/timeline.ts';
-import type { ClipSlot, Film } from '../film/types.ts';
+import {
+  BLOOM_LEVELS,
+  BLOOM_SPREAD,
+  DENOISE_SPACINGS,
+  FIGURE,
+  FILMED_SAMPLES,
+  FRAME_RATE,
+  PLASTIC_RATIO_SHARE,
+  SOLID_FIGURE,
+} from '../constants.ts';
+import { clipSecond, progressIn, type Span, valueAt } from '../film/timeline.ts';
+import type { ClipCut, ClipSlot, Film, Palette } from '../film/types.ts';
 import type { WorldId } from '../film/worlds.ts';
 import { createCrowdTexture } from './crowd.ts';
-import { flashAt, paletteUniforms, sampleTime, shotUniforms } from './frame-values.ts';
+import { flashAt, meltingCamera, paletteUniforms, sampleTime, shotUniforms } from './frame-values.ts';
 import { type Figure, openFigure } from './figure.ts';
 import {
   bindTextures,
@@ -24,9 +33,7 @@ import { createNoiseTexture } from './noise.ts';
 import { openPicture, type Picture } from './pictures.ts';
 import { FINISH_SHADERS, type FinishStep, VERTEX_SHADER, WORLD_SHADERS } from './shaders.ts';
 
-interface Scene {
-  readonly film: Film;
-  readonly time: number;
+interface Layer {
   readonly span: Span;
   readonly program: Program;
   readonly pictures: Readonly<Record<ClipSlot, Picture | null>>;
@@ -34,6 +41,13 @@ interface Scene {
   readonly figure: Figure | null;
   readonly typedEdge: number;
   readonly colors: Uniforms;
+}
+
+interface Scene {
+  readonly film: Film;
+  readonly time: number;
+  readonly shown: Layer;
+  readonly coming: Layer | null;
   samples: number;
 }
 
@@ -87,10 +101,11 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
     return known;
   };
 
-  const showPicture = async (span: Span, slot: ClipSlot, time: number): Promise<Picture | null> => {
+  const showPicture = async (span: Span, slot: ClipSlot, time: number, taken?: ClipCut): Promise<Picture | null> => {
     const cut = span.shot[slot];
     if (!cut) return null;
-    const name = `${slot} ${cut.name} ${cut.depth ?? ''}`;
+    const place = taken?.name === cut.name ? `coming ${slot}` : slot;
+    const name = `${place} ${cut.name} ${cut.depth ?? ''}`;
     const known = pictures.get(name) ?? openPicture(gl, cut);
     pictures.set(name, known);
     const picture = await known;
@@ -109,6 +124,69 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
     letterings.set(words, known);
     return known;
   };
+
+  const openLayer = async (span: Span, time: number, palette: Palette, over?: Span): Promise<Layer> => {
+    const { shot } = span;
+    const [program, clip, left, right, figure] = await Promise.all([
+      worldProgram(shot.world),
+      showPicture(span, 'clip', time, over?.shot.clip),
+      showPicture(span, 'left', time, over?.shot.left),
+      showPicture(span, 'right', time, over?.shot.right),
+      shot.person ? figureFor(shot.person) : null,
+    ]);
+    const lettering = shot.words ? letteringFor(shot.words) : null;
+    const progress = progressIn(span, time);
+    return {
+      span,
+      program,
+      pictures: { clip, left, right },
+      lettering,
+      figure,
+      typedEdge: lettering ? typedEdge(lettering, valueAt(shot, 'typed', progress)) : 1,
+      colors: paletteUniforms(palette, valueAt(shot, 'color', progress)),
+    };
+  };
+
+  const applyLayer = (
+    { program, lettering, figure, pictures: shown, colors, typedEdge: edge }: Layer,
+    time: number,
+  ) => {
+    const { clip, left, right } = shown;
+    const { sum } = ready().targets;
+    gl.useProgram(program.handle);
+    bindTextures(gl, program, [
+      { uniform: 'uNoise', texture: noise, kind: gl.TEXTURE_3D },
+      { uniform: 'uCrowd', texture: crowd, kind: gl.TEXTURE_2D_ARRAY },
+      picture('uClip', clip?.texture ?? emptyPicture),
+      picture('uLeft', left?.texture ?? emptyPicture),
+      picture('uRight', right?.texture ?? emptyPicture),
+      picture('uLetters', lettering?.texture ?? emptyPicture),
+      picture('uFigure', figure?.sheets ?? emptyPicture),
+      picture('uOutfit', figure?.outfit ?? emptyPicture),
+      { uniform: 'uBody', texture: figure?.body ?? noise, kind: gl.TEXTURE_3D },
+    ]);
+    setUniforms(gl, program, {
+      ...colors,
+      uResolution: [sum.width, sum.height],
+      uSeed: Math.round(time * FRAME_RATE),
+      uHasClip: clip ? 1 : 0,
+      uHasLeft: left ? 1 : 0,
+      uHasRight: right ? 1 : 0,
+      uClipAspect: clip?.aspect ?? 1,
+      uLayers: clip?.layers ?? 1,
+      uLeftAspect: left?.aspect ?? 1,
+      uRightAspect: right?.aspect ?? 1,
+      uLettersAspect: lettering?.aspect ?? 1,
+      uTypedEdge: edge,
+      uFigureStep: figure?.sheets ? FIGURE.step : 0,
+      uFigureFloor: FIGURE.floorRows,
+      uBodyLow: SOLID_FIGURE.low,
+      uBodySize: figure?.body ? BODY_SIZE : NO_BODY,
+      ...(lettering ? { uLetterEnds: lettering.letterEnds } : {}),
+    });
+  };
+
+  const isFilmed = ({ film, coming }: Scene): boolean => film.shot.world === 'clip' && !coming;
 
   const ready = (): { readonly scene: Scene; readonly targets: Targets } => {
     if (!scene || !targets) throw new Error('Begin a frame before drawing it');
@@ -195,29 +273,12 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
     },
 
     async begin(film, time) {
-      const span = spanAt(film, time);
-      const { shot } = span;
-      const program = await worldProgram(shot.world);
-      const [clip, left, right, figure] = await Promise.all([
-        showPicture(span, 'clip', time),
-        showPicture(span, 'left', time),
-        showPicture(span, 'right', time),
-        shot.person ? figureFor(shot.person) : null,
+      const { melt, palette } = film;
+      const [shown, coming] = await Promise.all([
+        openLayer(film, time, palette),
+        melt ? openLayer(melt, time, palette, film) : null,
       ]);
-      const lettering = shot.words ? letteringFor(shot.words) : null;
-      const progress = progressIn(span, time);
-      scene = {
-        film,
-        time,
-        span,
-        program,
-        pictures: { clip, left, right },
-        lettering,
-        figure,
-        typedEdge: lettering ? typedEdge(lettering, valueAt(shot, 'typed', progress)) : 1,
-        colors: paletteUniforms(film.palette, valueAt(shot, 'color', progress)),
-        samples: 0,
-      };
+      scene = { film, time, shown, coming, samples: 0 };
       if (!targets) throw new Error('Set a size before drawing');
       gl.bindFramebuffer(gl.FRAMEBUFFER, targets.sum.frame);
       gl.clearColor(0, 0, 0, 0);
@@ -226,52 +287,33 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
 
     sample(count) {
       const { scene: current, targets: into } = ready();
-      const { program, lettering, figure } = current;
-      const { clip, left, right } = current.pictures;
-      const wanted = current.span.shot.world === 'clip' ? Math.min(count, 1 - current.samples) : count;
-      gl.useProgram(program.handle);
-      bindTextures(gl, program, [
-        { uniform: 'uNoise', texture: noise, kind: gl.TEXTURE_3D },
-        { uniform: 'uCrowd', texture: crowd, kind: gl.TEXTURE_2D_ARRAY },
-        picture('uClip', clip?.texture ?? emptyPicture),
-        picture('uLeft', left?.texture ?? emptyPicture),
-        picture('uRight', right?.texture ?? emptyPicture),
-        picture('uLetters', lettering?.texture ?? emptyPicture),
-        picture('uFigure', figure?.sheets ?? emptyPicture),
-        picture('uOutfit', figure?.outfit ?? emptyPicture),
-        { uniform: 'uBody', texture: figure?.body ?? noise, kind: gl.TEXTURE_3D },
-      ]);
-      setUniforms(gl, program, {
-        ...current.colors,
-        uResolution: [into.sum.width, into.sum.height],
-        uSeed: Math.round(current.time * FRAME_RATE),
-        uHasClip: clip ? 1 : 0,
-        uHasLeft: left ? 1 : 0,
-        uHasRight: right ? 1 : 0,
-        uClipAspect: clip?.aspect ?? 1,
-        uLayers: clip?.layers ?? 1,
-        uLeftAspect: left?.aspect ?? 1,
-        uRightAspect: right?.aspect ?? 1,
-        uLettersAspect: lettering?.aspect ?? 1,
-        uTypedEdge: current.typedEdge,
-        uFigureStep: figure?.sheets ? FIGURE.step : 0,
-        uFigureFloor: FIGURE.floorRows,
-        uBodyLow: SOLID_FIGURE.low,
-        uBodySize: figure?.body ? BODY_SIZE : NO_BODY,
-        ...(lettering ? { uLetterEnds: lettering.letterEnds } : {}),
-      });
+      const { film, time, shown, coming } = current;
+      const wanted = isFilmed(current) ? Math.min(count, FILMED_SAMPLES - current.samples) : count;
+      const numbers = Array.from({ length: wanted }, (_, index) => current.samples + index);
+      const comes = (sample: number) => (sample * PLASTIC_RATIO_SHARE) % 1 >= 1 - (film.melt?.share ?? 0);
+      const draw = (layer: Layer, samples: readonly number[]) => {
+        if (!samples.length) return;
+        applyLayer(layer, time);
+        for (const uSample of samples) {
+          const moment = sampleTime(time, uSample);
+          const camera = layer === coming ? meltingCamera(film, layer.span, moment) : undefined;
+          setUniforms(gl, layer.program, {
+            ...shotUniforms(layer.span, moment, camera),
+            uSample,
+            ...(layer.figure ? { uHand: layer.figure.hand } : {}),
+          });
+          drawScreen(gl, layer.program, into.sum);
+        }
+      };
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE);
-      for (let index = 0; index < wanted; index++) {
-        setUniforms(gl, program, {
-          ...shotUniforms(current.span, sampleTime(current.time, current.samples)),
-          uSample: current.samples,
-          ...(figure ? { uHand: figure.hand } : {}),
-        });
-        drawScreen(gl, program, into.sum);
-        current.samples++;
-      }
+      draw(
+        shown,
+        numbers.filter(sample => !coming || !comes(sample)),
+      );
+      if (coming) draw(coming, numbers.filter(comes));
       gl.disable(gl.BLEND);
+      current.samples += wanted;
       return current.samples;
     },
 
@@ -280,8 +322,9 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
       const [colorSum, guideSum, glowSum] = from.sum.textures;
       if (!colorSum || !guideSum || !glowSum) return;
       run('average', from.average, [picture('uColor', colorSum), picture('uGuide', guideSum)]);
-      const clean = current.span.shot.world === 'clip' ? from.average : cleanNoise(from, glowSum);
-      const { grade } = current.film;
+      const clean = isFilmed(current) ? from.average : cleanNoise(from, glowSum);
+      const { film, time, shown } = current;
+      const { grade } = film;
       run(
         'grade',
         null,
@@ -291,10 +334,11 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
           picture('uGuide', firstTexture(from.guide)),
         ],
         {
-          ...current.colors,
+          ...shown.colors,
           uResolution: [from.sum.width, from.sum.height],
-          uSeed: Math.round(current.time * FRAME_RATE),
-          uFlash: flashAt(current.span, current.time),
+          uSeed: Math.round(time * FRAME_RATE),
+          uFlash: flashAt(film, time),
+          uFlood: valueAt(film.shot, 'flood', progressIn(film, time)),
           uExposure: grade.exposure,
           uContrast: grade.contrast,
           uGlow: grade.glow,

@@ -3,16 +3,16 @@ import torch
 from PIL import Image
 from transformers import AutoImageProcessor, AutoModelForDepthEstimation
 
+from .device import DEVICE
 from .settings import RELIEF_MODEL, RELIEF_SHORT_SIDE, RELIEF_SIDE_STEP
 
 
 class ReliefModel:
     def __init__(self) -> None:
-        self.device = "cuda" if torch.cuda.is_available() else "cpu"
-        self.precision = torch.float16 if self.device == "cuda" else torch.float32
+        self.precision = torch.float16 if DEVICE == "cuda" else torch.float32
         self.processor = AutoImageProcessor.from_pretrained(RELIEF_MODEL)
         model = AutoModelForDepthEstimation.from_pretrained(RELIEF_MODEL, dtype=self.precision)
-        self.model = model.to(self.device).eval()
+        self.model = model.to(DEVICE).eval()
 
     def __call__(self, photo: Image.Image) -> np.ndarray:
         pixels = self.processor(
@@ -21,7 +21,7 @@ class ReliefModel:
             size={"height": RELIEF_SHORT_SIDE, "width": RELIEF_SHORT_SIDE},
             keep_aspect_ratio=True,
             ensure_multiple_of=RELIEF_SIDE_STEP,
-        )["pixel_values"].to(self.device, self.precision)
+        )["pixel_values"].to(DEVICE, self.precision)
         with torch.no_grad():
             straight = self.model(pixel_values=pixels).predicted_depth
             mirrored = self.model(pixel_values=pixels.flip(3)).predicted_depth.flip(2)

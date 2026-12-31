@@ -1,5 +1,6 @@
-import { FLASH_SECONDS, FOCUS_PULL, FRAME_RATE, GOLDEN_RATIO_SHARE, SHUTTER } from '../constants.ts';
+import { FLASH_SECONDS, FOCUS_PULL, GOLDEN_RATIO_SHARE, SHUTTER_SECONDS } from '../constants.ts';
 import { type Camera, cameraAt } from '../film/camera.ts';
+import { continuesIn } from '../film/flow.ts';
 import { fadedColor } from '../film/palettes.ts';
 import { clamp, lerp } from '../../model/song.ts';
 import { beatAt, progressIn, type Span, valueAt } from '../film/timeline.ts';
@@ -62,12 +63,27 @@ export function flashAt({ shot, start, end }: Span, time: number): number {
 }
 
 export function sampleTime(time: number, sample: number): number {
-  return time + (((sample * GOLDEN_RATIO_SHARE) % 1) * SHUTTER) / FRAME_RATE;
+  return time + ((sample * GOLDEN_RATIO_SHARE) % 1) * SHUTTER_SECONDS;
 }
 
-export function shotUniforms(span: Span, time: number): Uniforms {
+const cameraOf = (span: Span, time: number): Camera => cameraAt(span, progressIn(span, time), time);
+
+export function meltingCamera(from: Span, into: Span, time: number): Camera {
+  if (!continuesIn(from, into)) return cameraOf(into, time);
+  const camera = cameraOf(from, time);
+  const across = valueAt(into.shot, 'personX', 0) - valueAt(from.shot, 'personX', 0);
+  const deep = valueAt(into.shot, 'personZ', 0) - valueAt(from.shot, 'personZ', 0);
+  return {
+    ...camera,
+    eyeX: camera.eyeX + across,
+    lookX: camera.lookX + across,
+    eyeZ: camera.eyeZ + deep,
+    lookZ: camera.lookZ + deep,
+  };
+}
+
+export function shotUniforms(span: Span, time: number, camera: Camera = cameraOf(span, time)): Uniforms {
   const progress = progressIn(span, time);
-  const camera = cameraAt(span, progress, time);
   const moved: Partial<Record<ParamId, number>> = camera;
   const values = Object.fromEntries(
     paramsOf(span.shot.world).map(param => {

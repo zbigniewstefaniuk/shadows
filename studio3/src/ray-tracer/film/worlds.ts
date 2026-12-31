@@ -122,6 +122,21 @@ export const PARAMS = {
     still: true,
   },
   echo: { label: 'Red and blue echo of the movement', min: 0, max: 1, step: 0.01 },
+  melt: {
+    label: 'Melts into the next scene',
+    note: 'seconds, 0 = a cut',
+    min: 0,
+    max: 3,
+    step: 0.05,
+    still: true,
+  },
+  flood: { label: 'White light floods the picture', min: 0, max: 1, step: 0.01 },
+  breath: { label: 'Light breathes', min: 0, max: 1, step: 0.01 },
+  swing: { label: 'Lasers swing sideways', min: 0, max: 30, step: 0.5, unit: 'degrees' },
+  polish: { label: 'Floor like a mirror', min: 0, max: 1, step: 0.01 },
+  pictureSize: { label: 'Size of the hanging pictures', min: 0.5, max: 3, step: 0.05 },
+  doorWidth: { label: 'Width of the picture at the end', min: 0.5, max: 3, step: 0.05 },
+  pillarLights: { label: 'Lights on the pillars', min: 0, max: 2, step: 0.01 },
   zoom: { label: 'Zoom', min: 1, max: 4, step: 0.01 },
   panX: { label: 'Picture left / right', min: 0, max: 1, step: 0.005 },
   panY: { label: 'Picture up / down', min: 0, max: 1, step: 0.005 },
@@ -144,7 +159,8 @@ export interface World {
 }
 
 const EASING = { ease: 0, leaving: EASES.easy.o, arriving: EASES.easy.i, flow: 0, surge: 0 } as const;
-const CAMERA_PATH = { roll: 0, orbit: 0, arc: 0, ...EASING, sway: 0.4 } as const;
+const PASSING = { melt: 0, flood: 0 } as const;
+const CAMERA_PATH = { roll: 0, orbit: 0, arc: 0, ...EASING, sway: 0.4, ...PASSING } as const;
 const LIGHTING = { heat: 0, color: 1, light: 1, pulse: 0 } as const;
 const PICTURES = { ownColor: 0, beatColor: 0 } as const;
 const FLASHES = { depthFlash: 0, wireFlash: 0, pointFlash: 0 } as const;
@@ -177,6 +193,8 @@ export const WORLDS = {
       caseX: 0.9,
       caseZ: -6,
       door: 1,
+      doorWidth: 1,
+      pillarLights: 0,
     },
   },
   tube: {
@@ -205,6 +223,7 @@ export const WORLDS = {
       briefcase: 0,
       caseX: 0.2,
       caseZ: -1.6,
+      breath: 0,
       reach: 1,
       rows: 0,
       lean: 0,
@@ -266,6 +285,7 @@ export const WORLDS = {
       flicker: 0,
       spread: 24,
       sweep: 0,
+      swing: 0,
       sources: 5,
       cross: 40,
       chase: 0,
@@ -361,6 +381,7 @@ export const WORLDS = {
       personZ: -4,
       turn: 180,
       arms: 0,
+      pictureSize: 1,
       sunHeight: 6,
       sunSize: 13,
     },
@@ -388,6 +409,7 @@ export const WORLDS = {
       personZ: -2,
       turn: 180,
       arms: 0,
+      pictureSize: 1,
       slats: 0.8,
       lampX: 1.5,
       lampY: 5,
@@ -416,6 +438,7 @@ export const WORLDS = {
       personZ: -2,
       turn: 180,
       arms: 0,
+      pictureSize: 1,
       lampX: 0.6,
       spread: 14,
     },
@@ -445,6 +468,7 @@ export const WORLDS = {
       arms: 0,
       lightZ: -2,
       screens: 0,
+      pictureSize: 1,
       reach: 1,
       rows: 10,
       lean: 24,
@@ -574,6 +598,7 @@ export const WORLDS = {
       turn: 180,
       arms: 0,
       people: 10,
+      polish: 1,
       cage: 0,
       flicker: 0,
     },
@@ -611,6 +636,7 @@ export const WORLDS = {
       orbit: 0,
       arc: 0,
       ...EASING,
+      ...PASSING,
       ...LIGHTING,
       shadows: 0.01,
       detail: 0,

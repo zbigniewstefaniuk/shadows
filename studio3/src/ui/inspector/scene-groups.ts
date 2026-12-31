@@ -97,4 +97,12 @@ export const GROUP_OF: Record<ParamId, SceneGroup> = {
   wireFlash: 'effects',
   pointFlash: 'effects',
   echo: 'effects',
+  melt: 'effects',
+  flood: 'effects',
+  breath: 'light',
+  swing: 'place',
+  polish: 'place',
+  pictureSize: 'place',
+  doorWidth: 'place',
+  pillarLights: 'light',
 };

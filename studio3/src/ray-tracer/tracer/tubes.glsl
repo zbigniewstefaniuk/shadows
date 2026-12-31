@@ -3,6 +3,7 @@ uniform float uRows;
 uniform float uChase;
 uniform float uLean;
 uniform float uTwist;
+uniform float uBreath;
 
 const float TUBE_TOP = 6.5;
 const float TUBE_RADIUS = 0.045;
@@ -10,6 +11,7 @@ const float FIRST_ROW = -1.2;
 const float ROW_GAP = 4.0;
 const int MOST_TUBES = 20;
 const float DARK_TUBE = 0.004;
+const float FLOOD_FLARE = 5.0;
 
 struct Tube {
   vec3 top;
@@ -47,8 +49,15 @@ float tubePower(int index) {
   return mix(1.0, 0.06 + 1.5 * exp(-6.0 * phase), clamp(uChase, 0.0, 1.0));
 }
 
+float breathing(float height) {
+  float slow = textureLod(uNoise, vec3(0.31, uTime * 0.11, 0.62), 0.0).r;
+  float travelling = textureLod(uNoise, vec3(height * 0.055 - uTime * 0.16, 0.27, uTime * 0.05), 0.0).g;
+  return mix(1.0, 0.12 + 2.4 * smoothstep(0.34, 0.68, 0.45 * slow + 0.55 * travelling), uBreath);
+}
+
 vec3 tubeGlow(float height) {
-  return tone(0.55 * smoothstep(0.35, 1.0, height / TUBE_TOP)) * uLight;
+  vec3 color = tone(0.55 * smoothstep(0.35, 1.0, height / TUBE_TOP)) * breathing(height);
+  return mix(color, vec3(1.0), uFlood) * uLight * (1.0 + FLOOD_FLARE * uFlood * uFlood);
 }
 
 void tubes(vec3 origin, vec3 direction, inout Hit hit) {

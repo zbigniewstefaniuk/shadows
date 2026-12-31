@@ -1,7 +1,7 @@
 import math
 import os
 
-DEPTH_HOME = r"D:\depth-ai"
+DEPTH_HOME = os.environ.get("DEPTH_HOME", r"D:\depth-ai")
 MODEL_CACHE = os.path.join(DEPTH_HOME, "hf")
 
 CUTOUT_REPO = "onnx-community/BiRefNet-ONNX"

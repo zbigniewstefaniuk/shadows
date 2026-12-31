@@ -9,6 +9,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 import video_plate
+from photo_depth.device import DEVICE, free_memory
 from photo_depth.settings import DEPTH_HOME
 
 VDA_HOME = os.path.join(DEPTH_HOME, "Video-Depth-Anything")
@@ -132,8 +133,8 @@ def sdpa_attention(self, x, attn_bias=None):
 
 class VideoDepth:
     def __init__(self):
-        if not torch.cuda.is_available():
-            raise RuntimeError("Video Depth Anything needs a CUDA GPU")
+        if DEVICE == "cpu":
+            raise RuntimeError("Video Depth Anything needs a graphics card")
         os.environ.setdefault("TQDM_DISABLE", "1")
         sys.path.insert(0, VDA_HOME)
         attention = importlib.import_module("video_depth_anything.dinov2_layers.attention")
@@ -142,14 +143,14 @@ class VideoDepth:
         attention.MemEffAttention.forward = sdpa_attention
         model = video_depth.VideoDepthAnything(**VDA_CONFIG)
         model.load_state_dict(torch.load(VDA_WEIGHTS, map_location="cpu"), strict=True)
-        self.model = model.to("cuda").eval()
+        self.model = model.to(DEVICE).eval()
 
     def __call__(self, batch):
-        return self.model.infer_video_depth(np.stack(batch), VDA_FPS, input_size=VDA_INPUT, device="cuda")[0]
+        return self.model.infer_video_depth(np.stack(batch), VDA_FPS, input_size=VDA_INPUT, device=DEVICE)[0]
 
     def release(self):
         del self.model
-        torch.cuda.empty_cache()
+        free_memory()
 
 
 def working_size(width, height):
@@ -200,7 +201,7 @@ def pixels(image):
 
 def frame_panels(frame, depth):
     height, width = frame.shape[:2]
-    colour = torch.from_numpy(frame.copy()).cuda().permute(2, 0, 1).float() / 255
+    colour = torch.from_numpy(frame.copy()).to(DEVICE).permute(2, 0, 1).float() / 255
     layers = video_plate.layered(depth)
     plate = video_plate.hidden_background(colour, layers, (height // 2, width // 2))
     front = F.interpolate(layers[None, None], size=(height, width), mode="bilinear", align_corners=False)[0]
@@ -230,16 +231,16 @@ def encode_pass(path, out, width, height, rate, store, levels):
         ],
         stdin=subprocess.PIPE,
     )
-    weights = torch.tensor(LUMA, device="cuda").view(1, 3, 1, 1)
+    weights = torch.tensor(LUMA, device=DEVICE).view(1, 3, 1, 1)
     lit_samples = []
     count = 0
     with torch.no_grad():
         for index, frame in enumerate(decode(path, width, height)):
             low, high = levels[index]
-            depth = ((torch.from_numpy(store[index].astype(np.float32)).cuda() - low) / (high - low)).clamp(0, 1)
+            depth = ((torch.from_numpy(store[index].astype(np.float32)).to(DEVICE) - low) / (high - low)).clamp(0, 1)
             encoder.stdin.write(frame_panels(frame, depth).tobytes())
             if index % 4 == 0:
-                colour = torch.from_numpy(frame[::4, ::4].copy()).cuda().permute(2, 0, 1).float() / 255
+                colour = torch.from_numpy(frame[::4, ::4].copy()).to(DEVICE).permute(2, 0, 1).float() / 255
                 lit_samples.append(((colour**2.2) * weights[0]).sum(dim=0).flatten().cpu().numpy())
             count += 1
     encoder.stdin.close()

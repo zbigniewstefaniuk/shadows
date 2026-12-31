@@ -3,7 +3,7 @@ import { RAY_PREVIEW } from './constants.ts';
 import type { Compiled } from './model/derive.ts';
 import { DUR } from './model/song.ts';
 import type { MediaItem } from './model/types.ts';
-import { sceneFilmAt } from './ray-scene-film.ts';
+import { isMelting, sceneFilmAt } from './ray-scene-film.ts';
 import type { Film } from './ray-tracer/film/types.ts';
 
 interface PreviewSize {
@@ -15,6 +15,11 @@ interface PlannedFrame extends PreviewSize {
   readonly film: Film;
   readonly time: number;
   readonly address: string;
+}
+
+interface NamedFilm {
+  readonly film: Film;
+  readonly folder: string;
 }
 
 interface Plan extends PreviewSize {
@@ -70,13 +75,17 @@ function previewSize({ w, h }: { readonly w: number; readonly h: number }): Prev
 
 function makePlan(compiled: Compiled, media: readonly MediaItem[]): Plan {
   const size = previewSize(compiled.project.format);
-  const films = new Map<string, { readonly film: Film; readonly folder: string } | null>();
-  const filmOf = (time: number) => {
+  const films = new Map<string, NamedFilm | null>();
+  const namedFilmAt = (time: number): NamedFilm | null => {
+    const film = sceneFilmAt(compiled, media, time);
+    return film && { film, folder: fingerprint(JSON.stringify([film, size, import.meta.url])) };
+  };
+  const filmOf = (time: number): NamedFilm | null => {
     const { id } = compiled.clipAt(time);
     const known = films.get(id);
+    if (known && isMelting(known.film, time)) return namedFilmAt(time);
     if (known !== undefined) return known;
-    const film = sceneFilmAt(compiled, media, time);
-    const named = film && { film, folder: fingerprint(JSON.stringify([film, size, import.meta.url])) };
+    const named = namedFilmAt(time);
     films.set(id, named);
     return named;
   };

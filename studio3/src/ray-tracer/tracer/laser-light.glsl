@@ -4,6 +4,7 @@ uniform float uSpread;
 uniform float uSweep;
 uniform float uCross;
 uniform float uFlicker;
+uniform float uSwing;
 
 const float LONGEST_BEAM = 78.0;
 
@@ -45,7 +46,7 @@ float laserPower(float seed, float place) {
   return mix(1.0, power, uFlicker);
 }
 
-vec3 fan(Source source, vec3 color, vec3 origin, vec3 direction, float limit) {
+vec3 fan(Source source, float swing, vec3 color, vec3 origin, vec3 direction, float limit) {
   vec3 normal = cross(source.across, source.axis);
   float facing = dot(direction, normal);
   float distance = dot(source.place - origin, normal) / facing;
@@ -55,10 +56,15 @@ vec3 fan(Source source, vec3 color, vec3 origin, vec3 direction, float limit) {
   float angle = atan(dot(fromSource, source.across), dot(fromSource, source.axis));
   float widest = uSpread * 1.45;
   if (away > 70.0 || abs(angle) > widest) return vec3(0.0);
-  float comb = 0.10 + 3.2 * pow(0.5 + 0.5 * cos((angle - uSweep * source.mirror * 0.5) * 58.0), 20.0);
+  float comb = 0.10 + 3.2 * pow(0.5 + 0.5 * cos((angle - swing * 0.5) * 58.0), 20.0);
   float edge = smoothstep(widest, widest - 0.02, abs(angle)) * smoothstep(70.0, 42.0, away);
   float strength = comb * veil(origin + direction * distance) * scatter(-dot(direction, fromSource / away));
   return color * strength * edge * 1.7 / max(abs(facing), 0.10) / (1.0 + 0.05 * away);
+}
+
+float swingOf(Source source) {
+  float phase = source.place.x * 0.37 + source.place.y * 0.21;
+  return uSweep * source.mirror + uSwing * (sin(PI * 0.5 * uBeat + phase) + 0.35 * sin(PI * 1.25 * uBeat + phase * 2.3));
 }
 
 struct Beam {

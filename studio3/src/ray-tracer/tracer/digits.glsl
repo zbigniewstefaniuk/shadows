@@ -4,6 +4,8 @@ const vec2 CELL = vec2(1.70, 0.62);
 const vec2 DIGIT = vec2(0.150, 0.27);
 const float CENTS_GAP = 0.07;
 const float ATLAS_MARGIN = 40.0;
+const float STEADY_NUMBERS = 0.45;
+const float FAST_DIGITS = 2.0;
 
 float digitInk(int digit, vec2 spot) {
   if (spot.y < 0.0 || spot.y > 1.0) return 0.0;
@@ -30,7 +32,8 @@ float numberInk(vec2 point) {
   float index = floor(fromRight / DIGIT.x);
   if (fromRight < 0.0 || index >= digits) return dot2;
   vec2 spot = vec2(1.0 - fract(fromRight / DIGIT.x), 1.0 - (inside.y - 0.17) / DIGIT.y);
-  float tick = floor(uBeat * 0.5 + hash(code + index) * 2.0);
-  int digit = int(hash(code * 1.3 + index * 5.0 + tick * step(0.82, hash(code + 9.0))) * 10.0);
+  float pace = index < FAST_DIGITS ? 2.0 : 0.5;
+  float tick = floor(uBeat * pace + hash(code + index) * 2.0);
+  int digit = int(hash(code * 1.3 + index * 5.0 + tick * step(STEADY_NUMBERS, hash(code + 9.0))) * 10.0);
   return max(dot2, digitInk(digit, spot));
 }

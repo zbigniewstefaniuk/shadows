@@ -5,7 +5,18 @@ import { neighbourOf, type PlacedScene } from './model/scene-curves.ts';
 import { DUR } from './model/song.ts';
 import type { Format, MediaItem, RayScene, Scene } from './model/types.ts';
 import { moveOf } from './ray-tracer/film/timeline.ts';
-import type { ClipCut, ClipSlot, Film, Grade, Move, Neighbour, Palette, Shot } from './ray-tracer/film/types.ts';
+import type {
+  ClipCut,
+  ClipSlot,
+  Film,
+  Grade,
+  Melt,
+  Move,
+  Neighbour,
+  Palette,
+  PlacedShot,
+  Shot,
+} from './ray-tracer/film/types.ts';
 import { worldOf } from './ray-tracer/film/worlds.ts';
 
 const FILE_ENDING = /\.[^./]+$/;
@@ -100,23 +111,42 @@ function spanOf({ project }: Compiled, clip: CompiledClip | undefined): Neighbou
   return { ...times, shot: { ...shot, moves: { ...shot.moves, lens: lensOnLongSide(shot, project.format) } } };
 }
 
-export function sceneFilmAt(compiled: Compiled, media: readonly MediaItem[], time: number): Film | null {
-  const clip = compiled.clipAt(time);
-  const { rayScene } = clip;
+function placedShot(compiled: Compiled, place: number, media: readonly MediaItem[]): PlacedShot | null {
+  const clip = compiled.clips[place];
   const span = spanOf(compiled, clip);
-  if (!rayScene || !span) return null;
-  const { scene } = compiled.project;
-  const place = compiled.clips.indexOf(clip);
+  if (!clip?.rayScene || !span) return null;
+  const { rayScene } = clip;
   const pictures = cutsOf(rayScene, span.shot, media);
   const lettering = letteringOf(rayScene);
-  const person = personOf(rayScene, scene, media);
+  const person = personOf(rayScene, compiled.project.scene, media);
   return {
-    palette: paletteOf(scene),
-    grade: gradeOf(scene),
+    ...span,
     shot: { ...span.shot, ...pictures, ...lettering, ...person },
     before: spanOf(compiled, compiled.clips[place - 1]),
     after: spanOf(compiled, compiled.clips[place + 1]),
-    start: span.start,
-    end: span.end,
+  };
+}
+
+const meltStart = ({ shot, end }: PlacedShot): number => end - moveOf(shot, 'melt').from;
+
+export const isMelting = (placed: PlacedShot, time: number): boolean => time > meltStart(placed);
+
+function meltInto(next: PlacedShot | null, placed: PlacedShot, time: number): Melt | undefined {
+  if (!next || !isMelting(placed, time)) return undefined;
+  const start = meltStart(placed);
+  const passed = (time - start) / (placed.end - start);
+  return { ...next, share: passed * passed * (3 - 2 * passed) };
+}
+
+export function sceneFilmAt(compiled: Compiled, media: readonly MediaItem[], time: number): Film | null {
+  const place = compiled.clips.indexOf(compiled.clipAt(time));
+  const placed = placedShot(compiled, place, media);
+  if (!placed) return null;
+  const { scene } = compiled.project;
+  return {
+    ...placed,
+    palette: paletteOf(scene),
+    grade: gradeOf(scene),
+    melt: meltInto(placedShot(compiled, place + 1, media), placed, time),
   };
 }

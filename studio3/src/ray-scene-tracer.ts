@@ -90,7 +90,7 @@ export const traceFully = (view: SceneView, samples: number, show: ShowPicture):
 export const traceQuietly = (view: SceneView, samples: number, show: ShowPicture): Promise<void> =>
   inTurn(show, async tracer => {
     await begin(tracer, view);
-    const needed = view.film.shot.world === 'clip' ? 1 : samples;
+    const needed = view.film.shot.world === 'clip' && !view.film.melt ? 1 : samples;
     for (let drawn = 0; drawn < needed; drawn += RAY_PREVIEW.storedSamplesPerRound) {
       if (drawn) await tracer.renderer.settle();
       tracer.renderer.sample(RAY_PREVIEW.storedSamplesPerRound);

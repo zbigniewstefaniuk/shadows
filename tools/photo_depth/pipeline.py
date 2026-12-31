@@ -5,11 +5,11 @@ from dataclasses import dataclass
 from typing import TypeVar
 
 import numpy as np
-import torch
 from PIL import Image
 
 from . import files
 from .cutout import CutoutModel
+from .device import free_memory
 from .distances import DistanceModel
 from .faces import FaceFinder, with_measured_faces
 from .features import drawn_features
@@ -38,7 +38,7 @@ def run_alone(open_model: Callable[[], Callable[[Image.Image], Result]], photos:
     results = [model(photo) for photo in photos]
     del model
     gc.collect()
-    torch.cuda.empty_cache()
+    free_memory()
     return results
 
 

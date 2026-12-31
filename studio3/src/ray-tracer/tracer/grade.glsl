@@ -14,6 +14,7 @@ uniform float uContrast;
 uniform float uGlow;
 uniform float uGrain;
 uniform float uVignette;
+uniform float uFlood;
 uniform vec3 uColdDeep;
 
 layout(location = 0) out vec4 outColor;
@@ -74,11 +75,24 @@ vec3 negativePoints(vec2 spot) {
   return vec3(0.80, 0.88, 1.0) * inside * step(0.05, size) * dark;
 }
 
+const vec3 BRIGHTNESS = vec3(0.30, 0.59, 0.11);
+const vec3 FLOOD_COLOR = vec3(0.86, 0.93, 1.0);
+const float FLOOD_BRIGHTER = 1.4;
+const float FLOOD_SPILL = 3.0;
+const float FLOOD_VEIL = 0.10;
+
+vec3 flooded(vec3 color, vec3 spill) {
+  vec3 bright = mix(color, FLOOD_COLOR * dot(color, BRIGHTNESS), 0.85 * uFlood) * (1.0 + FLOOD_BRIGHTER * uFlood);
+  return bright + FLOOD_COLOR * uFlood * (FLOOD_SPILL * dot(spill, BRIGHTNESS) + FLOOD_VEIL * uFlood);
+}
+
 void main() {
   vec2 uv = gl_FragCoord.xy / uResolution;
   vec3 color = texelFetch(uColor, ivec2(gl_FragCoord.xy), 0).rgb;
-  color = (color * (1.0 - 0.25 * uGlow) + texture(uBloom, uv).rgb * uGlow) * uExposure;
-  color = mix(color, vec3(dot(color, vec3(0.30, 0.59, 0.11))), 0.018);
+  vec3 spill = texture(uBloom, uv).rgb;
+  color = (color * (1.0 - 0.25 * uGlow) + spill * uGlow) * uExposure;
+  color = flooded(color, spill);
+  color = mix(color, vec3(dot(color, BRIGHTNESS)), 0.018);
   color = max(color - 0.006, 0.0) + uColdDeep * 0.010;
   vec2 fromCenter = (uv - 0.5) * vec2(1.0, uResolution.y / uResolution.x);
   color *= 1.0 - uVignette * smoothstep(0.02, 0.36, dot(fromCenter, fromCenter)) * 1.6;

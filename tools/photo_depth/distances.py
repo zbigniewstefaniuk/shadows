@@ -8,6 +8,7 @@ import torch
 from PIL import Image
 
 from . import sparse_layers
+from .device import DEVICE
 from .settings import (
     DISTANCE_CODE,
     DISTANCE_MODEL,
@@ -65,16 +66,15 @@ class DistanceModel:
         sys.path[:0] = DISTANCE_CODE
         from moge.model.v3 import MoGeModel
 
-        self.device = "cuda" if torch.cuda.is_available() else "cpu"
-        self.model = MoGeModel.from_pretrained(DISTANCE_MODEL).to(self.device).eval()
+        self.model = MoGeModel.from_pretrained(DISTANCE_MODEL).to(DEVICE).eval()
 
     def __call__(self, photo: Image.Image) -> Scene:
-        pixels = torch.from_numpy(np.asarray(photo, np.float32) / 255).to(self.device).permute(2, 0, 1)
+        pixels = torch.from_numpy(np.asarray(photo, np.float32) / 255).to(DEVICE).permute(2, 0, 1)
         scene = self.model.infer(
             pixels,
             num_tokens=DISTANCE_TOKENS,
             refine_steps=DISTANCE_REFINE_STEPS,
-            use_fp16=self.device == "cuda",
+            use_fp16=DEVICE == "cuda",
             apply_mask=False,
         )
         focal_pixels = float(scene["intrinsics"][0, 0]) * photo.width

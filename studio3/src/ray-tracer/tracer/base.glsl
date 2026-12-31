@@ -42,6 +42,8 @@ uniform float uColorShare;
 uniform float uLight;
 uniform float uFog;
 uniform float uWaves;
+uniform float uPolish;
+uniform float uFlood;
 uniform float uKicks;
 uniform float uPersonX;
 uniform float uPersonZ;
@@ -361,7 +363,7 @@ void water(vec3 origin, vec3 direction, inout Hit hit) {
   vec3 drift = vec3(point.x * 0.55, uTime * 0.10, point.z * 0.55);
   vec2 slope = (textureLod(uNoise, drift * 0.23, 0.0).rg - 0.5) * 0.050;
   slope += (textureLod(uNoise, drift * 0.90 + 0.3, 0.0).rg - 0.5) * 0.022;
-  float worn = smoothstep(0.50, 0.62, textureLod(uNoise, vec3(point.xz * 0.035, 0.37), 0.0).r);
+  float worn = smoothstep(0.50, 0.62, textureLod(uNoise, vec3(point.xz * 0.035, 0.37), 0.0).r) * (1.0 - uPolish);
   slope *= mix(uWaves, max(uWaves, 1.6), worn);
   vec2 fromPerson = point.xz - vec2(uPersonX, uPersonZ);
   float away = length(fromPerson) + 1e-3;
