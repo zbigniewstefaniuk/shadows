@@ -86,11 +86,11 @@ export function MediaTab() {
             `Importing ${importing.fileName}…`
           ) : (
             <>
-              Drop photos or videos here
+              Drop photos, videos or a song here
               <br />
               <small className="drop-hint">
-                Then click one to use it in the selected clip, or drag it onto any clip. Drop it at a clip’s edge to add
-                a new clip. Drag across pictures here to select several.
+                Then click a picture to use it in the selected clip, or drag it onto any clip. Drop it at a clip’s edge
+                to add a new clip. Drag across pictures here to select several.
               </small>
               <br />
               <button className="pill" style={{ marginTop: 8 }} onClick={() => fileInput.current?.click()}>
@@ -102,7 +102,7 @@ export function MediaTab() {
             ref={fileInput}
             type="file"
             multiple
-            accept={acceptOf('photo', 'video')}
+            accept={acceptOf('photo', 'video', 'song')}
             hidden
             onChange={e => {
               const files = [...(e.target.files ?? [])];
