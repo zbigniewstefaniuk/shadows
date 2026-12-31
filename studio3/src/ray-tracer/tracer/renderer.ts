@@ -1,4 +1,4 @@
-import { BLOOM_LEVELS, BLOOM_SPREAD, DENOISE_SPACINGS, FIGURE, FRAME_RATE } from '../constants.ts';
+import { BLOOM_LEVELS, BLOOM_SPREAD, DENOISE_SPACINGS, FIGURE, FRAME_RATE, SOLID_FIGURE } from '../constants.ts';
 import { clipSecond, progressIn, type Span, spanAt, valueAt } from '../film/timeline.ts';
 import type { ClipSlot, Film } from '../film/types.ts';
 import type { WorldId } from '../film/worlds.ts';
@@ -56,6 +56,10 @@ export interface Renderer {
 }
 
 const FENCE_CHECK_MS = 1;
+const NO_BODY = [0, 0, 0] as const;
+const BODY_SIZE = [SOLID_FIGURE.columns, SOLID_FIGURE.rows, SOLID_FIGURE.slices].map(
+  count => count * SOLID_FIGURE.step,
+);
 
 export async function createRenderer(canvas: HTMLCanvasElement): Promise<Renderer> {
   const gl = openContext(canvas);
@@ -233,7 +237,9 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
         picture('uLeft', left?.texture ?? emptyPicture),
         picture('uRight', right?.texture ?? emptyPicture),
         picture('uLetters', lettering?.texture ?? emptyPicture),
-        picture('uFigure', figure?.texture ?? emptyPicture),
+        picture('uFigure', figure?.sheets ?? emptyPicture),
+        picture('uOutfit', figure?.outfit ?? emptyPicture),
+        { uniform: 'uBody', texture: figure?.body ?? noise, kind: gl.TEXTURE_3D },
       ]);
       setUniforms(gl, program, {
         ...current.colors,
@@ -248,8 +254,10 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
         uRightAspect: right?.aspect ?? 1,
         uLettersAspect: lettering?.aspect ?? 1,
         uTypedEdge: current.typedEdge,
-        uFigureStep: figure ? FIGURE.step : 0,
+        uFigureStep: figure?.sheets ? FIGURE.step : 0,
         uFigureFloor: FIGURE.floorRows,
+        uBodyLow: SOLID_FIGURE.low,
+        uBodySize: figure?.body ? BODY_SIZE : NO_BODY,
         ...(lettering ? { uLetterEnds: lettering.letterEnds } : {}),
       });
       gl.enable(gl.BLEND);

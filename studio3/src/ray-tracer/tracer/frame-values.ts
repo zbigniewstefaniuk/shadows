@@ -96,5 +96,6 @@ export function paletteUniforms(palette: Palette, color: number): Uniforms {
     uColdDeep: fadedColor(palette.coldDeep, color),
     uHot: fadedColor(palette.hot, color),
     uHotDeep: fadedColor(palette.hotDeep, color),
+    uColorShare: color,
   };
 }

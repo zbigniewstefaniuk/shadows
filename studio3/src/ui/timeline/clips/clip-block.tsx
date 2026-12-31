@@ -9,7 +9,7 @@ import { seek } from '../../../runtime.ts';
 import { useMedia } from '../../../server/media.ts';
 import { studio, useStudio } from '../../../store.ts';
 import type { MenuEntry } from '../../controls/context-menu.tsx';
-import { useClipSound } from '../../use-clip-sound.ts';
+import { useSoundsOf } from '../../use-clip-sound.ts';
 import { useSubjectView } from '../../use-subject-view.ts';
 import { atBar, barsWide } from '../layout.ts';
 import { useTimeline } from '../timeline-context.ts';
@@ -47,7 +47,7 @@ export function ClipBlock({ clip, startDrag, menuAt, children }: ClipBlockProps)
   const scenePicture = useScenePictures(pictures => pictures[clip.id]);
   const selected = useStudio(s => s.selection.kind === 'clip' && s.selection.id === clip.id);
   const tool = useStudio(s => s.view.tool);
-  const sound = useClipSound(clip);
+  const hasSound = useSoundsOf([clip]).size > 0;
   const role = useLaneGesture(gesture => roleOf(gesture, clip.id));
   const dx = useLaneGesture(gesture => liftedBy(gesture, clip.id));
   const camera = CAMP[clip.camera]?.label ?? clip.camera;
@@ -56,7 +56,7 @@ export function ClipBlock({ clip, startDrag, menuAt, children }: ClipBlockProps)
   const label = rayScene && showsOnlyScene(clip) ? raySceneLabel(rayScene, media) : subjectLabel;
   return (
     <div
-      className={`clip ${kind} ${role}${selected ? ' on' : ''}${sound ? ' has-sound' : ''}`}
+      className={`clip ${kind} ${role}${selected ? ' on' : ''}${hasSound ? ' has-sound' : ''}`}
       style={{
         left: atBar(clip.start),
         width: `max(2px, ${barsWide(barsShown(clip))} - ${CLIP_GAP_PX}px)`,
@@ -91,7 +91,7 @@ export function ClipBlock({ clip, startDrag, menuAt, children }: ClipBlockProps)
         <span className="cbadge look">{look}</span>
         {rayScene && <span className="cbadge">{worldOf(rayScene.world).label}</span>}
       </div>
-      {sound && <SoundGrip clip={clip} />}
+      {hasSound && <SoundGrip clip={clip} />}
       {children}
     </div>
   );

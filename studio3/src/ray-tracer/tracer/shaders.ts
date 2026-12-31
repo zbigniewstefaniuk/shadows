@@ -26,6 +26,8 @@ import gallery from './worlds/gallery.glsl?raw';
 import gate from './worlds/gate.glsl?raw';
 import lamp from './worlds/lamp.glsl?raw';
 import mirror from './worlds/mirror.glsl?raw';
+import passage from './worlds/passage.glsl?raw';
+import passageParts from './worlds/passage-parts.glsl?raw';
 import screenWorld from './worlds/screen.glsl?raw';
 import sun from './worlds/sun.glsl?raw';
 import tube from './worlds/tube.glsl?raw';
@@ -45,6 +47,7 @@ export const WORLD_SHADERS: Readonly<Record<WorldId, string>> = {
   sun: traced(screens + panels + sun),
   blinds: traced(screens + panels + blinds),
   lamp: traced(screens + panels + lamp),
+  passage: traced(passageParts + screens + panels + tubes + passage),
   gallery: traced(screens + gallery),
   mirror: traced(tubes + laserLight + mirror),
   screen: traced(hall + laserLight + digits + relief + screenWorld),

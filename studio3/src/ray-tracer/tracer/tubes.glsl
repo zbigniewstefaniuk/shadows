@@ -6,8 +6,10 @@ uniform float uTwist;
 
 const float TUBE_TOP = 6.5;
 const float TUBE_RADIUS = 0.045;
+const float FIRST_ROW = -1.2;
 const float ROW_GAP = 4.0;
 const int MOST_TUBES = 20;
+const float DARK_TUBE = 0.004;
 
 struct Tube {
   vec3 top;
@@ -32,10 +34,14 @@ Tube tubeAt(int index) {
   float row = floor(float(index) * 0.5);
   vec2 up = turned(vec2(0.0, middle), uLean * side);
   vec2 top = turned(vec2(side * 2.5, 0.0) + up, uTwist * row);
-  return Tube(vec3(top.x, middle + top.y, -1.2 - row * ROW_GAP), vec3(-2.0 * turned(up, uTwist * row), 0.0));
+  return Tube(vec3(top.x, middle + top.y, FIRST_ROW - row * ROW_GAP), vec3(-2.0 * turned(up, uTwist * row), 0.0));
 }
 
 float tubePower(int index) {
+#ifdef TUBE_POWER
+  float row = floor(float(index) * 0.5);
+  return TUBE_POWER(row, FIRST_ROW - row * ROW_GAP);
+#endif
   if (uRows < 0.5) return 1.0;
   float phase = fract(floor(float(index) * 0.5) / 6.0 - uTime * 0.6);
   return mix(1.0, 0.06 + 1.5 * exp(-6.0 * phase), clamp(uChase, 0.0, 1.0));
@@ -47,6 +53,7 @@ vec3 tubeGlow(float height) {
 
 void tubes(vec3 origin, vec3 direction, inout Hit hit) {
   for (int i = 0; i < min(tubeCount(), MOST_TUBES); i++) {
+    if (tubePower(i) < DARK_TUBE) continue;
     Tube tube = tubeAt(i);
     float before = hit.distance;
     rod(origin, direction, tube.top, tube.top + tube.down * uReach, TUBE_RADIUS, vec3(0.0), hit);
@@ -56,6 +63,9 @@ void tubes(vec3 origin, vec3 direction, inout Hit hit) {
 
 Light tubeLight() {
   int count = min(tubeCount(), MOST_TUBES);
+#ifdef LIT_PAIRS
+  count = min(count, 2 * LIT_PAIRS);
+#endif
   int index = min(int(random() * float(count)), count - 1);
   Tube tube = tubeAt(index);
   float size = length(tube.down);

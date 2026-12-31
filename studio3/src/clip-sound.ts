@@ -1,4 +1,5 @@
 import { CLIP_SOUND_DRIFT_S } from './constants.ts';
+import { pictureSecond, sceneVideo, subjectVideo } from './model/clip-video.ts';
 import type { Compiled } from './model/derive.ts';
 import type { MediaItem } from './model/types.ts';
 import { videoTimeAt } from './model/video-sync.ts';
@@ -11,6 +12,7 @@ interface Heard {
   readonly buffer: AudioBuffer;
   readonly span: PlayedSpan;
   readonly videoTime: number;
+  readonly speed: number;
 }
 interface Voice {
   readonly key: string;
@@ -34,18 +36,27 @@ function openOutput(): Output {
 }
 
 function heardAt(compiled: Compiled, media: readonly MediaItem[], t: number): Heard | null {
-  const { id, subject, t0, videoLead, videoTrim } = compiled.clipAt(t);
-  const item = media.find(each => each.type === 'video' && each.id === subject);
+  const clip = compiled.clipAt(t);
+  const { id: key, t0, videoLead, videoTrim, rayScene } = clip;
+  const subject = subjectVideo(media, clip);
+  const item = subject ?? sceneVideo(media, clip);
   const sound = item && queryClient.getQueryData(videoSoundQuery(item.src).queryKey);
   if (!sound) return null;
+  const { buffer } = sound;
+  const picture = rayScene?.pictures.clip;
+  if (!subject && picture) {
+    const span = playedSpan(videoDuration(item), undefined);
+    return { key, buffer, span, videoTime: pictureSecond(picture, item, t - t0), speed: picture.speed };
+  }
   const span = playedSpan(videoDuration(item), videoTrim);
-  return { key: id, buffer: sound.buffer, span, videoTime: videoTimeAt(span, videoLead, t - t0) };
+  return { key, buffer, span, videoTime: videoTimeAt(span, videoLead, t - t0), speed: 1 };
 }
 
-function start({ context, gain }: Output, { key, buffer, span, videoTime }: Heard): Voice {
+function start({ context, gain }: Output, { key, buffer, span, videoTime, speed }: Heard): Voice {
   const source = context.createBufferSource();
   source.buffer = buffer;
   source.loop = true;
+  source.playbackRate.value = speed;
   source.loopStart = span.skip;
   source.loopEnd = span.skip + span.length;
   source.connect(gain);
@@ -54,8 +65,8 @@ function start({ context, gain }: Output, { key, buffer, span, videoTime }: Hear
   return { key, source, startedAt: context.currentTime, startedFrom };
 }
 
-function driftOf({ context }: Output, { startedAt, startedFrom }: Voice, { span, videoTime }: Heard): number {
-  const heard = startedFrom + context.currentTime - startedAt - context.outputLatency;
+function driftOf({ context }: Output, { startedAt, startedFrom }: Voice, { span, videoTime, speed }: Heard): number {
+  const heard = startedFrom + (context.currentTime - startedAt) * speed - context.outputLatency;
   const apart = Math.abs(heard - videoTime) % span.length;
   return Math.min(apart, span.length - apart);
 }
@@ -73,7 +84,8 @@ export function hearClip(compiled: Compiled, media: readonly MediaItem[], t: num
   }
   output ??= openOutput();
   output.gain.gain.value = volume;
-  if (voice?.key === heard.key && driftOf(output, voice, heard) < CLIP_SOUND_DRIFT_S) return;
+  const voiceKey = `${heard.key} ${heard.speed}`;
+  if (voice?.key === voiceKey && driftOf(output, voice, heard) < CLIP_SOUND_DRIFT_S) return;
   hushClip();
-  voice = start(output, heard);
+  voice = start(output, { ...heard, key: voiceKey });
 }

@@ -1,12 +1,15 @@
 import { original } from 'immer';
+import { smoothSpeeds } from '../../model/curve-keys.ts';
+import { isAnimated } from '../../model/own-settings.ts';
 import { paramSpec, uid } from '../../model/project.ts';
 import { BAR_END, BAR_START, barT, clamp, snapBar, tBar } from '../../model/song.ts';
 import type { Anim, Key, KeyShape, Project } from '../../model/types.ts';
-import { DUPLICATE_GAP_BARS, SAME_BAR } from '../../constants.ts';
-import { byT, findKey, loaded, newKey } from '../helpers.ts';
+import { CURVE_INFLUENCE, DUPLICATE_GAP_BARS, SAME_BAR } from '../../constants.ts';
+import { byT, findKey, loaded } from '../helpers.ts';
+import { barInScope } from '../key-time.ts';
+import { animateMove, keyAt, putKey } from '../put-key.ts';
 import type { ClipboardKey, FoundKey, KeyDragBase, KeyframesSlice, StudioSlice, ValueClipboard } from '../types.ts';
 
-const SMOOTH_INFLUENCE = 1 / 3;
 const inSong = (bar: number) => clamp(bar, BAR_START, BAR_END);
 
 const shapeOf = (key: Key): KeyShape => ({
@@ -18,17 +21,6 @@ const shapeOf = (key: Key): KeyShape => ({
   speedOut: key.speedOut,
   broken: key.broken,
 });
-
-function smoothSpeeds(previous: Key | undefined, key: Key, next: Key | undefined) {
-  if (!previous || !next) return { speedIn: 0, speedOut: 0 };
-  const slopeBefore = (key.v - previous.v) / Math.max(SAME_BAR, key.t - previous.t);
-  const slopeAfter = (next.v - key.v) / Math.max(SAME_BAR, next.t - key.t);
-  if (slopeBefore * slopeAfter <= 0) return { speedIn: 0, speedOut: 0 };
-  const through = (next.v - previous.v) / Math.max(SAME_BAR, next.t - previous.t);
-  const limit = 3 * Math.min(Math.abs(slopeBefore), Math.abs(slopeAfter));
-  const speed = Math.sign(through) * Math.min(Math.abs(through), limit);
-  return { speedIn: speed, speedOut: speed };
-}
 
 function settleTracks(anim: Anim, winners: ReadonlySet<string>) {
   for (const path of Object.keys(anim)) {
@@ -153,22 +145,16 @@ export const keyframesSlice: StudioSlice<KeyframesSlice> = (set, get) => {
     addKeyAt(path, tSec, value = null) {
       const spec = paramSpec(path);
       if (!spec || spec.type !== 'num' || !spec.anim) return null;
-      const tb = snapBar(tBar(tSec), get().view.snap);
+      const tb = barInScope(loaded(get().project), path, snapBar(tBar(tSec), get().view.snap));
       const v = clamp(value ?? Number(get().valueAt(path, barT(tb))), spec.min, spec.max);
-      let id = uid('k');
       get().edit(p => {
-        const keys = p.anim[path] || (p.anim[path] = []);
-        const j = keys.findIndex(k => Math.abs(k.t - tb) < 1e-3);
-        if (j >= 0) {
-          keys[j].v = v;
-          id = keys[j].id;
-        } else {
-          keys.push({ ...newKey(tb, v), id });
-          keys.sort(byT);
-        }
+        if (!isAnimated(p.anim, path)) animateMove(p, path);
+        putKey(p, path, tb, v);
       });
-      set({ selection: { kind: 'key', ids: [id], path }, focusParam: path });
-      return id;
+      const added = keyAt(loaded(get().project).anim[path], tb);
+      if (!added) return null;
+      set({ selection: { kind: 'key', ids: [added.id], path }, focusParam: path });
+      return added.id;
     },
     dragKeys(base, dBar, dVal, valPath, tag) {
       get().edit(p => {
@@ -230,8 +216,8 @@ export const keyframesSlice: StudioSlice<KeyframesSlice> = (set, get) => {
           const keys = p.anim[path];
           Object.assign(k, {
             interp: 'ease',
-            o: SMOOTH_INFLUENCE,
-            i: SMOOTH_INFLUENCE,
+            o: CURVE_INFLUENCE,
+            i: CURVE_INFLUENCE,
             broken: false,
             ...smoothSpeeds(keys[i - 1], k, keys[i + 1]),
           });

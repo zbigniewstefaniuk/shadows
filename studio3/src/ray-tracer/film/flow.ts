@@ -1,3 +1,4 @@
+import { SLOPE_PROBE } from '../../constants.ts';
 import { SAME_CAMERA_PLACE } from '../constants.ts';
 import { moveOf, type Span, valueAt } from './timeline.ts';
 import type { Neighbour } from './types.ts';
@@ -31,6 +32,13 @@ function legOf({ shot, start, end }: Neighbour, param: ParamId): Leg {
   return { speed: (to - from) / seconds, seconds };
 }
 
+function keyedSpeedAtCut({ shot, start, end }: Neighbour, param: ParamId, cut: 'start' | 'end'): number | null {
+  if (!moveOf(shot, param).curve) return null;
+  const near = cut === 'start' ? 0 : 1 - SLOPE_PROBE;
+  const change = valueAt(shot, param, near + SLOPE_PROBE) - valueAt(shot, param, near);
+  return change / (SLOPE_PROBE * (end - start));
+}
+
 function speedBetween(first: Leg, second: Leg): number {
   if (first.speed * second.speed <= 0) return 0;
   const firstWeight = 2 * second.seconds + first.seconds;
@@ -50,8 +58,14 @@ export function flowingValue(span: Span, param: ParamId, progress: number): numb
   const { from, to } = moveOf(span.shot, param);
   const leg = legOf(span, param);
   const speedAtCut = leg.speed * (1 + valueAt(span.shot, 'surge', 0));
-  const enters = before && continuesIn(before, span) ? speedBetween(legOf(before, param), leg) : speedAtCut;
-  const leaves = after && continuesIn(span, after) ? speedBetween(leg, legOf(after, param)) : speedAtCut;
+  const enters =
+    before && continuesIn(before, span)
+      ? (keyedSpeedAtCut(before, param, 'end') ?? speedBetween(legOf(before, param), leg))
+      : speedAtCut;
+  const leaves =
+    after && continuesIn(span, after)
+      ? (keyedSpeedAtCut(after, param, 'start') ?? speedBetween(leg, legOf(after, param)))
+      : speedAtCut;
   const left = 1 - progress;
   return (
     from * left * left * (1 + 2 * progress) +

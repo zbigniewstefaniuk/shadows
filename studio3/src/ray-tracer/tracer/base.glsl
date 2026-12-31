@@ -38,6 +38,7 @@ uniform float uBlur;
 uniform float uRoll;
 uniform float uHeat;
 uniform float uOwnColor;
+uniform float uColorShare;
 uniform float uLight;
 uniform float uFog;
 uniform float uWaves;
@@ -54,6 +55,10 @@ uniform vec3 uHand;
 uniform sampler2D uFigure;
 uniform float uFigureStep;
 uniform float uFigureFloor;
+uniform sampler3D uBody;
+uniform sampler2D uOutfit;
+uniform vec3 uBodyLow;
+uniform vec3 uBodySize;
 
 const float PI = 3.14159265;
 const float FAR = 1e9;
@@ -265,9 +270,23 @@ float cutBody(vec3 point) {
   return max(shape.r, (abs(point.z) - thickness) * 0.55);
 }
 
+float solidBody(vec3 point) {
+  return textureLod(uBody, (point - uBodyLow) / uBodySize, 0.0).r;
+}
+
+vec3 outfit(vec3 point) {
+  vec3 place = (point - uBodyLow) / uBodySize;
+  vec2 spot = place.xy * vec2(0.5, 1.0);
+  vec4 behind = textureLod(uOutfit, spot, 0.0);
+  vec4 before = textureLod(uOutfit, spot + vec2(0.5, 0.0), 0.0);
+  vec3 cloth = abs(behind.a - place.z) < abs(before.a - place.z) ? behind.rgb : before.rgb;
+  return mix(vec3(dot(cloth, vec3(0.30, 0.59, 0.11))), cloth, uColorShare);
+}
+
 float body(vec3 point) {
   float figure = FAR;
-  if (uFigureStep > 0.0) figure = cutBody(point);
+  if (uBodySize.x > 0.0) figure = solidBody(point);
+  else if (uFigureStep > 0.0) figure = cutBody(point);
   else figure = drawnBody(point);
   if (uBriefcase < 0.5 || uBriefcase > 1.5) return figure;
   vec3 fromCase = abs(point - uHand + vec3(0.0, 0.25, 0.0)) - vec3(0.045, 0.15, 0.21);
@@ -280,7 +299,10 @@ void person(vec3 origin, vec3 direction, float height, inout Hit hit) {
   mat3 turn = mat3(turnCos, 0.0, turnSin, 0.0, 1.0, 0.0, -turnSin, 0.0, turnCos);
   vec3 start = turn * (origin - vec3(uPersonX, height, uPersonZ));
   vec3 heading = turn * direction;
-  vec2 span = insideBox(start, heading, vec3(-0.70, 0.0, -0.62), vec3(0.70, 2.25, 0.62));
+  bool isSolid = uBodySize.x > 0.0;
+  vec3 low = isSolid ? uBodyLow : vec3(-0.70, 0.0, -0.62);
+  vec3 high = isSolid ? uBodyLow + uBodySize : vec3(0.70, 2.25, 0.62);
+  vec2 span = insideBox(start, heading, low, high);
   float travelled = max(span.x, 0.0);
   float end = min(span.y, hit.distance);
   float gap = travelled < end ? 1.0 : 0.0;
@@ -296,6 +318,9 @@ void person(vec3 origin, vec3 direction, float height, inout Hit hit) {
     slope += corner * body(point + corner * 0.005);
   }
   hit = Hit(travelled, normalize(slope) * turn, STONE, vec3(0.10), 0.42);
+  if (!isSolid || solidBody(point) > 0.02) return;
+  hit.color = outfit(point);
+  hit.roughness = 0.62;
 }
 
 void briefcaseOnFloor(vec3 origin, vec3 direction, inout Hit hit) {

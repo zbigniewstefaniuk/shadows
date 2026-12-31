@@ -1,11 +1,12 @@
 import { useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 import { SAME_BAR } from '../../constants.ts';
 import { lengthOf, type Span } from '../../model/arrange.ts';
-import { DUR, barT, clamp, fmtBar, tBar } from '../../model/song.ts';
+import { DUR, clamp, fmtBar, tBar } from '../../model/song.ts';
 import { paramSpec } from '../../model/project.ts';
 import type { Key } from '../../model/types.ts';
 import { seek } from '../../runtime.ts';
-import { studio, usePlay } from '../../store.ts';
+import { currentProject, studio, usePlay } from '../../store.ts';
+import { keySecond } from '../../store/key-time.ts';
 import { startKeyDrag } from '../timeline/key-drag.ts';
 import { keyMenu } from '../timeline/key-menu.ts';
 import { formatValue } from '../timeline/labels.ts';
@@ -33,12 +34,12 @@ export function KeyStrip({ path, keys, span }: KeyStripProps) {
   const secondsAt = ({ clientX }: ClientPoint) => {
     const { left, width } = stripRef.current?.getBoundingClientRect() ?? { left: 0, width: 1 };
     const bar = span.start + clamp((clientX - left) / width, 0, 1) * lengthOf(span);
-    return clamp(barT(bar), 0, DUR);
+    return clamp(keySecond(currentProject(), path, bar), 0, DUR);
   };
   const grab = (event: PointerEvent, key: Key) => {
     if (event.button !== 0) return;
     event.stopPropagation();
-    seek(barT(key.t));
+    seek(keySecond(currentProject(), path, key.t));
     studio().setFocusParam(path);
     startKeyDrag({
       event,

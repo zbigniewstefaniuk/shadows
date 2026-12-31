@@ -1,15 +1,24 @@
 import { layerOf } from '../../model/layers.ts';
 import { scopeOf } from '../../model/param-path.ts';
 import { paramSpec, MOTION_PARAMS, SCENE_GROUPS, LOOK_GROUPS } from '../../model/project.ts';
+import { sceneParamOf, sceneRowOf } from '../../model/scene-settings.ts';
 import type { Anim, ParamSpec, Project } from '../../model/types.ts';
+import { PARAM_IDS } from '../../ray-tracer/film/worlds.ts';
 
 const PLACES = new Map(
-  [...MOTION_PARAMS, ...SCENE_GROUPS.flatMap(group => group.params), ...LOOK_GROUPS.flatMap(group => group.params)].map(
-    (param, place) => [param.key, place],
-  ),
+  [
+    ...[
+      ...MOTION_PARAMS,
+      ...SCENE_GROUPS.flatMap(group => group.params),
+      ...LOOK_GROUPS.flatMap(group => group.params),
+    ].map(({ key }) => key),
+    ...PARAM_IDS.map(sceneRowOf),
+  ].map((row, place) => [row, place]),
 );
 const rowOf = (path: string) => {
   const { kind, key } = scopeOf(path);
+  const param = sceneParamOf(path);
+  if (param) return sceneRowOf(param);
   return kind === 'clip' ? key : path;
 };
 const orderOf = (path: string) => PLACES.get(rowOf(path)) ?? PLACES.size;

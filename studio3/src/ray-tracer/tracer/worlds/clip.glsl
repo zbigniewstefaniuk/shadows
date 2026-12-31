@@ -18,6 +18,7 @@ uniform float uLayers;
 uniform float uHeat;
 uniform float uLight;
 uniform float uShadows;
+uniform float uDetail;
 uniform float uOwnColor;
 uniform vec3 uCold;
 uniform vec3 uColdDeep;
@@ -33,6 +34,8 @@ const float PIVOT = 0.85;
 const float BEHIND_GAP = 0.12;
 const float EDGE_GROWTH = 0.0035;
 const int DEPTH_STEPS = 32;
+const float LIFTED = 0.9;
+const float SOFT_TOE = 0.8;
 
 vec3 smoothSample(vec2 uv, vec2 corner, vec2 size) {
   vec2 whole = vec2(textureSize(uClip, 0));
@@ -134,7 +137,7 @@ void main() {
   vec3 source = seenFromOrbit(uv);
   float luma = dot(source, vec3(0.34, 0.54, 0.12));
   float value = max(luma - uShadows, 0.0) * uLight;
-  value *= smoothstep(0.0, 0.22, value);
+  value = mix(value * smoothstep(0.0, 0.22, value), LIFTED * pow(value, SOFT_TOE), uDetail);
   float strength = value / (value + 0.62) * 1.45;
   vec3 cold = mix(uColdDeep, uCold, smoothstep(0.0, 0.55, strength));
   vec3 hot = mix(uHotDeep, uHot, smoothstep(0.0, 0.55, strength));

@@ -2,7 +2,7 @@ import { bezierEase } from '../../model/ease.ts';
 import { clamp, lerp } from '../../model/song.ts';
 import { SWAY } from '../constants.ts';
 import { flowingValue } from './flow.ts';
-import { type Span, valueAt } from './timeline.ts';
+import { moveOf, type Span, valueAt } from './timeline.ts';
 import type { ParamId } from './worlds.ts';
 
 interface GroundPoint {
@@ -28,17 +28,50 @@ type CameraParam = 'eyeX' | 'eyeY' | 'eyeZ' | 'lookX' | 'lookY' | 'lookZ' | 'rol
 type FramingParam = 'zoom' | 'panX' | 'panY' | 'tilt';
 export type Camera = Readonly<Record<CameraParam | FramingParam, number>>;
 
+const CAMERA_SETTINGS: ReadonlySet<ParamId> = new Set([
+  'eyeX',
+  'eyeY',
+  'eyeZ',
+  'lookX',
+  'lookY',
+  'lookZ',
+  'roll',
+  'lens',
+  'orbit',
+  'sway',
+  'dive',
+  'zoom',
+  'panX',
+  'panY',
+  'tilt',
+]);
+
+export const isCameraSetting = (param: ParamId): boolean => CAMERA_SETTINGS.has(param);
+
+function easedShare({ shot }: Span, share: number): number {
+  return bezierEase(share, valueAt(shot, 'leaving', 0), valueAt(shot, 'arriving', 0));
+}
+
+function easedAlong(span: Span, progress: number): number {
+  return lerp(progress, easedShare(span, progress), valueAt(span.shot, 'ease', 0));
+}
+
+export function cameraSettingAt(span: Span, param: ParamId, progress: number): number {
+  const { shot } = span;
+  if (moveOf(shot, param).curve) return valueAt(shot, param, progress);
+  const orbitFrom = param === 'orbit' ? valueAt(shot, 'orbitFrom', 0) : 0;
+  if (orbitFrom > 0) {
+    const turning = clamp((progress - orbitFrom) / (1 - orbitFrom), 0, 1);
+    return valueAt(shot, param, easedShare(span, turning));
+  }
+  const flow = valueAt(shot, 'flow', 0);
+  return lerp(valueAt(shot, param, easedAlong(span, progress)), flowingValue(span, param, progress), flow);
+}
+
 export function cameraAt(span: Span, progress: number, time: number): Camera {
-  const setting = (param: ParamId) => valueAt(span.shot, param, progress);
-  const eased = (share: number) => bezierEase(share, setting('leaving'), setting('arriving'));
-  const flow = setting('flow');
-  const easedAlong = lerp(progress, eased(progress), setting('ease'));
-  const along = lerp(easedAlong, progress, flow);
-  const value = (param: ParamId) =>
-    lerp(valueAt(span.shot, param, easedAlong), flowingValue(span, param, progress), flow);
-  const orbitFrom = value('orbitFrom');
-  const turning = eased(clamp((progress - orbitFrom) / (1 - orbitFrom), 0, 1));
-  const orbit = orbitFrom > 0 ? valueAt(span.shot, 'orbit', turning) : value('orbit');
+  const value = (param: ParamId) => cameraSettingAt(span, param, progress);
+  const along = lerp(easedAlong(span, progress), progress, value('flow'));
+  const orbit = value('orbit');
   const angle = (orbit * Math.PI) / 180;
   const person: GroundPoint = { x: value('personX'), z: value('personZ') };
   const eye = turnedAround(person, { x: value('eyeX'), z: value('eyeZ') }, angle);

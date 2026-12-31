@@ -10,6 +10,7 @@ uniform float uCursorBeam;
 uniform float uBlink;
 uniform float uSlash;
 uniform float uGlitch;
+uniform float uGather;
 
 const float LIGHT_THICKNESS = 0.4;
 const float LAMP_DEPTH = -3.4;
@@ -21,6 +22,13 @@ const float CURSOR_DEPTH = 0.25;
 const float CURSOR_RADIUS = 0.035;
 const float BEAM_RADIUS = 0.013;
 const float BEAM_TOP = 9.0;
+const float TUBE_RADIUS = 0.045;
+const float TUBE_POWER = 1.7;
+const int GRAIN_COUNT = 110;
+const float GRAIN_FLIGHT = 0.42;
+const float GRAIN_DRIFT = 0.85;
+const float BEAM_GATHERED = 0.75;
+const float FULL_BEAM_LIGHT = 7.0;
 const vec3 SLASH_AXIS = normalize(vec3(1.0, 0.145, 0.0));
 const float SLASH_REACH = 17.0;
 const float SLASH_DEPTH = 0.35;
@@ -149,6 +157,18 @@ vec3 cursorFoot() {
   return vec3((uTypedEdge - 0.5) * wordsWidth() + 0.13, WORDS_BASE - 0.05, CURSOR_DEPTH);
 }
 
+float gathered() {
+  return smoothstep(0.0, BEAM_GATHERED, uGather);
+}
+
+float cursorLow() {
+  return mix(0.0, cursorFoot().y, gathered());
+}
+
+float cursorHigh() {
+  return mix(BEAM_TOP, cursorFoot().y + wordsHeight() * 0.92, gathered());
+}
+
 float slashPower() {
   return uSlash > 0.0 ? 1.4 * exp(-1.7 * uSlash) : 0.0;
 }
@@ -158,6 +178,7 @@ float slashTip() {
 }
 
 void trace(vec3 origin, vec3 direction, inout Hit hit) {
+  if (uPersonZ > 0.0) person(origin, direction, 0.0, hit);
   water(origin, direction, hit);
   float front = -origin.z / direction.z;
   if (front > 0.0 && front < hit.distance) {
@@ -171,10 +192,12 @@ void trace(vec3 origin, vec3 direction, inout Hit hit) {
   if (power > 0.0) {
     vec3 foot = cursorFoot();
     vec3 color = mix(tone(0.0), vec3(1.0), 0.25 * (1.0 - uHeat)) * power * mix(6.0, 2.6, uHeat);
-    rod(origin, direction, foot, foot + vec3(0.0, wordsHeight() * 0.92, 0.0), CURSOR_RADIUS, color, hit);
+    color *= mix(TUBE_POWER, 1.0, gathered());
+    vec3 low = vec3(foot.x, cursorLow(), foot.z);
+    rod(origin, direction, low, vec3(foot.x, cursorHigh(), foot.z), mix(TUBE_RADIUS, CURSOR_RADIUS, gathered()), color, hit);
     if (uCursorBeam > 0.0) {
-      vec3 low = vec3(foot.x, 0.0, foot.z);
-      rod(origin, direction, low, vec3(foot.x, BEAM_TOP, foot.z), BEAM_RADIUS, color * uCursorBeam, hit);
+      vec3 ground = vec3(foot.x, 0.0, foot.z);
+      rod(origin, direction, ground, vec3(foot.x, BEAM_TOP, foot.z), BEAM_RADIUS, color * uCursorBeam, hit);
     }
   }
   if (uSlash > 0.0) {
@@ -223,9 +246,45 @@ vec3 spark(int index, vec3 origin, vec3 direction, float limit, float pixel) {
   return color * exp(-away * away) * life * (0.25 + 0.75 * reach / size) * 22.0 * 0.012 / width;
 }
 
+float gatherAt(float height) {
+  vec3 foot = cursorFoot();
+  float high = foot.y + wordsHeight() * 0.92;
+  float share = height > high ? (BEAM_TOP - height) / (BEAM_TOP - high) : height / foot.y;
+  return BEAM_GATHERED * (0.5 - sin(asin(1.0 - 2.0 * clamp(share, 0.0, 1.0)) / 3.0));
+}
+
+vec3 grain(int index, vec3 origin, vec3 direction, float limit, float pixel) {
+  float seed = float(index) + 700.0;
+  vec3 foot = cursorFoot();
+  float home = (hash(seed) < 0.3 ? foot.y : BEAM_TOP * 0.62) * hash(seed + 60.0);
+  float loose = gatherAt(home);
+  float age = (uGather - loose) / min(GRAIN_FLIGHT * (0.6 + 0.8 * hash(seed + 120.0)), 1.0 - loose);
+  if (age <= 0.0 || age >= 1.0) return vec3(0.0);
+  float goal = foot.y + wordsHeight() * 0.92 * hash(seed + 180.0);
+  float angle = 2.0 * PI * hash(seed + 240.0) + 2.4 * age;
+  float away = GRAIN_DRIFT * (0.25 + hash(seed + 300.0)) * sin(PI * sqrt(age));
+  float fall = age * age * (3.0 - 2.0 * age);
+  vec3 place = vec3(foot.x + cos(angle) * away, mix(home, goal, fall), foot.z + 0.6 * abs(sin(angle)) * away);
+  vec3 toGrain = place - origin;
+  float distance = dot(toGrain, direction);
+  if (distance <= 0.0 || distance >= limit) return vec3(0.0);
+  float width = max(0.010, pixel * distance * 0.8);
+  float off = length(toGrain - direction * distance) / width;
+  if (off > 4.0) return vec3(0.0);
+  float life = smoothstep(0.0, 0.12, age) * (0.35 + 0.65 * age);
+  return mix(tone(0.0), vec3(1.0), 0.3) * exp(-off * off) * life * cursorPower() * 9.0 * 0.010 / width;
+}
+
+vec3 grains(vec3 origin, vec3 direction, float limit, float pixel) {
+  vec3 total = vec3(0.0);
+  for (int index = 0; index < GRAIN_COUNT; index++) total += grain(index, origin, direction, limit, pixel);
+  return total;
+}
+
 vec3 lasers(vec3 origin, vec3 direction, float limit) {
-  if (uSlash <= 0.0) return vec3(0.0);
   float pixel = 36.0 / (uLens * uResolution.x);
+  if (uGather > 0.0 && uGather < 1.0) return grains(origin, direction, limit, pixel);
+  if (uSlash <= 0.0) return vec3(0.0);
   vec3 total = vec3(0.0);
   for (int index = 0; index < SPARK_COUNT; index++) total += spark(index, origin, direction, limit, pixel);
   return total;
@@ -241,10 +300,10 @@ Light pickLight() {
   }
   vec3 foot = cursorFoot();
   bool onBeam = random() < 0.5 && uCursorBeam > 0.0;
-  float size = onBeam ? BEAM_TOP : wordsHeight();
-  vec3 start = onBeam ? vec3(foot.x, 0.0, foot.z) : foot;
+  float size = onBeam ? BEAM_TOP : mix(BEAM_TOP, wordsHeight(), gathered());
+  vec3 start = onBeam ? vec3(foot.x, 0.0, foot.z) : vec3(foot.x, cursorLow(), foot.z);
   Light light = rodLight(start, vec3(0.0, 1.0, 0.0), size * random(), CURSOR_RADIUS);
-  light.emission = tone(0.0) * cursorPower() * (onBeam ? 5.0 * uCursorBeam : 4.0);
+  light.emission = tone(0.0) * cursorPower() * (onBeam ? 5.0 * uCursorBeam : 4.0 * mix(FULL_BEAM_LIGHT, 1.8, gathered()));
   light.area = 0.5 * size;
   return light;
 }

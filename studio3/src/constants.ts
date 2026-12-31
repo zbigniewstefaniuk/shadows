@@ -276,6 +276,10 @@ export const GRAPH_BOTTOM = 10;
 export const GRAPH_PLOT_HEIGHT = LANE_HEIGHT.graph - GRAPH_TOP - GRAPH_BOTTOM;
 export const OVERVIEW_TOP = 26;
 export const PEAK_HZ = 200;
+export const CURVE_INFLUENCE = 1 / 3;
+export const CLIP_GRAPH_SHARE = 0.7;
+export const GRAPH_OPEN_HANDLES = 6;
+export const SLOPE_PROBE = 1e-4;
 export const AIR_TIP_WIDTH = 360;
 export const CANVAS_CHUNK_PX = 512;
 export const CURVE_STEP_PX = 2;
@@ -361,6 +365,13 @@ export const LAYER_PHOTO_BARS = 4;
 export const SOUND_RATE = 22050;
 export const CLIP_SOUND = { height: 34, bottom: 7, inset: 2 } as const;
 export const SOUND_CONTOUR = { windowS: 0.8, quietShare: 0.2 } as const;
+export const VIDEO_PART = {
+  frames: 6,
+  frameHeight: 48,
+  height: 84,
+  nudgesS: [-0.5, -0.1, -0.03, 0.03, 0.1, 0.5],
+  leastWindowPx: 10,
+} as const;
 export const CLIP_SOUND_DRIFT_S = 0.03;
 export const CLIP_SOUND_NUDGES_MS = [-100, -10, 10, 100] as const;
 export const SOUND_MATCH = {
@@ -645,6 +656,16 @@ export const RAY_TRACER = {
   focusPull: { seconds: 0.22, nearest: 0.4 },
   sameCameraPlace: 0.02,
   figure: { sheets: 3, reach: 0.35, step: 0.0035, floorRows: 8, handHeight: 0.8, palm: 0.04 },
+  solidFigure: {
+    columns: 208,
+    rows: 480,
+    slices: 152,
+    tilesAcross: 16,
+    step: 0.004,
+    low: [-0.386, -0.02, -0.3],
+    unit: 0.00005,
+    surfaceValue: 32768,
+  },
   noise: { size: 64, cells: [4, 8, 16, 32], falloff: 0.55, seed: 7 },
   lettering: {
     font: 'bold condensed 400px Bahnschrift, "Arial Narrow", sans-serif',

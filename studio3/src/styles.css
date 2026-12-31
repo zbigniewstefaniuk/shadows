@@ -550,55 +550,43 @@ select {
 }
 .scene-setting {
   display: grid;
-  grid-template-columns: 104px minmax(0, 1fr) 16px 16px;
-  align-items: center;
-  gap: 0 6px;
-  min-height: 30px;
+  grid-template-columns: minmax(0, 1fr) 16px;
+  align-items: start;
+  gap: 0 4px;
   padding: 2px 0;
 }
 .scene-setting + .scene-setting {
   border-top: 1px solid rgba(255, 255, 255, 0.05);
 }
-.scene-setting-name {
-  color: var(--t2);
-  font-size: 11.5px;
+.scene-setting .row > .lab {
   line-height: 1.25;
+  white-space: normal;
 }
-.scene-setting-name small {
+.scene-setting-note {
   display: block;
+  margin: -2px 0 3px;
   color: var(--t3);
   font-size: 10px;
 }
-.scene-setting.changed .scene-setting-name {
+.scene-setting-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+  color: var(--t2);
+  font-size: 11.5px;
+}
+.scene-setting-title .pill {
+  height: 22px;
+}
+.scene-setting.changed .row > .lab,
+.scene-setting.changed .scene-setting-title > span {
   color: var(--t1);
   font-weight: 600;
 }
-.scene-setting.changed .scene-setting-name small {
-  font-weight: 400;
-}
-.scene-setting-move {
-  grid-column: 3;
-}
-.scene-setting-move[aria-pressed='true'] {
-  color: var(--tone-image);
-}
 .scene-setting-reset {
-  grid-column: 4;
-}
-.scene-value {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 26px;
-}
-.scene-value .num {
-  width: 50px;
-}
-.scene-value > span {
-  width: 26px;
-  flex: none;
-  color: var(--t3);
-  font-size: 10.5px;
+  margin-top: 6px;
 }
 .row > .ctl:last-child,
 .row > .ctl:has(+ span:empty) {
@@ -932,8 +920,16 @@ select {
   margin: -3px 0 5px;
 }
 .keyline-name {
+  padding: 0;
+  border: 0;
+  background: none;
   color: var(--t3);
   font-size: 10.5px;
+  text-align: left;
+  cursor: default;
+}
+button.keyline-name:hover {
+  color: var(--t1);
 }
 .keystrip {
   position: relative;
@@ -4032,6 +4028,60 @@ body.dragging-subject .lane.layer {
 .vtrim-loupe b {
   color: var(--yellow);
   font-weight: 600;
+}
+.video-part {
+  margin: 4px 0 8px;
+}
+.video-part-title {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--t3);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.video-part-title > span:first-child {
+  color: var(--t2);
+}
+.sync-strip {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--sep);
+  border-radius: 8px;
+  background: var(--field);
+  cursor: grab;
+  touch-action: none;
+}
+.sync-strip:active {
+  cursor: grabbing;
+}
+.sync-strip > canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  pointer-events: none;
+}
+.sync-strip-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--red);
+  pointer-events: none;
+}
+.nudges {
+  display: flex;
+  gap: 4px;
+  margin: 4px 0 6px;
+}
+.nudges > .pill {
+  flex: 1;
+  height: 22px;
+  padding: 0;
+  font-size: 10.5px;
+  white-space: nowrap;
 }
 .fall-help {
   margin: 0 0 6px;

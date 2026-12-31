@@ -5,6 +5,7 @@ import { forgetOwnKeys, shiftOwnKeys } from '../../model/own-settings.ts';
 import { uid } from '../../model/project.ts';
 import { BAR_END, BAR_START, clamp, tBar } from '../../model/song.ts';
 import type { Clip, Project } from '../../model/types.ts';
+import { trimmedScene } from '../../model/ray-scene.ts';
 import { startingAt, startSeconds } from '../../model/video-sync.ts';
 import { loaded } from '../helpers.ts';
 import type { LayersSlice, StudioSlice } from '../types.ts';
@@ -40,7 +41,10 @@ export const layersSlice: StudioSlice<LayersSlice> = (set, get) => {
         const earliest = lane[index - 1]?.end ?? BAR_START;
         const latest = lane[index + 1]?.start ?? BAR_END;
         if (edge === 'end') lane[index].end = clamp(bar, start + CLIP_MIN_BARS, latest);
-        else Object.assign(lane[index], startingAt(lane, index, clamp(bar, earliest, end - CLIP_MIN_BARS)));
+        else {
+          const from = clamp(bar, earliest, end - CLIP_MIN_BARS);
+          Object.assign(lane[index], startingAt(lane, index, from), trimmedScene(lane[index], from));
+        }
       }, tag);
     },
     liftClip(id, start, layerId) {

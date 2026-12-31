@@ -1,8 +1,10 @@
+import type { KeyShape } from '../../model/ease.ts';
 import type { ParamId, WorldId } from './worlds.ts';
 
 export interface Move {
   readonly from: number;
   readonly to: number;
+  readonly curve?: readonly Readonly<KeyShape>[];
 }
 
 export interface ClipCut {

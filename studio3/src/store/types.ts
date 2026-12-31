@@ -19,6 +19,7 @@ import type {
   TransKind,
   Transition,
 } from '../model/types.ts';
+import type { ParamId, WorldId } from '../ray-tracer/film/worlds.ts';
 import type { SaveStatus } from './persistence.ts';
 import type { Place } from './view-memory.ts';
 
@@ -136,6 +137,7 @@ export interface ParamsSlice {
   toggleKey: (path: string, tSec: number) => void;
   clearKeys: (path: string, tSec: number) => void;
   animateAcross: (path: string, span: Span) => void;
+  forgetScene: (clipId: string, world: WorldId, params: readonly ParamId[]) => void;
   setOnlyHere: (clipId: string, key: string) => void;
   followProject: (path: string) => void;
   setFallOff: (patch: Partial<FallOff>, tag?: string | null) => void;

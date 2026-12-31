@@ -3,35 +3,14 @@ import { findClip } from '../../model/layers.ts';
 import { isAnimated, keysWithin } from '../../model/own-settings.ts';
 import { clipPath, scopeOf } from '../../model/param-path.ts';
 import { paramSpec } from '../../model/project.ts';
-import { BAR_START, barT, clamp, tBar } from '../../model/song.ts';
-import type { Project } from '../../model/types.ts';
-import { byT, loaded, newKey } from '../helpers.ts';
-import { scopeStart, settingAt, storeSetting } from '../setting-values.ts';
+import { forgetSceneMoves } from '../../model/ray-scene.ts';
+import { sceneSettingPath } from '../../model/scene-settings.ts';
+import { BAR_START, barT, tBar } from '../../model/song.ts';
+import { loaded } from '../helpers.ts';
+import { barInScope } from '../key-time.ts';
+import { animateMove, putKey, startAnimating } from '../put-key.ts';
+import { settingAt, storeSetting } from '../setting-values.ts';
 import type { ParamsSlice, StudioSlice } from '../types.ts';
-
-function putKey(p: Project, path: string, bar: number, value: number) {
-  const keys = p.anim[path] ?? (p.anim[path] = []);
-  const here = keys.find(key => Math.abs(key.t - bar) < SAME_BAR);
-  if (here) here.v = value;
-  else {
-    keys.push(newKey(bar, value));
-    keys.sort(byT);
-  }
-}
-
-function keyBar(p: Project, path: string, tSec: number) {
-  const scope = scopeOf(path);
-  const clip = scope.kind === 'clip' ? findClip(p, scope.id) : undefined;
-  const bar = tBar(tSec);
-  return clip ? clamp(bar, clip.start, clip.end) : bar;
-}
-
-function startAnimating(p: Project, path: string, bar: number) {
-  const start = Math.max(scopeStart(p, path) ?? bar, BAR_START);
-  const from = Number(settingAt(p, path, start));
-  storeSetting(p, path, from);
-  if (start < bar - SAME_BAR) putKey(p, path, start, from);
-}
 
 export const paramsSlice: StudioSlice<ParamsSlice> = (set, get) => ({
   valueAt: (path, tSec) => settingAt(loaded(get().project), path, tBar(tSec)),
@@ -45,7 +24,7 @@ export const paramsSlice: StudioSlice<ParamsSlice> = (set, get) => ({
           storeSetting(p, path, value);
           return;
         }
-        const bar = keyBar(p, path, tSec);
+        const bar = barInScope(p, path, tBar(tSec));
         if (!animated) startAnimating(p, path, bar);
         putKey(p, path, bar, value);
       },
@@ -54,9 +33,10 @@ export const paramsSlice: StudioSlice<ParamsSlice> = (set, get) => ({
   },
   toggleKey(path, tSec) {
     if (!paramSpec(path)?.anim) return;
-    const bar = keyBar(loaded(get().project), path, tSec);
+    const bar = barInScope(loaded(get().project), path, tBar(tSec));
     const value = Number(get().valueAt(path, barT(bar)));
     get().edit(p => {
+      if (!isAnimated(p.anim, path) && animateMove(p, path)) return;
       const keys = p.anim[path] ?? [];
       const kept = keys.filter(key => Math.abs(key.t - bar) >= SAME_BAR);
       if (kept.length === keys.length) {
@@ -78,10 +58,17 @@ export const paramsSlice: StudioSlice<ParamsSlice> = (set, get) => ({
     const p = loaded(get().project);
     const ends = [Math.max(start, BAR_START), end].map(bar => ({ bar, value: Number(settingAt(p, path, bar)) }));
     get().edit(q => {
-      if (!isAnimated(q.anim, path)) storeSetting(q, path, ends[0].value);
+      if (!isAnimated(q.anim, path)) startAnimating(q, path, ends[0].bar);
       for (const { bar, value } of ends) putKey(q, path, bar, value);
     });
     set({ focusParam: path });
+  },
+  forgetScene(clipId, world, params) {
+    get().edit(p => {
+      const clip = findClip(p, clipId);
+      if (clip) forgetSceneMoves(clip, world, params);
+      for (const param of params) delete p.anim[sceneSettingPath(clipId, { world, param })];
+    });
   },
   setOnlyHere(clipId, key) {
     get().edit(p => {

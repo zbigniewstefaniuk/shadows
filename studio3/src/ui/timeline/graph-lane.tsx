@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { playState, useStudio, useProject, studio } from '../../store.ts';
+import { keySecond } from '../../store/key-time.ts';
 import { seek } from '../../runtime.ts';
 import { barT, fmtBar, clamp, DUR } from '../../model/song.ts';
 import { paramSpec } from '../../model/project.ts';
@@ -21,6 +22,7 @@ import { useLaneFold, useSelectedKeyIds } from './use-timeline-state.ts';
 import {
   CURVE_PICK_PX,
   GRAPH_GROW_PAD,
+  GRAPH_OPEN_HANDLES,
   GRAPH_PLOT_HEIGHT,
   GRAPH_TOP,
   GRAPH_ZOOM_STEP,
@@ -90,6 +92,12 @@ function handlePoint(key: Key, side: Side, neighbour: Key): HandlePoint {
   return { bar: key.t - key.i * span, value: key.v - (key.speedIn ?? 0) * key.i * span };
 }
 
+function shapedKeys(keys: readonly Key[], selected: ReadonlySet<string>): ReadonlySet<string> {
+  const ids = keys.map(({ id }) => id);
+  const isOverviewable = ids.length <= GRAPH_OPEN_HANDLES && !ids.some(id => selected.has(id));
+  return isOverviewable ? new Set(ids) : selected;
+}
+
 function ghostScale(path: string, keys: readonly Key[]) {
   const spec = paramSpec(path);
   return graphY(autoRange(keys, undefined, spec && spec.type === 'num' ? spec : null));
@@ -99,7 +107,7 @@ interface GraphDrawing {
   anim: Anim;
   ghostPaths: readonly string[];
   keys: readonly Key[];
-  selected: ReadonlySet<string>;
+  shaped: ReadonlySet<string>;
   staticV: number;
   lo: number;
   hi: number;
@@ -108,7 +116,7 @@ interface GraphDrawing {
 function drawGraph(
   ctx: CanvasRenderingContext2D,
   view: LaneView,
-  { anim, ghostPaths, keys, selected, staticV, lo, hi }: GraphDrawing,
+  { anim, ghostPaths, keys, shaped, staticV, lo, hi }: GraphDrawing,
 ) {
   const { toX, width } = view;
   const toY = graphY([lo, hi]);
@@ -143,7 +151,7 @@ function drawGraph(
   ctx.strokeStyle = 'rgba(77,141,255,.95)';
   ctx.lineWidth = 1;
   keys.forEach((key, index) => {
-    if (!selected.has(key.id)) return;
+    if (!shaped.has(key.id)) return;
     for (const { side, neighbour } of handlesOf(keys, index)) {
       const point = handlePoint(key, side, neighbour);
       ctx.beginPath();
@@ -179,6 +187,7 @@ export function GraphLane({ path }: { path: string }) {
   const [lo, hi] = range;
   const toY = graphY(range);
   const valueAt = (y: number) => lo + (1 - (y - GRAPH_TOP) / GRAPH_PLOT_HEIGHT) * (hi - lo);
+  const shaped = shapedKeys(keys, selected);
   const ghostPaths = Object.keys(anim).filter(other => other !== path && anim[other].some(k => selected.has(k.id)));
 
   useEffect(() => {
@@ -201,7 +210,7 @@ export function GraphLane({ path }: { path: string }) {
     return () => lane.removeEventListener('wheel', onWheel);
   }, []);
 
-  const draw: DrawLane = (ctx, view) => drawGraph(ctx, view, { anim, ghostPaths, keys, selected, staticV, lo, hi });
+  const draw: DrawLane = (ctx, view) => drawGraph(ctx, view, { anim, ghostPaths, keys, shaped, staticV, lo, hi });
 
   const toLocal = (e: ClientPoint) => lanePoint(laneRef.current, e, 'graph lane');
 
@@ -342,7 +351,7 @@ export function GraphLane({ path }: { path: string }) {
       <LaneCanvas height={LANE_HEIGHT.graph} draw={draw} />
       {keys.map((k, i) => {
         const on = selected.has(k.id);
-        const handles = on ? handlesOf(keys, i) : [];
+        const handles = shaped.has(k.id) ? handlesOf(keys, i) : [];
         return (
           <Fragment key={k.id}>
             <div
@@ -360,7 +369,7 @@ export function GraphLane({ path }: { path: string }) {
               }
               onDoubleClick={e => {
                 e.stopPropagation();
-                seek(barT(k.t));
+                seek(keySecond(project, path, k.t));
               }}
               onContextMenu={e => openKeyMenu(e, k.id)}
             />

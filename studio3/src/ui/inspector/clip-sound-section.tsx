@@ -38,7 +38,7 @@ function useTiming(clip: Clip, item: MediaItem): Timing {
 const slideTo = (id: string, videoLead: number) => studio().setClip(id, { videoLead }, `slide-${id}`);
 
 export function ClipSoundSection({ clip, item }: { clip: Clip; item: MediaItem }) {
-  const { sound, state } = useVideoSound(clip);
+  const { sound, state } = useVideoSound(item);
   return (
     <Section title="Sound" remember="clip-sound">
       {state === 'pending' && <p className="help">Reading the video’s sound…</p>}

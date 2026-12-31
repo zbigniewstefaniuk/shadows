@@ -5,7 +5,7 @@ import { studio, useStudio, usePlay, playState, readoutTime, useProject } from '
 import { evalKeys } from '../../model/ease.ts';
 import { paramSpec, sceneDefaults } from '../../model/project.ts';
 import type { Span } from '../../model/arrange.ts';
-import { hasOwn, isAnimated, isMotion } from '../../model/own-settings.ts';
+import { canFollowProject, hasOwn, isAnimated } from '../../model/own-settings.ts';
 import { scopeOf } from '../../model/param-path.ts';
 import { BAR_END, BAR_START, tBar } from '../../model/song.ts';
 import type {
@@ -20,10 +20,11 @@ import type {
 } from '../../model/types.ts';
 import { Check } from './icons.tsx';
 import { useMedia } from '../../server/media.ts';
-import { RAY_SCENE_DRAWN_PERSON } from '../../constants.ts';
+import { figureOptions } from './figure-options.ts';
 import { useInspectedClip } from '../inspector/inspected-clip.ts';
 import { formatValue } from '../timeline/labels.ts';
 import type { ClientPoint } from '../timeline/layout.ts';
+import { showGraph } from '../timeline/show-graph.ts';
 import { settingAt } from '../../store/setting-values.ts';
 import { ContextMenu } from './context-menu.tsx';
 import { KeyStrip } from './key-strip.tsx';
@@ -164,9 +165,13 @@ function RowBody({ path, label, span, value, keys }: RowBodyProps) {
       {row(<RowNav path={path} keys={keys} spec={spec} now={now} more={more} />)}
       {keys && (
         <div className="keyline">
-          <span className={'keyline-name' + (span && scopeOf(path).kind === 'project' ? ' for-project' : '')}>
-            {span && scopeOf(path).kind === 'project' ? 'Whole project' : countOf(keys)}
-          </span>
+          <button
+            className={'keyline-name' + (span && scopeOf(path).kind === 'project' ? ' for-project' : '')}
+            title="Show its curve on the timeline"
+            onClick={() => showGraph(path)}
+          >
+            {span && scopeOf(path).kind === 'project' ? 'Whole project' : countOf(keys)} ∿
+          </button>
           <KeyStrip path={path} keys={keys} span={span ?? { start: BAR_START, end: BAR_END }} />
           {more}
         </div>
@@ -209,7 +214,7 @@ function ScopeFoot({ path, seenOn }: { path: string; seenOn: 'item' | 'project' 
   const clip = useInspectedClip();
   const scope = scopeOf(path);
   const clipHasOwn = useProject(p => hasOwn(p.anim, clip, scope.key));
-  if (scope.kind === 'clip' && !isMotion(scope.key)) return <FollowFoot path={path} settingKey={scope.key} />;
+  if (scope.kind === 'clip' && canFollowProject(scope.key)) return <FollowFoot path={path} settingKey={scope.key} />;
   if (scope.kind !== 'project' || seenOn === 'item' || !clipHasOwn) return null;
   return (
     <p className="scope-foot for-clip">
@@ -233,12 +238,7 @@ function FollowFoot({ path, settingKey }: { path: string; settingKey: string }) 
 }
 
 function FigurePicker({ value, onChange }: { value: string; onChange: (person: string) => void }) {
-  const figures = useMedia().filter(({ figure }) => figure);
-  const options = {
-    [RAY_SCENE_DRAWN_PERSON]: 'Drawn figure',
-    ...Object.fromEntries(figures.map(({ id, label }) => [id, label])),
-  };
-  return <Popup value={value} options={options} onChange={onChange} />;
+  return <Popup value={value} options={figureOptions(useMedia())} onChange={onChange} />;
 }
 
 function ValueControl({

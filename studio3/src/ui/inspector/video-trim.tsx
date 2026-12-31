@@ -18,6 +18,7 @@ import { PLANE_HALF_WIDTH, VIDEO_STRIP_FRAMES, VIDEO_TRIM_STEP } from '../../con
 import { Section } from '../controls/section.tsx';
 import { Check } from '../controls/icons.tsx';
 import { NumRow } from './num-row.tsx';
+import { createFramePainter, evenTimes, openVideo } from './video-frames.ts';
 
 type DragPart = 'start' | 'end' | 'slip';
 type Edge = 'start' | 'end';
@@ -37,68 +38,6 @@ const LOUPE_LINGER_MS = 900;
 
 const seconds = (value: number) => `${value.toFixed(1)} s`;
 const toStep = (value: number) => Math.round(value / VIDEO_TRIM_STEP) / Math.round(1 / VIDEO_TRIM_STEP);
-
-function seekOnce(video: HTMLVideoElement, time: number): Promise<void> {
-  return new Promise(resolve => {
-    video.addEventListener('seeked', () => resolve(), { once: true });
-    video.currentTime = time;
-  });
-}
-
-function drawCover(
-  context: CanvasRenderingContext2D,
-  video: HTMLVideoElement,
-  x: number,
-  cellWidth: number,
-  cellHeight: number,
-) {
-  const scale = Math.max(cellWidth / video.videoWidth, cellHeight / video.videoHeight);
-  const width = video.videoWidth * scale;
-  const height = video.videoHeight * scale;
-  context.save();
-  context.beginPath();
-  context.rect(x, 0, cellWidth, cellHeight);
-  context.clip();
-  context.drawImage(video, x + (cellWidth - width) / 2, (cellHeight - height) / 2, width, height);
-  context.restore();
-}
-
-function openVideo(src: string): Promise<HTMLVideoElement> {
-  const video = document.createElement('video');
-  video.muted = true;
-  video.preload = 'auto';
-  video.src = src;
-  return new Promise(resolve => video.addEventListener('loadeddata', () => resolve(video), { once: true }));
-}
-
-async function drawFilmstrip(canvas: HTMLCanvasElement, video: HTMLVideoElement, isCancelled: () => boolean) {
-  const context = canvas.getContext('2d');
-  if (!context) return;
-  for (let i = 0; i < VIDEO_STRIP_FRAMES && !isCancelled(); i++) {
-    await seekOnce(video, ((i + 0.5) / VIDEO_STRIP_FRAMES) * video.duration);
-    drawCover(context, video, i * STRIP_CELL_WIDTH, STRIP_CELL_WIDTH, STRIP_HEIGHT);
-  }
-}
-
-function createFramePainter(video: HTMLVideoElement, canvas: HTMLCanvasElement) {
-  const context = canvas.getContext('2d');
-  let busy = false;
-  let wanted: number | null = null;
-  const paint = async () => {
-    if (busy || wanted === null || !context) return;
-    busy = true;
-    const time = wanted;
-    wanted = null;
-    await seekOnce(video, time);
-    drawCover(context, video, 0, canvas.width, canvas.height);
-    busy = false;
-    void paint();
-  };
-  return (time: number) => {
-    wanted = time;
-    void paint();
-  };
-}
 
 function NowMarker({ clip, item, duration }: { clip: Clip; item: MediaItem; duration: number }) {
   const t = usePlay(s => Math.round(s.t * 15) / 15);
@@ -138,9 +77,11 @@ export function VideoTrimSection({ clip, item }: { clip: Clip; item: MediaItem }
       const loupeCanvas = loupeCanvasRef.current;
       if (cancelled || !strip || !loupeCanvas) return;
       setSourceAspect(video.videoWidth / video.videoHeight);
-      await drawFilmstrip(strip, video, () => cancelled);
+      createFramePainter(video, strip)(evenTimes(0, video.duration, VIDEO_STRIP_FRAMES));
+      const loupeVideo = await openVideo('/' + item.src);
       if (cancelled) return;
-      const showFrame = createFramePainter(video, loupeCanvas);
+      const showFrames = createFramePainter(loupeVideo, loupeCanvas);
+      const showFrame = (time: number) => showFrames([time]);
       showFrameRef.current = showFrame;
       if (wantedFrameRef.current !== null) showFrame(wantedFrameRef.current);
     });

@@ -1,8 +1,9 @@
 import type { PointerEvent } from 'react';
+import { slidVideo } from '../../../model/clip-video.ts';
 import { laneOf } from '../../../model/layers.ts';
 import { BAR } from '../../../model/song.ts';
 import type { Clip } from '../../../model/types.ts';
-import { videoStartOf } from '../../../model/video-sync.ts';
+import { mediaNow } from '../../../server/media.ts';
 import { currentProject, studio } from '../../../store.ts';
 import { signedMs } from '../../controls/number-format.ts';
 import { captureDrag } from '../pointer.ts';
@@ -14,16 +15,13 @@ export function SoundGrip({ clip }: { clip: Clip }) {
     if (event.button !== 0 || event.altKey || studio().view.tool === 'cut') return;
     const { pxPerBar } = axisRef.current;
     const lane = laneOf(currentProject(), clip.id);
-    const { lead } = videoStartOf(
-      lane,
-      lane.findIndex(({ id }) => id === clip.id),
-    );
+    const index = lane.findIndex(({ id }) => id === clip.id);
     studio().select('clip', clip.id);
     captureDrag(
       event,
       (dx, ev) => {
         const shift = (dx / pxPerBar) * BAR;
-        studio().setClip(clip.id, { videoLead: lead - shift }, `slide-${clip.id}`);
+        studio().setClip(clip.id, slidVideo(mediaNow(), lane, index, shift), `slide-${clip.id}`);
         studio().setDrag({
           x: ev.clientX,
           y: ev.clientY,

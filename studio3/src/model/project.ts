@@ -27,6 +27,7 @@ import { scopeOf } from './param-path.ts';
 import { colorParam, defaultsOf, figureParam, numberParam, selectParam, toggleParam } from './param-specs.ts';
 import { deepShadeOf, newRayScene, newScenePicture, pictureSlotsOf } from './ray-scene.ts';
 import { readEmitter } from './read-emitter.ts';
+import { sceneSettingSpec } from './scene-settings.ts';
 import { clamp, dropStarts, type Section } from './song.ts';
 import { SCHEMES } from '../ray-tracer/film/palettes.ts';
 import { isStill, PARAMS, paramsOf, type WorldId, WORLDS } from '../ray-tracer/film/worlds.ts';
@@ -857,7 +858,7 @@ const ALL_SCENE_PARAMS: ParamSpec[] = [
   ...SCENE_GROUPS.flatMap(group => group.params),
   ...LOOK_GROUPS.flatMap(group => group.params),
 ];
-const sceneParamSpec = (key: string) => ALL_SCENE_PARAMS.find(p => p.key === key);
+const sceneParamSpec = (key: string) => ALL_SCENE_PARAMS.find(p => p.key === key) ?? sceneSettingSpec(key);
 export const clipParamSpec = (key: string): NumSpec | undefined => {
   const spec = sceneParamSpec(key);
   return spec?.type === 'num' && spec.anim ? spec : undefined;
@@ -1140,6 +1141,7 @@ const readRayScene = (raw: unknown): RayScene | null => {
       }),
     ),
     words: typeof raw.words === 'string' ? raw.words : plain.words,
+    ...(typeof raw.person === 'string' && raw.person ? { person: raw.person } : {}),
   };
 };
 

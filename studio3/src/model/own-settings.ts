@@ -2,6 +2,8 @@ import { SAME_BAR } from '../constants.ts';
 import { splitSegment } from './ease.ts';
 import { clipPath, scopeOf } from './param-path.ts';
 import { clipParamSpec, MOTION_PARAMS, uid } from './project.ts';
+import { hasSceneParam } from './ray-scene.ts';
+import { sceneParamOf, sceneRowOf, sceneSettingOf, sceneSettingPath } from './scene-settings.ts';
 import type { Span } from './arrange.ts';
 import type { Anim, Clip, Key, Project } from './types.ts';
 
@@ -13,9 +15,10 @@ const MOTION_KEYS: ReadonlySet<string> = new Set(MOTION_PARAMS.map(({ key }) => 
 export const ownPaths = (anim: Anim, clipId: string) =>
   Object.keys(anim).filter(path => path.startsWith(clipPath(clipId, '')));
 
-export const ownKeysOf = (anim: Anim, { id, ownValues }: OwnedBy): string[] => [
-  ...new Set([...Object.keys(ownValues ?? {}), ...ownPaths(anim, id).map(path => scopeOf(path).key)]),
-];
+export const ownKeysOf = (anim: Anim, { id, ownValues }: OwnedBy): string[] =>
+  [...new Set([...Object.keys(ownValues ?? {}), ...ownPaths(anim, id).map(path => scopeOf(path).key)])].filter(
+    key => !sceneSettingOf(key),
+  );
 
 export const isAnimated = (anim: Anim, path: string) => (anim[path]?.length ?? 0) > 0;
 
@@ -25,12 +28,21 @@ export const hasOwn = (anim: Anim, { id, ownValues }: OwnedBy, key: string) =>
 export const motionPath = ({ anim }: Animated, clip: OwnedBy, key: string) =>
   !hasOwn(anim, clip, key) && isAnimated(anim, key) ? key : clipPath(clip.id, key);
 
-export function pathOnClip(project: Animated, clip: OwnedBy, path: string) {
+export function pathOnClip(project: Animated, clip: OwnedBy & Pick<Clip, 'rayScene'>, path: string) {
   const { kind, key } = scopeOf(path);
+  const param = sceneParamOf(path);
+  if (param) {
+    const { rayScene } = clip;
+    return rayScene && hasSceneParam(rayScene.world, param)
+      ? sceneSettingPath(clip.id, { world: rayScene.world, param })
+      : sceneRowOf(param);
+  }
   return kind === 'clip' || MOTION_KEYS.has(path) ? motionPath(project, clip, key) : path;
 }
 
 export const isMotion = (key: string) => MOTION_KEYS.has(key);
+
+export const canFollowProject = (key: string) => !isMotion(key) && !sceneSettingOf(key);
 
 export function keysWithin(keys: readonly Key[], { start, end }: Span): Key[] {
   const cut = keys.map(key => ({ ...key }));

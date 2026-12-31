@@ -3,7 +3,7 @@ import type { Interp, Key } from './types.ts';
 
 export type EasePreset = 'easy' | 'smooth' | 'in' | 'out' | 'linear';
 export type Lerpable = number | readonly number[];
-interface KeyShape<V extends Lerpable = number> {
+export interface KeyShape<V extends Lerpable = number> {
   t: number;
   v: V;
   interp: Interp;

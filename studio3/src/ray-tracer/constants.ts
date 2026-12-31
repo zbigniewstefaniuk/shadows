@@ -10,6 +10,7 @@ export const FLASH_SECONDS = RAY_TRACER.flashSeconds;
 export const FOCUS_PULL = RAY_TRACER.focusPull;
 export const SAME_CAMERA_PLACE = RAY_TRACER.sameCameraPlace;
 export const FIGURE = RAY_TRACER.figure;
+export const SOLID_FIGURE = RAY_TRACER.solidFigure;
 export const NOISE = RAY_TRACER.noise;
 export const LETTERING = RAY_TRACER.lettering;
 export const BLOOM_LEVELS = RAY_TRACER.bloomLevels;

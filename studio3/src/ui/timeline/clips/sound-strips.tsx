@@ -1,8 +1,9 @@
 import { CLIP_SOUND, PEAK_HZ } from '../../../constants.ts';
+import { type ClipVideo, clipVideoOf } from '../../../model/clip-video.ts';
 import { BAR_START, barT, clamp } from '../../../model/song.ts';
 import type { Clip } from '../../../model/types.ts';
-import { startSeconds, videoStartOf, videoTimeAt } from '../../../model/video-sync.ts';
-import { playedSpan, videoDuration } from '../../../model/video-trim.ts';
+import { startSeconds } from '../../../model/video-sync.ts';
+import { useMedia } from '../../../server/media.ts';
 import { useSoundsOf, type HeardClip } from '../../use-clip-sound.ts';
 import type { LaneView } from '../canvas.ts';
 import { LaneCanvas, type DrawLane } from '../lane-canvas.tsx';
@@ -29,12 +30,20 @@ interface Strip {
   readonly clips: readonly Clip[];
   readonly song: Float32Array | undefined;
 }
+interface HeardVideo {
+  readonly heard: HeardClip;
+  readonly video: ClipVideo;
+}
 
-function drawStrip(ctx: CanvasRenderingContext2D, view: LaneView, strip: Strip, index: number, heard: HeardClip) {
+function drawStrip(
+  ctx: CanvasRenderingContext2D,
+  view: LaneView,
+  strip: Strip,
+  index: number,
+  { heard, video }: HeardVideo,
+) {
   const { clips, song, top } = strip;
   const { start, end } = clips[index];
-  const { lead, trim } = videoStartOf(clips, index);
-  const span = playedSpan(videoDuration(heard.item), trim);
   const left = Math.max(view.toX(Math.max(start, BAR_START)) + CLIP_SOUND.inset, view.from);
   const right = Math.min(view.toX(end) - CLIP_SOUND.inset, view.to);
   if (right <= left) return;
@@ -46,7 +55,7 @@ function drawStrip(ctx: CanvasRenderingContext2D, view: LaneView, strip: Strip, 
   let before = -Infinity;
   for (let px = Math.floor(left); px < right; px++) {
     const t = barT(view.toBar(px));
-    const videoTime = videoTimeAt(span, lead, t - startsAt);
+    const videoTime = video.secondAt(t - startsAt);
     const up = highestIn(heard.sound.contour, videoTime, videoTime + step) * half;
     ctx.fillStyle = COLORS.clip;
     ctx.fillRect(px, top + half - up, 1, up);
@@ -66,13 +75,15 @@ function drawStrip(ctx: CanvasRenderingContext2D, view: LaneView, strip: Strip, 
 
 export function SoundStrips({ clips, height }: { clips: readonly Clip[]; height: number }) {
   const sounds = useSoundsOf(clips);
+  const media = useMedia();
   const { contour: song } = useSongPeaks();
   if (!sounds.size) return null;
   const strip: Strip = { top: height - CLIP_SOUND.bottom - CLIP_SOUND.height, clips, song };
   const draw: DrawLane = (ctx, view) =>
-    clips.forEach(({ subject }, index) => {
-      const heard = sounds.get(subject);
-      if (heard) drawStrip(ctx, view, strip, index, heard);
+    clips.forEach((_clip, index) => {
+      const video = clipVideoOf(media, clips, index);
+      const heard = video && sounds.get(video.item.id);
+      if (heard) drawStrip(ctx, view, strip, index, { heard, video });
     });
   return <LaneCanvas height={height} draw={draw} />;
 }

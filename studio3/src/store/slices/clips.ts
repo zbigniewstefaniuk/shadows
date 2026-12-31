@@ -22,7 +22,7 @@ import {
 import { clipShownAt, findClip, laneOf, layerOf, putOnLayer, takeOffLayer } from '../../model/layers.ts';
 import { copyOwnKeys, forgetOwnKeys } from '../../model/own-settings.ts';
 import { TRANS_LEN, TRANS_LEAD, uid } from '../../model/project.ts';
-import { rayScenePart } from '../../model/ray-scene.ts';
+import { rayScenePart, trimmedScene } from '../../model/ray-scene.ts';
 import { BAR_END, clamp, snapBar, tBar } from '../../model/song.ts';
 import type { Clip, Project } from '../../model/types.ts';
 import { pinContinuing, pinned, startingAt } from '../../model/video-sync.ts';
@@ -98,7 +98,7 @@ export const clipsSlice: StudioSlice<ClipsSlice> = (set, get) => {
         const b = p.clips[index];
         if (!a || !b) return;
         const cut = clamp(bar, a.start + CLIP_MIN_BARS, b.end - CLIP_MIN_BARS);
-        Object.assign(b, startingAt(p.clips, index, cut));
+        Object.assign(b, startingAt(p.clips, index, cut), trimmedScene(b, cut));
         a.end = cut;
         for (const keys of Object.values(p.anim)) {
           const onCut = keys.filter(key => keyIds.includes(key.id));

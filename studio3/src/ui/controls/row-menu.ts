@@ -1,6 +1,6 @@
 import { OWN_SETTINGS_SECTION, SAME_BAR } from '../../constants.ts';
 import type { Span } from '../../model/arrange.ts';
-import { canBeOwn, isMotion } from '../../model/own-settings.ts';
+import { canBeOwn, canFollowProject } from '../../model/own-settings.ts';
 import { scopeOf, type ParamScope } from '../../model/param-path.ts';
 import { tBar } from '../../model/song.ts';
 import type { ParamValue } from '../../model/types.ts';
@@ -57,7 +57,7 @@ function scopeEntries({ path, clipId }: RowMenuTarget): MenuEntry[] {
   const { kind, key } = scopeOf(path);
   if (kind === 'project' && canBeOwn(key))
     return [{ label: 'Change it only in this clip', onClick: () => makeOwn(clipId, key) }];
-  if (kind === 'clip' && !isMotion(key))
+  if (kind === 'clip' && canFollowProject(key))
     return [{ label: 'Follow the whole project again', onClick: () => studio().followProject(path) }];
   return [];
 }

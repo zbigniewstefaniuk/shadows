@@ -1,35 +1,42 @@
-import { FIGURE } from '../constants.ts';
+import { FIGURE, SOLID_FIGURE } from '../constants.ts';
 import { setSampling } from './gl.ts';
 import { loadPhoto } from './pictures.ts';
 
 export interface Figure {
-  readonly texture: WebGLTexture;
+  readonly sheets?: WebGLTexture;
+  readonly body?: WebGLTexture;
+  readonly outfit?: WebGLTexture;
   readonly hand: readonly number[];
 }
 
 const HIGHEST_VALUE = 65535;
 const CHANNELS = 4;
 
-export async function openFigure(gl: WebGL2RenderingContext, address: string): Promise<Figure> {
-  const drawing = await loadPhoto(address);
+function readPixels(drawing: ImageBitmap, top: number, height: number): Uint8ClampedArray {
+  const context = new OffscreenCanvas(drawing.width, height).getContext('2d');
+  if (!context) throw new Error('The figure cannot be read');
+  context.drawImage(drawing, 0, -top);
+  return context.getImageData(0, 0, drawing.width, height).data;
+}
+
+function readValues(drawing: ImageBitmap, height: number): (pixel: number) => number {
+  const data = readPixels(drawing, 0, height);
+  return pixel => (data[pixel * CHANNELS] ?? 0) * 256 + (data[pixel * CHANNELS + 1] ?? 0);
+}
+
+function openSheets(gl: WebGL2RenderingContext, drawing: ImageBitmap): Figure {
   const { width } = drawing;
   const height = drawing.height / FIGURE.sheets;
-  const context = new OffscreenCanvas(width, drawing.height).getContext('2d');
-  if (!context) throw new Error(`The figure ${address} cannot be read`);
-  context.drawImage(drawing, 0, 0);
-  const { data } = context.getImageData(0, 0, width, drawing.height);
-  const metresAt = (sheet: number, pixel: number): number => {
-    const start = (sheet * width * height + pixel) * CHANNELS;
-    const share = ((data[start] ?? 0) * 256 + (data[start + 1] ?? 0)) / HIGHEST_VALUE;
-    return (share * 2 - 1) * FIGURE.reach;
-  };
+  const valueAt = readValues(drawing, drawing.height);
+  const metresAt = (sheet: number, pixel: number): number =>
+    ((valueAt(sheet * width * height + pixel) / HIGHEST_VALUE) * 2 - 1) * FIGURE.reach;
   const shape = Float32Array.from({ length: width * height * CHANNELS }, (_, index) => {
     const sheet = index % CHANNELS;
     return sheet < FIGURE.sheets ? metresAt(sheet, Math.floor(index / CHANNELS)) : 1;
   });
-  const texture = gl.createTexture();
+  const sheets = gl.createTexture();
   gl.activeTexture(gl.TEXTURE0);
-  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.bindTexture(gl.TEXTURE_2D, sheets);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, width, height, 0, gl.RGBA, gl.FLOAT, shape);
   setSampling(gl, gl.TEXTURE_2D, gl.LINEAR, gl.CLAMP_TO_EDGE);
   const handRow = Math.round(height - FIGURE.floorRows - FIGURE.handHeight / FIGURE.step);
@@ -37,5 +44,60 @@ export async function openFigure(gl: WebGL2RenderingContext, address: string): P
     column => metresAt(0, handRow * width + column) < 0,
   );
   const across = ((outermost ?? width / 2) - width / 2) * FIGURE.step - FIGURE.palm;
-  return { texture, hand: [across, FIGURE.handHeight, 0] };
+  return { sheets, hand: [across, FIGURE.handHeight, 0] };
+}
+
+function openOutfit(gl: WebGL2RenderingContext, drawing: ImageBitmap, top: number): WebGLTexture {
+  const width = drawing.width / 2;
+  const height = drawing.height - top;
+  const pixels = readPixels(drawing, top, height);
+  const painted = new Uint8Array(width * height * CHANNELS).map((_, index) => {
+    const channel = index % CHANNELS;
+    const pixel = Math.floor(index / CHANNELS);
+    const isDepth = channel === CHANNELS - 1;
+    const start = (Math.floor(pixel / width) * drawing.width + (pixel % width)) * CHANNELS;
+    return pixels[isDepth ? start + width * CHANNELS : start + channel] ?? 0;
+  });
+  const texture = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, painted);
+  setSampling(gl, gl.TEXTURE_2D, gl.LINEAR, gl.CLAMP_TO_EDGE);
+  return texture;
+}
+
+function openSolid(gl: WebGL2RenderingContext, drawing: ImageBitmap): Figure {
+  const { columns, rows, slices, tilesAcross, step, low, unit, surfaceValue } = SOLID_FIGURE;
+  const top = Math.ceil(slices / tilesAcross) * rows;
+  const valueAt = readValues(drawing, top);
+  const distances = new Float32Array(columns * rows * slices).map((_, index) => {
+    const column = index % columns;
+    const row = Math.floor(index / columns) % rows;
+    const slice = Math.floor(index / (columns * rows));
+    const line = Math.floor(slice / tilesAcross) * rows + row;
+    return (valueAt(line * drawing.width + (slice % tilesAcross) * columns + column) - surfaceValue) * unit;
+  });
+  const body = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_3D, body);
+  gl.texImage3D(gl.TEXTURE_3D, 0, gl.R16F, columns, rows, slices, 0, gl.RED, gl.FLOAT, distances);
+  setSampling(gl, gl.TEXTURE_3D, gl.LINEAR, gl.CLAMP_TO_EDGE);
+  const handRow = Math.floor((FIGURE.handHeight - low[1]) / step);
+  const depths = Array.from({ length: slices }, (_, slice) => slice);
+  const depthsInside = (column: number) =>
+    depths.filter(slice => (distances[(slice * rows + handRow) * columns + column] ?? 0) < 0);
+  const outermost = Array.from({ length: columns }, (_, column) => column).findLast(
+    column => depthsInside(column).length > 0,
+  );
+  const palm = Math.round((outermost ?? columns / 2) - FIGURE.palm / step);
+  const inside = depthsInside(palm);
+  const middle = inside.reduce((sum, slice) => sum + slice, 0) / Math.max(1, inside.length);
+  const hand = [low[0] + palm * step, FIGURE.handHeight, low[2] + middle * step];
+  return { body, outfit: openOutfit(gl, drawing, top), hand };
+}
+
+export async function openFigure(gl: WebGL2RenderingContext, address: string): Promise<Figure> {
+  const drawing = await loadPhoto(address);
+  const isSolid = drawing.width === SOLID_FIGURE.columns * SOLID_FIGURE.tilesAcross;
+  return isSolid ? openSolid(gl, drawing) : openSheets(gl, drawing);
 }

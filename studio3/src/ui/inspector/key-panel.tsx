@@ -1,4 +1,5 @@
 import { useStudio, useProject, findKey, playState, studio } from '../../store.ts';
+import { keySecond } from '../../store/key-time.ts';
 import { Section } from '../controls/section.tsx';
 import { Popup } from '../controls/popup.tsx';
 import { Segmented } from '../controls/segmented.tsx';
@@ -280,7 +281,7 @@ export function KeyPanel({ ids }: { ids: string[] }) {
           className="pill"
           onClick={() => {
             setPlaying(false);
-            seek(barT(k.t));
+            seek(keySecond(project, path, k.t));
           }}
         >
           Go to key

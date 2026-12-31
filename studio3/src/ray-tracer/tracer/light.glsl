@@ -63,6 +63,7 @@ float inFocus(float distance) {
   float blurInPixels = blurOnLens * uLens / HALF_SENSOR * 0.5 * uResolution.x;
   return 1.0 - smoothstep(FILTERED_BLUR.x, FILTERED_BLUR.y, blurInPixels);
 }
+const float PAINT_EDGE = 1.2;
 
 vec3 firstNormal;
 float firstDistance;
@@ -84,6 +85,7 @@ vec3 pathLight(vec3 origin, vec3 direction) {
     trace(origin, direction, hit);
     if (bounce == 0 && hit.kind != NOTHING) {
       firstNormal = hit.normal;
+      if (uBodySize.x > 0.0 && hit.kind == STONE) firstNormal.xy += sqrt(hit.color.rg) * PAINT_EDGE;
       firstDistance = min(hit.distance, 200.0);
     }
     float limit = min(hit.distance, 140.0);

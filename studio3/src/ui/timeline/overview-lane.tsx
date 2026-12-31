@@ -3,8 +3,10 @@ import { currentProject, playState, readoutTime, studio, usePlay, useProject, us
 import { seek } from '../../runtime.ts';
 import { DUR, barT, clamp, fmtBar, tBar } from '../../model/song.ts';
 import { clipShownAt } from '../../model/layers.ts';
-import { motionPath } from '../../model/own-settings.ts';
+import { motionPath, pathOnClip } from '../../model/own-settings.ts';
 import { scopeOf } from '../../model/param-path.ts';
+import { sceneParamOf } from '../../model/scene-settings.ts';
+import { keySecond } from '../../store/key-time.ts';
 import { settingAt } from '../../store/setting-values.ts';
 import { paramSpec } from '../../model/project.ts';
 import type { Interp, Key, Project } from '../../model/types.ts';
@@ -17,6 +19,7 @@ import { lanePoint } from './pointer.ts';
 import { formatValue, paramLabel, pathsOfRow } from './labels.ts';
 import { NO_KEYS, atBar, barsWide, type Box, type ClientPoint } from './layout.ts';
 import { LaneHead } from './lane-head.tsx';
+import { showGraph } from './show-graph.ts';
 import { StretchBar } from './stretch-bar.tsx';
 import { useKeyActions } from './use-key-actions.ts';
 import { useTimeline } from './timeline-context.ts';
@@ -24,6 +27,7 @@ import { selectedKeyIds, useGraphPath, useKeyRows, useSelectedKeyIds } from './u
 import { LANE_HEIGHT, OVERVIEW_TOP } from '../../constants.ts';
 
 const ROW = LANE_HEIGHT.ovRow;
+const NOT_HERE = '–';
 const KEY_SHAPES: Record<Interp, string> = { hold: 'hold', linear: 'lin', ease: 'ease' };
 const swallow = (e: { stopPropagation: () => void }) => e.stopPropagation();
 
@@ -107,7 +111,11 @@ export function OverviewLane() {
 }
 
 const trackPathAt = (project: Project, row: string, bar: number) =>
-  scopeOf(row).kind === 'project' ? motionPath(project, clipShownAt(project, bar), row) : row;
+  sceneParamOf(row)
+    ? pathOnClip(project, clipShownAt(project, bar), row)
+    : scopeOf(row).kind === 'project'
+      ? motionPath(project, clipShownAt(project, bar), row)
+      : row;
 
 function KeyRow({ row, place }: { row: string; place: number }) {
   const project = useProject(p => p);
@@ -172,7 +180,7 @@ function KeyMark({ path, label, keyframe, state }: KeyMarkProps) {
       style={{ left: atBar(t) }}
       title={`${label} · bar ${fmtBar(t)} · ${formatValue(v, paramSpec(path))} · ${interp}`}
       onPointerDown={e => press(e, id)}
-      onDoubleClick={() => seek(barT(t))}
+      onDoubleClick={() => seek(keySecond(currentProject(), path, t))}
       onContextMenu={e => openKeyMenu(e, id)}
     />
   );
@@ -194,18 +202,12 @@ function TrackHead({ path, label, rowPaths }: TrackHeadProps) {
       : scopeOf(path).kind === 'emitter'
         ? 'the emitter'
         : 'the whole project';
-  const setFocusParam = useStudio(s => s.setFocusParam);
-  const setView = useStudio(s => s.setView);
   const selectKeys = useStudio(s => s.selectKeys);
   const clearKeys = useStudio(s => s.clearKeys);
-  const showGraph = () => {
-    setFocusParam(path);
-    setView({ graphLane: 'open' });
-  };
   return (
     <div className="ovname" onPointerDown={swallow} onDoubleClick={swallow} onContextMenu={swallow}>
       <div className="trk">
-        <button className="trk-name" title={`${label} · show its graph`} onClick={showGraph}>
+        <button className="trk-name" title={`${label} · show its graph`} onClick={() => showGraph(path)}>
           {label}
         </button>
         <TrackValue path={path} />
@@ -214,7 +216,7 @@ function TrackHead({ path, label, rowPaths }: TrackHeadProps) {
           className="trk-more"
           label="⋯"
           items={[
-            { label: 'Show its graph', onClick: showGraph },
+            { label: 'Show its graph', onClick: () => showGraph(path) },
             {
               label: `Select all ${ids.length} keys`,
               onClick: () => selectKeys(ids, path),
@@ -237,8 +239,9 @@ function TrackHead({ path, label, rowPaths }: TrackHeadProps) {
 
 function TrackValue({ path }: { path: string }) {
   const project = useProject(p => p);
+  const spec = paramSpec(path);
   const value = usePlay(play =>
-    formatValue(Number(settingAt(project, path, tBar(readoutTime(play)))), paramSpec(path)),
+    spec?.anim ? formatValue(Number(settingAt(project, path, tBar(readoutTime(play)))), spec) : NOT_HERE,
   );
   return <span className="trk-val">{value}</span>;
 }

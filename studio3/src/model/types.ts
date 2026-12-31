@@ -111,6 +111,7 @@ export interface RayScene {
   moves: Partial<Record<ParamId, Move>>;
   pictures: Partial<Record<ClipSlot, ScenePicture>>;
   words: string;
+  person?: string;
 }
 export interface Clip {
   id: string;
@@ -417,6 +418,7 @@ export interface MediaItem {
   duration?: number;
   rgbd?: boolean;
   figure?: string;
+  figureName?: string;
 }
 export type JobState = 'queued' | 'running' | 'ready' | 'error';
 export type Jobs = Record<string, JobState>;

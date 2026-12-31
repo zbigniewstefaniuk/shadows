@@ -1,7 +1,8 @@
 import { useShallow } from 'zustand/react/shallow';
 import { SAME_BAR } from '../../constants.ts';
-import { usePlay, useStudio } from '../../store.ts';
-import { barT, tBar } from '../../model/song.ts';
+import { currentProject, usePlay, useStudio } from '../../store.ts';
+import { barInScope, keySecond } from '../../store/key-time.ts';
+import { tBar } from '../../model/song.ts';
 import { seek } from '../../runtime.ts';
 import type { Key } from '../../model/types.ts';
 
@@ -58,7 +59,9 @@ interface KeyframeNavProps {
 
 export function KeyframeNav({ path, keys, now }: KeyframeNavProps) {
   const setFocus = useStudio(s => s.setFocusParam);
-  const { previous, here, next } = usePlay(useShallow(({ t }) => (keys ? surroundings(keys, tBar(t)) : NOT_ANIMATED)));
+  const { previous, here, next } = usePlay(
+    useShallow(({ t }) => (keys ? surroundings(keys, barInScope(currentProject(), path, tBar(t))) : NOT_ANIMATED)),
+  );
   return (
     <div className="kfnav">
       <button
@@ -67,7 +70,7 @@ export function KeyframeNav({ path, keys, now }: KeyframeNavProps) {
         title="Previous keyframe"
         onClick={() => {
           if (previous) {
-            seek(barT(previous.t));
+            seek(keySecond(currentProject(), path, previous.t));
             setFocus(path);
           }
         }}
@@ -83,7 +86,7 @@ export function KeyframeNav({ path, keys, now }: KeyframeNavProps) {
         title="Next keyframe"
         onClick={() => {
           if (next) {
-            seek(barT(next.t));
+            seek(keySecond(currentProject(), path, next.t));
             setFocus(path);
           }
         }}
