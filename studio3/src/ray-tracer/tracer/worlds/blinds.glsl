@@ -1,42 +1,17 @@
 #define HAS_SPOTLIGHT
 
-uniform float uSlats;
 uniform float uLampX;
 uniform float uLampY;
 
 const float LIGHT_THICKNESS = 0.2;
 const float WALL_DEPTH = -7.0;
 const float GLASS_DEPTH = -8.0;
-const float SLAT_WIDTH = 0.30;
-const float SLAT_GAP = 0.34;
-const float PANE_WIDTH = 4.3;
-const float POST_HALF = 0.10;
-const float CORD_HALF = 0.014;
 const float LAMP_DEPTH = -26.0;
 const float LAMP_RADIUS = 0.22;
-const vec2 WINDOW_HALF = vec2(6.45, 3.3);
-const float WINDOW_MIDDLE = 3.75;
 
 bool insideWindow(vec2 spot) {
   vec2 away = abs(spot - vec2(0.0, WINDOW_MIDDLE)) - WINDOW_HALF;
-  return max(away.x, away.y) < 0.0 && abs(fract(spot.x / PANE_WIDTH) - 0.5) * PANE_WIDTH < 0.5 * PANE_WIDTH - POST_HALF;
-}
-
-bool onCord(float across) {
-  return abs(fract(across / PANE_WIDTH * 3.0) - 0.5) * PANE_WIDTH / 3.0 < CORD_HALF;
-}
-
-float slatRise() {
-  return (1.0 - uSlats) * 1.25 * SLAT_GAP;
-}
-
-bool meetsSlat(vec3 entry, vec3 direction, out float share) {
-  float start = entry.y / SLAT_GAP;
-  float end = start + (direction.y * SLAT_WIDTH / -direction.z - slatRise()) / SLAT_GAP;
-  share = 0.0;
-  if (floor(start) == floor(end)) return false;
-  share = ((end > start ? ceil(start) : floor(start)) - start) / (end - start);
-  return true;
+  return max(away.x, away.y) < 0.0 && betweenPosts(spot.x);
 }
 
 vec3 glassGlow(vec2 spot) {
@@ -54,17 +29,7 @@ void window(vec3 origin, vec3 direction, inout Hit hit) {
     hit = Hit(distance, facing, STONE, concrete(entry, facing) * 0.35, 0.5);
     return;
   }
-  float share;
-  if (meetsSlat(entry, direction, share)) {
-    vec3 normal = normalize(vec3(0.0, SLAT_WIDTH, slatRise()));
-    if (dot(normal, direction) > 0.0) normal = -normal;
-    hit = Hit(distance + share * SLAT_WIDTH / -direction.z, normal, STONE, vec3(0.16), 0.35);
-    return;
-  }
-  if (onCord(entry.x)) {
-    hit = Hit(distance, facing, STONE, vec3(0.02), 0.5);
-    return;
-  }
+  if (meetsBlind(entry, direction, distance, hit)) return;
   float far = (GLASS_DEPTH - origin.z) / direction.z;
   hit = Hit(far, vec3(0.0, 0.0, 1.0), GLOW, glassGlow((origin + direction * far).xy), 1.0);
 }

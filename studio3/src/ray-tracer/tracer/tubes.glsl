@@ -4,6 +4,7 @@ uniform float uChase;
 uniform float uLean;
 uniform float uTwist;
 uniform float uBreath;
+uniform float uRipple;
 
 const float TUBE_TOP = 6.5;
 const float TUBE_RADIUS = 0.045;
@@ -12,6 +13,9 @@ const float ROW_GAP = 4.0;
 const int MOST_TUBES = 20;
 const float DARK_TUBE = 0.004;
 const float FLOOD_FLARE = 5.0;
+const float RIPPLE_LEAN = 0.12;
+const float RIPPLE_TURN = 0.07;
+const float RIPPLE_SHIMMER = 0.45;
 
 struct Tube {
   vec3 top;
@@ -34,9 +38,16 @@ Tube tubeAt(int index) {
   }
   float side = mod(float(index), 2.0) * 2.0 - 1.0;
   float row = floor(float(index) * 0.5);
-  vec2 up = turned(vec2(0.0, middle), uLean * side);
-  vec2 top = turned(vec2(side * 2.5, 0.0) + up, uTwist * row);
-  return Tube(vec3(top.x, middle + top.y, FIRST_ROW - row * ROW_GAP), vec3(-2.0 * turned(up, uTwist * row), 0.0));
+  float lean = uLean + uRipple * RIPPLE_LEAN * sin(row * 1.1 - uTime * 2.6);
+  float turn = uTwist * row + uRipple * RIPPLE_TURN * sin(row * 0.55 - uTime * 1.5);
+  vec2 up = turned(vec2(0.0, middle), lean * side);
+  vec2 spot = turned(vec2(side * 2.5, 0.0) + up, turn);
+  vec3 top = vec3(spot.x, middle + spot.y, FIRST_ROW - row * ROW_GAP);
+  vec3 down = vec3(-2.0 * turned(up, turn), 0.0);
+#ifdef STAND_UP
+  STAND_UP(top, down, row, side);
+#endif
+  return Tube(top, down);
 }
 
 float tubePower(int index) {
@@ -45,8 +56,12 @@ float tubePower(int index) {
   return TUBE_POWER(row, FIRST_ROW - row * ROW_GAP);
 #endif
   if (uRows < 0.5) return 1.0;
-  float phase = fract(floor(float(index) * 0.5) / 6.0 - uTime * 0.6);
-  return mix(1.0, 0.06 + 1.5 * exp(-6.0 * phase), clamp(uChase, 0.0, 1.0));
+  float pair = floor(float(index) * 0.5);
+  float phase = fract(pair / 6.0 - uTime * 0.6);
+  float power = mix(1.0, 0.06 + 1.5 * exp(-6.0 * phase), clamp(uChase, 0.0, 1.0));
+  if (uRipple <= 0.0) return power;
+  float shimmer = textureLod(uNoise, vec3(pair * 0.37, float(index) * 0.21, uTime * 0.9), 0.0).r * 2.0 - 1.0;
+  return power * (1.0 + uRipple * RIPPLE_SHIMMER * shimmer);
 }
 
 float breathing(float height) {
@@ -80,6 +95,6 @@ Light tubeLight() {
   float size = length(tube.down);
   Light light = rodLight(tube.top, tube.down / size, size * uReach * random(), TUBE_RADIUS);
   light.emission = tubeGlow(light.position.y) * 27.0 * tubePower(index) * step(0.0, light.position.y);
-  light.area = TUBE_TOP * uReach * 0.08 * PI * 2.0 * float(count);
+  light.area = size * uReach * 0.08 * PI * 2.0 * float(count);
   return light;
 }

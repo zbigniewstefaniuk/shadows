@@ -1,5 +1,4 @@
 const int COLUMNS_IN_ROW = 9;
-const float COLUMN_GAP = 4.2;
 const float FIRST_COLUMN = 2.0;
 const float ROW_FROM_MIDDLE = 3.9;
 const vec3 COLUMN_LOW = vec3(-0.55, 0.0, -0.55);

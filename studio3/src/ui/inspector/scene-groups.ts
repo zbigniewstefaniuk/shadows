@@ -105,4 +105,7 @@ export const GROUP_OF: Record<ParamId, SceneGroup> = {
   pictureSize: 'place',
   doorWidth: 'place',
   pillarLights: 'light',
+  blind: 'place',
+  ripple: 'place',
+  stand: 'place',
 };

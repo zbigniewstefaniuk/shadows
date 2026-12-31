@@ -9,10 +9,12 @@ import hall from './hall.glsl?raw';
 import laserLight from './laser-light.glsl?raw';
 import light from './light.glsl?raw';
 import panels from './panels.glsl?raw';
+import pillars from './pillars.glsl?raw';
 import relief from './relief.glsl?raw';
 import screens from './screens.glsl?raw';
 import screen from './screen.vert.glsl?raw';
 import shrink from './shrink.glsl?raw';
+import slats from './slats.glsl?raw';
 import tubes from './tubes.glsl?raw';
 import digits from './digits.glsl?raw';
 import beams from './worlds/beams.glsl?raw';
@@ -38,19 +40,19 @@ const traced = (world: string) => [base, world, light].join('\n');
 export const VERTEX_SHADER = screen;
 
 export const WORLD_SHADERS: Readonly<Record<WorldId, string>> = {
-  corridor: traced(hall + corridor),
+  corridor: traced(pillars + hall + slats + corridor),
   tube: traced(tubes + tube),
   gate: traced(gate),
   beams: traced(laserLight + beams),
   ceiling: traced(ceiling),
   words: traced(words),
   sun: traced(screens + panels + sun),
-  blinds: traced(screens + panels + blinds),
+  blinds: traced(screens + panels + slats + blinds),
   lamp: traced(screens + panels + lamp),
-  passage: traced(passageParts + screens + panels + tubes + passage),
+  passage: traced(pillars + passageParts + screens + panels + tubes + passage),
   gallery: traced(screens + gallery),
   mirror: traced(tubes + laserLight + mirror),
-  screen: traced(hall + laserLight + digits + relief + screenWorld),
+  screen: traced(pillars + hall + laserLight + digits + relief + screenWorld),
   cells: traced(laserLight + digits + cells),
   cut: traced(laserLight + relief + cut),
   clip,
