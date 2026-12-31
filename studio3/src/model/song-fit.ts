@@ -36,6 +36,8 @@ function squeeze(p: Project, whole: Span, song: Span, beatsPerBar: number) {
   const moveKey = (key: Key) => fitKey(key, before[slotAt(key.t)], after[slotAt(key.t)]);
 
   p.clips.forEach((clip, index) => Object.assign(clip, after[index]));
+  for (const layer of p.layers)
+    layer.clips.forEach(clip => Object.assign(clip, { start: moveBar(clip.start), end: moveBar(clip.end) }));
   for (const path of Object.keys(p.anim)) p.anim[path] = p.anim[path].map(moveKey);
   for (const emitter of p.emitters) {
     emitter.start = moveBar(emitter.start);
@@ -58,5 +60,10 @@ export function fitToSong(p: Project, map: SongMap, seconds: number): SongFit {
   }
   first.start = song.start;
   last.end = song.end;
+  for (const layer of p.layers) {
+    for (const clip of layer.clips) clip.end = Math.min(clip.end, song.end);
+    layer.clips = layer.clips.filter(clip => lengthOf(clip) >= CLIP_MIN_BARS);
+  }
+  p.layers = p.layers.filter(({ clips }) => clips.length > 0);
   return 'kept';
 }

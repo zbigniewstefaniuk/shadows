@@ -7,6 +7,9 @@ import { KeyBar, PasteButton } from './key-bar.tsx';
 import { animatedPaths, paramLabel } from './labels.ts';
 import { useAxis } from './timeline-context.ts';
 import { useGraphPath, useSelectedKeyIds } from './use-timeline-state.ts';
+import { allClips } from '../../model/layers.ts';
+import { HearingControl } from '../hearing-control.tsx';
+import { useSoundsOf } from '../use-clip-sound.ts';
 import { splitAtPlayhead, toggleSnap } from '../../app/shortcuts.ts';
 import { MAX_PX_PER_BAR } from '../../constants.ts';
 
@@ -17,6 +20,7 @@ export function TimelineBar() {
       <span className="tl-div" />
       <CutControls />
       <span className="tl-div" />
+      <HearControls />
       <AddEmitter />
       <KeyControls />
       <DragReadout />
@@ -78,6 +82,23 @@ function CutControls() {
       >
         ✂ Cut
       </button>
+    </>
+  );
+}
+
+function HearControls() {
+  const clips = useProject(useShallow(allClips));
+  if (!useSoundsOf(clips).size) return null;
+  return (
+    <>
+      <span
+        className="dim"
+        title="What plays: the song, the video’s own sound, or both to line them up. Renders always use the song."
+      >
+        Hear
+      </span>
+      <HearingControl />
+      <span className="tl-div" />
     </>
   );
 }

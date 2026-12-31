@@ -19,15 +19,19 @@ export const matches = (q: string, title: string, p: ParamSpec) =>
 export function ParamGroups({
   groups,
   tab,
+  query,
+  all,
+  setAll,
   extras = {},
 }: {
   groups: ParamGroup[];
   tab: string;
+  query: string;
+  all: boolean;
+  setAll: (all: boolean) => void;
   extras?: Record<string, GroupExtra>;
 }) {
-  const [query, setQuery] = useState('');
   const [open, setOpen] = useState<string | null>(groups[0]?.title ?? null);
-  const [all, setAll] = useState(false);
   const animated = new Set(
     useProject(p =>
       Object.keys(p.anim)
@@ -54,7 +58,6 @@ export function ParamGroups({
   };
   return (
     <>
-      <SettingSearch query={query} setQuery={setQuery} all={all} setAll={setAll} />
       {!q && (
         <div className="chips">
           {groups.map(({ title, params }) => (

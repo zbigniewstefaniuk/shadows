@@ -16,6 +16,8 @@ import { AxisContext, TimelineContext } from './timeline/timeline-context.ts';
 import { useGraphPath, useLaneFold } from './timeline/use-timeline-state.ts';
 import { Ruler } from './timeline/ruler.tsx';
 import { ClipsLane } from './timeline/clips/clips-lane.tsx';
+import { LayerLane } from './timeline/clips/layer-lane.tsx';
+import { NewLayerStrip } from './timeline/clips/new-layer-strip.tsx';
 import { AudioLane } from './timeline/audio-lane.tsx';
 import { OverviewLane } from './timeline/overview-lane.tsx';
 import { GraphLane } from './timeline/graph-lane.tsx';
@@ -53,6 +55,8 @@ export default function Timeline() {
           <div className="tl-body" ref={bodyRef}>
             <div className="tl-inner" style={{ width: axis.width }}>
               <Ruler />
+              <NewLayerStrip />
+              <LayerLanes />
               <ClipsLane />
               <AudioLane />
               <OverviewLane />
@@ -70,6 +74,11 @@ export default function Timeline() {
       </AxisContext>
     </TimelineContext>
   );
+}
+
+function LayerLanes() {
+  const layers = useProject(p => p.layers);
+  return layers.toReversed().map(layer => <LayerLane key={layer.id} layer={layer} />);
 }
 
 function GraphSlot() {

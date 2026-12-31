@@ -159,10 +159,10 @@ export function GraphLane({ path }: { path: string }) {
   const { press, openKeyMenu } = useKeyActions(path);
   const selected = new Set(useSelectedKeyIds());
   const fold = useLaneFold('graphLane');
-  const emitters = useProject(p => p.emitters);
+  const project = useProject(p => p);
   const spec = paramSpec(path);
   const numSpec = spec && spec.type === 'num' ? spec : null;
-  const anim = useProject(p => p.anim);
+  const { anim } = project;
   const keys = anim[path] ?? NO_KEYS;
   const selectKeys = useStudio(s => s.selectKeys);
   const setFocusParam = useStudio(s => s.setFocusParam);
@@ -302,7 +302,7 @@ export function GraphLane({ path }: { path: string }) {
       }}
     >
       <LaneHead
-        title={paramLabel({ emitters }, path)}
+        title={paramLabel(project, path)}
         tone="graph"
         meta={`${formatValue(lo, spec)} – ${formatValue(hi, spec)}`}
         hint="Graph · double-click to add a key · drag keys to move · drag the blue handles to shape the curve (Alt splits them) · Alt+wheel zooms · click the name to fold"
@@ -333,7 +333,7 @@ export function GraphLane({ path }: { path: string }) {
                   setFocusParam(ghost);
                 }}
               >
-                {paramLabel({ emitters }, ghost)}
+                {paramLabel(project, ghost)}
               </button>
             ))}
           </div>

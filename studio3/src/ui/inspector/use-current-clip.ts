@@ -1,17 +1,11 @@
-import { useStudio, usePlay, useProject } from '../../store.ts';
+import { clipShownAt, findClip } from '../../model/layers.ts';
 import { tBar } from '../../model/song.ts';
-import type { Clip } from '../../model/types.ts';
-
-const clipIdAt = (clips: Clip[], t: number) => {
-  const bar = tBar(t);
-  return (clips.find(x => bar < x.end) || clips[clips.length - 1]).id;
-};
+import { usePlay, useProject, useStudio } from '../../store.ts';
 
 export function useCurrentClip() {
   const selection = useStudio(s => s.selection);
-  const clips = useProject(p => p.clips);
-  const underPlayhead = usePlay(s => clipIdAt(clips, s.t));
-  const id =
-    selection.kind === 'clip' && selection.id && clips.some(x => x.id === selection.id) ? selection.id : underPlayhead;
-  return clips.find(x => x.id === id) || clips[0];
+  const project = useProject(p => p);
+  const selected = selection.kind === 'clip' ? findClip(project, selection.id) : undefined;
+  const underPlayhead = usePlay(s => clipShownAt(project, tBar(s.t)).id);
+  return selected ?? findClip(project, underPlayhead) ?? project.clips[0];
 }

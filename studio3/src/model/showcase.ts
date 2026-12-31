@@ -1,3 +1,4 @@
+import { laneOf } from './layers.ts';
 import { BAR_START, BEATS_PER_BAR } from './song.ts';
 import type { Clip, Project, Selection } from './types.ts';
 
@@ -16,8 +17,10 @@ function clipShowcase(clip: Clip, previous: Clip | undefined): Showcase {
 
 export function showcaseOf(project: Project, selection: Selection): Showcase | null {
   if (selection.kind === 'clip') {
-    const index = project.clips.findIndex(clip => clip.id === selection.id);
-    return index < 0 ? null : clipShowcase(project.clips[index], project.clips[index - 1]);
+    if (!selection.id) return null;
+    const lane = laneOf(project, selection.id);
+    const index = lane.findIndex(clip => clip.id === selection.id);
+    return index < 0 ? null : clipShowcase(lane[index], lane[index - 1]);
   }
   if (selection.kind === 'emitter') {
     const emitter = project.emitters.find(({ id }) => id === selection.id);

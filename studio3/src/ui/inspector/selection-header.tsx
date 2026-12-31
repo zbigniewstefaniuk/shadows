@@ -1,6 +1,11 @@
-import { useStudio, useProject } from '../../store.ts';
+import { studio, usePlay, useProject, useStudio } from '../../store.ts';
+import { seek } from '../../runtime.ts';
 import { useSubjectView } from '../use-subject-view.ts';
-import { fmtBar, sectionAt } from '../../model/song.ts';
+import { scopeOf } from '../../model/param-path.ts';
+import { clipShownAt, laneOf, layerOf } from '../../model/layers.ts';
+import type { Clip, Project } from '../../model/types.ts';
+import { fmtBar, sectionAt, tBar } from '../../model/song.ts';
+import { clipStartTime } from '../timeline/clips/clip-menu.ts';
 import { paramLabel } from '../timeline/labels.ts';
 import { useCurrentClip } from './use-current-clip.ts';
 
@@ -13,13 +18,17 @@ export function SelectionHeader() {
 
 const bars = (a: number, b: number) => `bars ${fmtBar(a)}–${fmtBar(b)}`;
 
+function clipPlace(project: Project, { id }: Clip): string {
+  const lane = laneOf(project, id);
+  return `${layerOf(project, id)?.name ?? 'Main'} · clip ${lane.findIndex(clip => clip.id === id) + 1} of ${lane.length}`;
+}
+
 function ClipHeader() {
   const clip = useCurrentClip();
   const { label, item, problem } = useSubjectView(clip.subject);
-  const count = useProject(p => p.clips.length);
-  const index = useProject(p => p.clips.findIndex(c => c.id === clip?.id));
+  const place = useProject(p => clipPlace(p, clip));
   return (
-    <div className="selhead">
+    <div className="selhead for-clip">
       <div className="selhead-thumb">
         {item?.type === 'photo' ? (
           <img src={`/${item.src}`} alt="" />
@@ -32,10 +41,23 @@ function ClipHeader() {
       <div className="selhead-text">
         <b title={problem || undefined}>{label}</b>
         <small>
-          Clip {index + 1} of {count} · {sectionAt(clip.start)[2]} · {bars(clip.start, clip.end)}
+          {place} · {sectionAt(clip.start)[2]} · {bars(clip.start, clip.end)}
         </small>
+        <PreviewNote clip={clip} />
       </div>
     </div>
+  );
+}
+
+function PreviewNote({ clip }: { clip: Clip }) {
+  const project = useProject(p => p);
+  const isShown = usePlay(({ t }) => clipShownAt(project, tBar(t)).id === clip.id);
+  if (isShown) return <small className="scope-line">Changes here affect only this clip</small>;
+  return (
+    <small className="scope-line away">
+      The preview shows another clip
+      <button onClick={() => seek(clipStartTime(clip))}>Show this one</button>
+    </small>
   );
 }
 
@@ -57,19 +79,33 @@ function EmitterHeader({ id }: { id: string }) {
   );
 }
 
+function leaveKeys(path: string | null) {
+  const { select, selectKeys } = studio();
+  const scope = path ? scopeOf(path) : null;
+  if (scope && scope.kind !== 'project') select(scope.kind, scope.id);
+  else selectKeys([], null);
+}
+
 function KeyHeader({ ids, path }: { ids: string[]; path: string | null }) {
-  const emitters = useProject(p => p.emitters);
+  const label = useProject(p => (path ? paramLabel(p, path) : 'several settings'));
   return (
     <div className="selhead">
-      <div className="selhead-thumb key">
+      <div className="selhead-thumb for-key">
         <i className="selhead-icon">◆</i>
       </div>
       <div className="selhead-text">
         <b>
           {ids.length} keyframe{ids.length === 1 ? '' : 's'}
         </b>
-        <small>{path ? paramLabel({ emitters }, path) : 'several settings'}</small>
+        <small>{label}</small>
       </div>
+      <button
+        className="pill selhead-back"
+        title="Back to what these keyframes move (Esc)"
+        onClick={() => leaveKeys(path)}
+      >
+        Back
+      </button>
     </div>
   );
 }

@@ -1,22 +1,26 @@
+import type { PointerEvent, ReactNode } from 'react';
 import { CLIP_GAP_PX } from '../../../constants.ts';
 import { CAMP, LOOKS, TRANS } from '../../../model/project.ts';
 import type { Clip, MediaItem } from '../../../model/types.ts';
 import { seek } from '../../../runtime.ts';
 import { studio, useStudio } from '../../../store.ts';
+import type { MenuEntry } from '../../controls/context-menu.tsx';
+import { useClipSound } from '../../use-clip-sound.ts';
 import { useSubjectView } from '../../use-subject-view.ts';
 import { atBar, barsWide } from '../layout.ts';
 import { useTimeline } from '../timeline-context.ts';
 import { barsShown } from './clip-size.ts';
-import { clipMenu, clipStartTime } from './clip-menu.ts';
+import { clipStartTime } from './clip-menu.ts';
 import { useClipsLane } from './clips-lane-context.ts';
 import { useLaneGesture, type LaneGesture } from './lane-gesture.ts';
 import { ClipTransition } from './clip-transition.tsx';
-import { useClipDrag } from './use-clip-drag.ts';
+import { SoundGrip } from './sound-grip.tsx';
 
-type ClipRole = 'resting' | 'lifted' | 'drop-on';
+type ClipRole = 'resting' | 'lifted' | 'leaving' | 'drop-on';
 
 function roleOf(gesture: LaneGesture, id: string): ClipRole {
   if (gesture.kind === 'lifting' && gesture.id === id) return 'lifted';
+  if (gesture.kind === 'landing' && gesture.id === id) return 'leaving';
   if (gesture.kind === 'lifting' && gesture.drop?.kind === 'swap' && gesture.drop.id === id) return 'drop-on';
   if (gesture.kind === 'dropping' && gesture.drop.kind === 'replace' && gesture.drop.id === id) return 'drop-on';
   return 'resting';
@@ -24,20 +28,27 @@ function roleOf(gesture: LaneGesture, id: string): ClipRole {
 const liftedBy = (gesture: LaneGesture, id: string) =>
   gesture.kind === 'lifting' && gesture.id === id ? gesture.dx : 0;
 
-export function ClipBlock({ clip }: { clip: Clip }) {
+interface ClipBlockProps {
+  clip: Clip;
+  startDrag: (event: PointerEvent<HTMLElement>) => void;
+  menuAt: (bar: number) => MenuEntry[];
+  children?: ReactNode;
+}
+
+export function ClipBlock({ clip, startDrag, menuAt, children }: ClipBlockProps) {
   const { openMenu } = useTimeline();
   const { barAt, cutBarAt } = useClipsLane();
   const { kind, label, item, problem } = useSubjectView(clip.subject);
   const selected = useStudio(s => s.selection.kind === 'clip' && s.selection.id === clip.id);
   const tool = useStudio(s => s.view.tool);
-  const startDrag = useClipDrag(clip);
+  const sound = useClipSound(clip);
   const role = useLaneGesture(gesture => roleOf(gesture, clip.id));
   const dx = useLaneGesture(gesture => liftedBy(gesture, clip.id));
   const camera = CAMP[clip.camera]?.label ?? clip.camera;
   const look = LOOKS[clip.look]?.label ?? clip.look;
   return (
     <div
-      className={`clip ${kind} ${role}${selected ? ' on' : ''}`}
+      className={`clip ${kind} ${role}${selected ? ' on' : ''}${sound ? ' has-sound' : ''}`}
       style={{
         left: atBar(clip.start),
         width: `max(2px, ${barsWide(barsShown(clip))} - ${CLIP_GAP_PX}px)`,
@@ -47,7 +58,7 @@ export function ClipBlock({ clip }: { clip: Clip }) {
       onPointerDown={e => {
         if (e.button !== 0) return;
         if (tool === 'cut' || e.altKey) {
-          studio().splitAt(cutBarAt(e));
+          studio().splitAt(cutBarAt(e), clip.id);
           return;
         }
         studio().select('clip', clip.id);
@@ -60,7 +71,7 @@ export function ClipBlock({ clip }: { clip: Clip }) {
       onContextMenu={e => {
         e.preventDefault();
         studio().select('clip', clip.id);
-        openMenu(e.clientX, e.clientY, clipMenu(clip, barAt(e)));
+        openMenu(e.clientX, e.clientY, menuAt(barAt(e)));
       }}
     >
       {item && kind !== 'unreadable' && <ClipPicture item={item} />}
@@ -70,6 +81,8 @@ export function ClipBlock({ clip }: { clip: Clip }) {
         <span className="cbadge">{camera}</span>
         <span className="cbadge look">{look}</span>
       </div>
+      {sound && <SoundGrip clip={clip} />}
+      {children}
     </div>
   );
 }

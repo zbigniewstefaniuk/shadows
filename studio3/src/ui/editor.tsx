@@ -3,6 +3,7 @@ import { PanelGuard } from '../app/panel-guard.tsx';
 import { ShortcutSheet } from '../app/shortcut-sheet.tsx';
 import { shortcutFor } from '../app/shortcuts.ts';
 import { useOtherWindowCheck } from '../app/use-other-window-check.ts';
+import { useCommitBeforePress } from '../app/use-commit-before-press.ts';
 import { usePreviewFollowsSelection } from '../app/use-preview-follows-selection.ts';
 import { useProjectAccent } from '../app/use-project-accent.ts';
 import { useSafeLeaving } from '../app/use-safe-leaving.ts';
@@ -23,6 +24,7 @@ export function Editor() {
   useSafeLeaving();
   useProjectAccent();
   usePreviewFollowsSelection();
+  useCommitBeforePress();
   useKeyboard(e => (isFront ? shortcutFor(e, studio(), playState()) : null));
   const name = useProject(p => p.meta.name);
   const saveState = useStudio(s => s.save.state);

@@ -42,6 +42,7 @@ const GROUPS: ShortcutGroup[] = [
     title: 'Keyframes',
     shortcuts: [
       { keys: 'K', action: 'Add or remove a key for the graphed setting' },
+      { keys: 'Shift K', action: 'Auto-key on / off: every change adds a key at the playhead' },
       { keys: '[ ]', action: 'Previous / next key' },
       { keys: 'Alt ← →', action: 'Nudge the selected keys (Shift: a whole beat)' },
       { keys: 'F9', action: 'Easy ease (Shift: in · Ctrl Shift: out)' },
@@ -61,6 +62,10 @@ const GROUPS: ShortcutGroup[] = [
       { keys: 'Drag a clip onto another', action: 'Swap them; the cuts stay on the music' },
       { keys: 'Drag a clip between two', action: 'Move it there with its length and motion' },
       { keys: 'Drag a photo onto a clip', action: 'Put it in that clip' },
+      { keys: 'Drag a clip or photo up to Layers', action: 'Put it on a new layer above the others' },
+      { keys: 'Drag a video’s sound', action: 'Slide the video under its clip to match the song' },
+      { keys: 'Click a setting’s key strip', action: 'Go there (double-click adds a key, drag moves one)' },
+      { keys: 'Right-click a setting', action: 'Keys at both ends, only this clip, back to default' },
       { keys: 'Drag a photo to a clip’s edge', action: 'Add a new clip there' },
       { keys: 'Drag a transition’s end', action: 'Change its length' },
       { keys: 'Drag on the Keyframes lane', action: 'Select keys across tracks (Shift adds)' },

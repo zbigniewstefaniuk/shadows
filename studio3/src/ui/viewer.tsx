@@ -1,10 +1,10 @@
 import { useRef, type PointerEvent } from 'react';
 import { useStudio, usePlay, playState, useProject, studio } from '../store.ts';
-import { toggleLoop } from '../app/shortcuts.ts';
+import { cutTimes, toggleLoop } from '../app/shortcuts.ts';
 import { runtime, setPlaying, seek, showPreviewIn } from '../runtime.ts';
 import { Icon, icons } from './controls/icons.tsx';
 import { Popup } from './controls/popup.tsx';
-import { fmt, fmtBar, tBar, barT, BEAT, DUR, sectionAt, clamp } from '../model/song.ts';
+import { fmt, fmtBar, tBar, BEAT, DUR, sectionAt, clamp } from '../model/song.ts';
 import { tearShare } from '../model/derive.ts';
 import { EmitterHandle } from './emitter-handle.tsx';
 
@@ -114,8 +114,8 @@ function Transport() {
   const safe = useStudio(s => !!s.view.safe);
   const cinema = useStudio(s => !!s.view.cinema);
   const setView = useStudio(s => s.setView);
-  const clips = useProject(p => p.clips);
-  const cuts = [0, ...clips.slice(1).map(c => barT(c.start)), DUR];
+  const project = useProject(p => p);
+  const cuts = [0, ...cutTimes(project), DUR];
   const prevCut = () => seek(cuts.findLast(cut => cut < playState().t - 0.05) ?? 0);
   const nextCut = () => seek(cuts.find(cut => cut > playState().t + 0.05) ?? DUR - 0.01);
   return (

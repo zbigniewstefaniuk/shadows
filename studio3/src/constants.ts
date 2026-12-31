@@ -251,7 +251,18 @@ export const EMITTER_LEGACY_TRIGGER = { mph: 70, rampMph: 10 } as const;
 export const TIMELINE_PADDING = 12;
 export const TRACK_HEADER_WIDTH = 188;
 export const TIMELINE_LEFT = TRACK_HEADER_WIDTH + TIMELINE_PADDING;
-export const LANE_HEIGHT = { ruler: 28, clips: 92, audio: 52, ovRow: 28, graph: 132, air: 108, em: 26, folded: 30 };
+export const LANE_HEIGHT = {
+  ruler: 28,
+  clips: 92,
+  layer: 84,
+  newLayer: 26,
+  audio: 52,
+  ovRow: 28,
+  graph: 132,
+  air: 108,
+  em: 26,
+  folded: 30,
+};
 export const MAX_PX_PER_BAR = 220;
 export const CLIP_GAP_PX = 1;
 export const CLIP_BORDER_PX = 1;
@@ -344,9 +355,29 @@ export const VIDEO_TRIM_STEP = 0.1;
 export const VIDEO_STRIP_FRAMES = 8;
 export const DUPLICATE_GAP_BARS = 0.25;
 export const CLIP_MIN_BARS = 0.25;
+export const MAIN_LANE = 'main';
+export const NEW_LAYER_LANE = 'new';
+export const LAYER_PHOTO_BARS = 4;
+export const SOUND_RATE = 22050;
+export const CLIP_SOUND = { height: 34, bottom: 7, inset: 2 } as const;
+export const SOUND_CONTOUR = { windowS: 0.8, quietShare: 0.2 } as const;
+export const CLIP_SOUND_DRIFT_S = 0.03;
+export const CLIP_SOUND_NUDGES_MS = [-100, -10, 10, 100] as const;
+export const SOUND_MATCH = {
+  decimate: 2,
+  frame: 1024,
+  hop: 110,
+  bands: 20,
+  lowestBin: 3,
+  minOverlapShare: 0.5,
+  heardScore: 0.12,
+  goodHereShare: 0.6,
+  inSyncS: 0.02,
+} as const;
 export const LAST_CLIP_KEPT_SHARE = 0.5;
 export const CUT_SHIFT_SHARE = 0.4;
 export const SAME_BAR = 1e-3;
+export const OWN_SETTINGS_SECTION = 'clip-own';
 export const SPLICE_EDGE_SHARE = 0.25;
 export const SUBJECT_DRAG_TYPE = 'text/x-subject';
 export const MEDIA_BOX_DRAG_TYPE = 'text/x-media-box';

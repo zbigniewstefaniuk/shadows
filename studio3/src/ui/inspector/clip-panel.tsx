@@ -5,6 +5,8 @@ import { Section } from '../controls/section.tsx';
 import { ParamRow } from '../controls/param-row.tsx';
 import { Popup } from '../controls/popup.tsx';
 import { Check } from '../controls/icons.tsx';
+import { motionPath } from '../../model/own-settings.ts';
+import type { Clip } from '../../model/types.ts';
 import { transPicker, ACCENT_TRANS, CAMP, LOOKS, MOTION_PARAMS } from '../../model/project.ts';
 import { fmtBar, barT, BEAT } from '../../model/song.ts';
 import { setPlaying, seek } from '../../runtime.ts';
@@ -13,6 +15,8 @@ import { SubjectPicker } from './subject-picker.tsx';
 import { useCurrentClip } from './use-current-clip.ts';
 import { VideoTrimSection } from './video-trim.tsx';
 import { CameraTargets } from './camera-targets.tsx';
+import { ClipSoundSection } from './clip-sound-section.tsx';
+import { OwnSettingsSection } from './own-settings-section.tsx';
 
 const MOTION_PRESETS: { preset: MotionPreset; label: string }[] = [
   { preset: 'spin-left', label: 'Spin left' },
@@ -87,6 +91,7 @@ export function ClipPanel() {
         </div>
       </Section>
       {flying && <CameraTargets key={id} clip={clip} />}
+      {video && <ClipSoundSection clip={clip} item={video} />}
       {video && <VideoTrimSection key={id} clip={clip} item={video} />}
       <Section title="Transition in" remember="clip-transition">
         <div className="row">
@@ -140,7 +145,7 @@ export function ClipPanel() {
           max={100}
           step={1}
           onChange={v => setClip(id, { trans: { debris: v } }, 'tdeb' + id)}
-          help="Share of particles that fly; the rest morph quietly. Default comes from Physics."
+          help="Share of particles that fly; the rest morph quietly. Default comes from Whole project."
         />
         <p className="help">
           The transition starts {trans.lead} beats before the cut and lasts {trans.beats} beats (
@@ -159,10 +164,16 @@ export function ClipPanel() {
             </button>
           ))}
         </div>
-        {MOTION_PARAMS.map(p => (
-          <ParamRow key={p.key} path={p.key} />
+        {MOTION_PARAMS.map(({ key }) => (
+          <MotionRow key={key} clip={clip} setting={key} />
         ))}
       </Section>
+      <OwnSettingsSection clip={clip} />
     </>
   );
+}
+
+function MotionRow({ clip, setting }: { clip: Clip; setting: string }) {
+  const path = useProject(p => motionPath(p, clip, setting));
+  return <ParamRow path={path} span={clip} />;
 }

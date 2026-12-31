@@ -3,6 +3,7 @@ import { BAR, BEAT } from '../model/song.ts';
 import type { Engine, GpuTarget } from './engine.ts';
 import type { Compiled } from '../model/derive.ts';
 import type { Format, MediaItem, Rgb } from '../model/types.ts';
+import { videoTimeAt } from '../model/video-sync.ts';
 import { playedSpan, videoDuration } from '../model/video-trim.ts';
 import { NEBULA_SUBJECT } from '../constants.ts';
 import { errMsg } from '../util.ts';
@@ -117,10 +118,8 @@ export function videoTime(compiled: Compiled, media: MediaItem[], id: string, t:
       0,
       clips.findIndex(clip => clip.subject === id),
     );
-  let first = index;
-  while (first > 0 && clips[first - 1].subject === id) first--;
-  const span = playedSpan(duration, clips[first].videoTrim);
-  return span.skip + (Math.max(0, t - (clips[first].t0 - BAR)) % span.length);
+  const { t0, videoLead, videoTrim } = clips[index];
+  return videoTimeAt(playedSpan(duration, videoTrim), videoLead, t - t0);
 }
 
 export const videoRate = (compiled: Compiled, media: MediaItem[], id: string, t: number): number =>

@@ -104,9 +104,19 @@ export interface Clip {
   look: LookKind;
   trans: Transition;
   videoTrim?: VideoTrim;
+  videoLead?: number;
+  ownValues?: Record<string, number>;
   wholePicture?: boolean;
   place?: ClipPlace;
   targets?: PictureTarget[];
+}
+
+export type LayerVisibility = 'shown' | 'hidden';
+export interface Layer {
+  id: string;
+  name: string;
+  visibility: LayerVisibility;
+  clips: Clip[];
 }
 
 export interface Scene {
@@ -322,6 +332,7 @@ export interface Project {
   version: 3;
   meta: ProjectMeta;
   clips: Clip[];
+  layers: Layer[];
   anim: Anim;
   scene: Scene;
   emitters: Emitter[];

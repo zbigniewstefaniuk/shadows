@@ -2,22 +2,25 @@ import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { currentProject, playState, readoutTime, studio, usePlay, useProject, useStudio } from '../../store.ts';
 import { seek } from '../../runtime.ts';
 import { DUR, barT, clamp, fmtBar, tBar } from '../../model/song.ts';
-import { evalKeys } from '../../model/ease.ts';
+import { clipShownAt } from '../../model/layers.ts';
+import { motionPath } from '../../model/own-settings.ts';
+import { scopeOf } from '../../model/param-path.ts';
+import { settingAt } from '../../store/setting-values.ts';
 import { paramSpec } from '../../model/project.ts';
-import type { Interp, Key } from '../../model/types.ts';
+import type { Interp, Key, Project } from '../../model/types.ts';
 import { KeyframeNav } from '../controls/keyframe-nav.tsx';
 import { MenuButton } from '../controls/menu-button.tsx';
 import { emptyTrackMenu } from './key-menu.ts';
 import { startBoxSelect } from './box-select.ts';
 import { SelectionBox } from './selection-box.tsx';
 import { lanePoint } from './pointer.ts';
-import { formatValue, paramLabel } from './labels.ts';
+import { formatValue, paramLabel, pathsOfRow } from './labels.ts';
 import { NO_KEYS, atBar, barsWide, type Box, type ClientPoint } from './layout.ts';
 import { LaneHead } from './lane-head.tsx';
 import { StretchBar } from './stretch-bar.tsx';
 import { useKeyActions } from './use-key-actions.ts';
 import { useTimeline } from './timeline-context.ts';
-import { selectedKeyIds, useAnimatedPaths, useGraphPath, useSelectedKeyIds } from './use-timeline-state.ts';
+import { selectedKeyIds, useGraphPath, useKeyRows, useSelectedKeyIds } from './use-timeline-state.ts';
 import { LANE_HEIGHT, OVERVIEW_TOP } from '../../constants.ts';
 
 const ROW = LANE_HEIGHT.ovRow;
@@ -26,10 +29,10 @@ const swallow = (e: { stopPropagation: () => void }) => e.stopPropagation();
 
 export function OverviewLane() {
   const { axisRef, openMenu } = useTimeline();
-  const paths = useAnimatedPaths();
+  const rows = useKeyRows();
   const laneRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<Box | null>(null);
-  if (!paths.length)
+  if (!rows.length)
     return (
       <div className="lane" style={{ height: 30 }}>
         <LaneHead title="Keyframes" tone="anim" meta="nothing animated" />
@@ -46,14 +49,15 @@ export function OverviewLane() {
     const { anim } = currentProject();
     const ids: string[] = [];
     let lastPath: string | null = null;
-    paths.forEach((path, row) => {
-      const middle = OVERVIEW_TOP + row * ROW + ROW / 2;
+    rows.forEach((row, place) => {
+      const middle = OVERVIEW_TOP + place * ROW + ROW / 2;
       if (middle < top || middle > bottom) return;
-      for (const key of anim[path])
-        if (key.t >= firstBar && key.t <= lastBar) {
-          ids.push(key.id);
-          lastPath = path;
-        }
+      for (const path of pathsOfRow(anim, row))
+        for (const key of anim[path])
+          if (key.t >= firstBar && key.t <= lastBar) {
+            ids.push(key.id);
+            lastPath = path;
+          }
     });
     studio().selectKeys(add ? [...new Set([...selectedKeyIds(), ...ids])] : ids, lastPath);
   };
@@ -76,38 +80,56 @@ export function OverviewLane() {
     <div
       className="lane ov"
       ref={laneRef}
-      style={{ height: OVERVIEW_TOP + paths.length * ROW + 6 }}
+      style={{ height: OVERVIEW_TOP + rows.length * ROW + 6 }}
       onPointerDown={onBackgroundDown}
       onContextMenu={e => {
         e.preventDefault();
         const [x, y] = toLocal(e);
-        const row = Math.floor((y - OVERVIEW_TOP) / ROW);
-        const path = paths[clamp(row, 0, paths.length - 1)];
-        openMenu(e.clientX, e.clientY, emptyTrackMenu(axisRef.current.toBar(x), path));
+        const place = Math.floor((y - OVERVIEW_TOP) / ROW);
+        const bar = axisRef.current.toBar(x);
+        const project = currentProject();
+        const row = rows[clamp(place, 0, rows.length - 1)];
+        openMenu(e.clientX, e.clientY, emptyTrackMenu(bar, trackPathAt(project, row, bar)));
       }}
     >
       <LaneHead
-        title={`Keyframes · ${paths.length}`}
+        title={`Keyframes · ${rows.length}`}
         tone="anim"
         hint="One track per animated setting · drag on the background to select keys, Shift adds · drag the bar over a selection to stretch it"
       />
       <StretchBar />
-      {paths.map((path, row) => (
-        <KeyTrack key={path} path={path} row={row} />
+      {rows.map((row, place) => (
+        <KeyRow key={row} row={row} place={place} />
       ))}
       {box && <SelectionBox box={box} />}
     </div>
   );
 }
 
-function KeyTrack({ path, row }: { path: string; row: number }) {
+const trackPathAt = (project: Project, row: string, bar: number) =>
+  scopeOf(row).kind === 'project' ? motionPath(project, clipShownAt(project, bar), row) : row;
+
+function KeyRow({ row, place }: { row: string; place: number }) {
+  const project = useProject(p => p);
+  const paths = pathsOfRow(project.anim, row);
+  const headPath = usePlay(({ t }) => trackPathAt(project, row, tBar(t)));
+  const isGraphed = paths.includes(useGraphPath());
+  return (
+    <div className={'ovrow' + (isGraphed ? ' on' : '')} style={{ top: OVERVIEW_TOP + place * ROW, height: ROW }}>
+      <TrackHead path={headPath} label={paramLabel(project, row)} rowPaths={paths} />
+      {paths.map(path => (
+        <KeyTrack key={path} path={path} />
+      ))}
+    </div>
+  );
+}
+
+function KeyTrack({ path }: { path: string }) {
   const keys = useProject(p => p.anim[path] ?? NO_KEYS);
   const label = useProject(p => paramLabel(p, path));
-  const isGraphed = useGraphPath() === path;
   const selected = new Set(useSelectedKeyIds());
   return (
-    <div className={'ovrow' + (isGraphed ? ' on' : '')} style={{ top: OVERVIEW_TOP + row * ROW, height: ROW }}>
-      <TrackHead path={path} label={label} keys={keys} />
+    <>
       {keys.slice(1).map((key, index) => (
         <KeySpan key={key.id} from={keys[index]} to={key} />
       ))}
@@ -120,7 +142,7 @@ function KeyTrack({ path, row }: { path: string; row: number }) {
           state={selected.has(key.id) ? 'selected' : 'idle'}
         />
       ))}
-    </div>
+    </>
   );
 }
 
@@ -156,7 +178,22 @@ function KeyMark({ path, label, keyframe, state }: KeyMarkProps) {
   );
 }
 
-function TrackHead({ path, label, keys }: { path: string; label: string; keys: Key[] }) {
+interface TrackHeadProps {
+  path: string;
+  label: string;
+  rowPaths: string[];
+}
+
+function TrackHead({ path, label, rowPaths }: TrackHeadProps) {
+  const keys = useProject(p => p.anim[path] ?? null);
+  const anim = useProject(p => p.anim);
+  const ids = rowPaths.flatMap(each => anim[each].map(({ id }) => id));
+  const owner =
+    scopeOf(path).kind === 'clip'
+      ? 'this clip'
+      : scopeOf(path).kind === 'emitter'
+        ? 'the emitter'
+        : 'the whole project';
   const setFocusParam = useStudio(s => s.setFocusParam);
   const setView = useStudio(s => s.setView);
   const selectKeys = useStudio(s => s.selectKeys);
@@ -171,7 +208,7 @@ function TrackHead({ path, label, keys }: { path: string; label: string; keys: K
         <button className="trk-name" title={`${label} · show its graph`} onClick={showGraph}>
           {label}
         </button>
-        <TrackValue path={path} keys={keys} />
+        <TrackValue path={path} />
         <KeyframeNav path={path} keys={keys} now={() => playState().t} />
         <MenuButton
           className="trk-more"
@@ -179,18 +216,18 @@ function TrackHead({ path, label, keys }: { path: string; label: string; keys: K
           items={[
             { label: 'Show its graph', onClick: showGraph },
             {
-              label: `Select all ${keys.length} keys`,
-              onClick: () =>
-                selectKeys(
-                  keys.map(k => k.id),
-                  path,
-                ),
+              label: `Select all ${ids.length} keys`,
+              onClick: () => selectKeys(ids, path),
             },
-            {
-              label: 'Remove animation',
-              description: 'keeps the value at the playhead',
-              onClick: () => clearKeys(path, playState().t),
-            },
+            ...(keys
+              ? [
+                  {
+                    label: `Remove animation from ${owner}`,
+                    description: 'keeps the value at the playhead',
+                    onClick: () => clearKeys(path, playState().t),
+                  },
+                ]
+              : []),
           ]}
         />
       </div>
@@ -198,7 +235,10 @@ function TrackHead({ path, label, keys }: { path: string; label: string; keys: K
   );
 }
 
-function TrackValue({ path, keys }: { path: string; keys: Key[] }) {
-  const value = usePlay(play => formatValue(evalKeys(keys, tBar(readoutTime(play))), paramSpec(path)));
+function TrackValue({ path }: { path: string }) {
+  const project = useProject(p => p);
+  const value = usePlay(play =>
+    formatValue(Number(settingAt(project, path, tBar(readoutTime(play)))), paramSpec(path)),
+  );
   return <span className="trk-val">{value}</span>;
 }

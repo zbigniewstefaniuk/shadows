@@ -448,7 +448,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, g.video.el);
     },
     prepare(compiled) {
-      if (compiled.project.clips.some(clip => clip.trans.kind in TRANSITION_FX && clip.trans.kind !== 'none'))
+      if (compiled.clips.some(clip => clip.trans.kind in TRANSITION_FX && clip.trans.kind !== 'none'))
         formEffectsProgram();
       if (compiled.motStamp !== motStamp) {
         if (motTex) gl.deleteTexture(motTex);

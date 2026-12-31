@@ -1,33 +1,25 @@
-import { evalKeys } from '../../model/ease.ts';
+import { findClip } from '../../model/layers.ts';
+import { motionPath } from '../../model/own-settings.ts';
+import { clipPath } from '../../model/param-path.ts';
+import { MOTION_PARAMS } from '../../model/project.ts';
 import { byT, loaded, newKey } from '../helpers.ts';
+import { settingAt } from '../setting-values.ts';
 import type { MotionPresetsSlice, StudioSlice } from '../types.ts';
-
-const MOTION_PARAMS = [
-  'motion.rotY',
-  'motion.rotX',
-  'motion.rotZ',
-  'motion.posX',
-  'motion.posY',
-  'motion.posZ',
-  'motion.scale',
-];
 
 export const motionPresetsSlice: StudioSlice<MotionPresetsSlice> = (set, get) => ({
   applyMotionPreset(clipId, kind) {
-    const c = loaded(get().project).clips.find(x => x.id === clipId);
+    const c = findClip(loaded(get().project), clipId);
     if (!c) return;
     const a = c.start;
     const b = c.end;
     const mid = (a + b) / 2;
     get().edit(q => {
-      const put = (path: string, keys: [t: number, v: number, o?: number, i?: number][]) => {
+      const put = (setting: string, keys: [t: number, v: number, o?: number, i?: number][]) => {
+        const path = motionPath(q, c, setting);
         const old = (q.anim[path] || []).filter(k => k.t < a - 1e-3 || k.t > b + 1e-3);
         q.anim[path] = [...old, ...keys.map(([t, v, o = 0.5, i = 0.5]) => newKey(t, v, o, i))].sort(byT);
       };
-      const base = (path: string): number => {
-        const keys = q.anim[path];
-        return keys && keys.length ? evalKeys(keys, a) : Number(q.scene[path] ?? 0);
-      };
+      const base = (setting: string) => Number(settingAt(q, motionPath(q, c, setting), a));
       const r0 = base('motion.rotY');
       if (kind === 'spin-left')
         put('motion.rotY', [
@@ -63,7 +55,10 @@ export const motionPresetsSlice: StudioSlice<MotionPresetsSlice> = (set, get) =>
           [b, base('motion.posZ') + 1.2, 0.2, 0.7],
         ]);
       if (kind === 'reset')
-        for (const k of MOTION_PARAMS) {
+        for (const { key: k } of MOTION_PARAMS) {
+          delete q.anim[clipPath(clipId, k)];
+          const shown = findClip(q, clipId);
+          if (shown?.ownValues) delete shown.ownValues[k];
           const keys = q.anim[k];
           if (keys) {
             q.anim[k] = keys.filter(x => x.t < a - 1e-3 || x.t > b + 1e-3);
@@ -71,6 +66,7 @@ export const motionPresetsSlice: StudioSlice<MotionPresetsSlice> = (set, get) =>
           }
         }
     }, null);
-    set({ focusParam: kind === 'tilt' ? 'motion.rotX' : kind === 'push' ? 'motion.posZ' : 'motion.rotY' });
+    const focused = kind === 'tilt' ? 'motion.rotX' : kind === 'push' ? 'motion.posZ' : 'motion.rotY';
+    set({ focusParam: motionPath(loaded(get().project), c, focused) });
   },
 });

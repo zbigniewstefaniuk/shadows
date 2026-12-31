@@ -1,6 +1,7 @@
 import { queryOptions, useQuery } from '@tanstack/react-query';
 import { PROJECT_CARD_THUMBS } from '../../constants.ts';
 import { elementOf } from '../../model/elements.ts';
+import { allClips } from '../../model/layers.ts';
 import { ratioLabel, sanitize } from '../../model/project.ts';
 import type { MediaItem } from '../../model/types.ts';
 import { useMedia } from '../../server/media.ts';
@@ -31,10 +32,10 @@ function summarize(stored: unknown, media: MediaItem[]): CardSummary {
   const mediaIds = media.map(item => item.id);
   const project = sanitize(stored, mediaIds);
   if (!project) return { facts: ['cannot be read'], thumbs: [] };
-  const subjects = [...new Set(project.clips.map(clip => mediaIdOf(clip.subject)))];
+  const subjects = [...new Set(allClips(project).map(clip => mediaIdOf(clip.subject)))];
   const thumbs = subjects.flatMap(subject => media.find(item => item.id === subject) ?? []);
   return {
-    facts: [`${project.clips.length} clips`, ratioLabel(project.format)],
+    facts: [`${allClips(project).length} clips`, ratioLabel(project.format)],
     thumbs: thumbs.slice(0, PROJECT_CARD_THUMBS),
   };
 }

@@ -8,6 +8,7 @@ import {
   NEBULA_SUBJECT,
   PARTICLE_LIFE_GROUP,
   PHONE_FORMAT,
+  SAME_BAR,
   SPRAY_DEFAULT_AMOUNT,
   SPRAY_DEFAULT_LENGTH,
   SPRAY_DEFAULT_LIFE,
@@ -19,6 +20,7 @@ import { defaultFallOff, hexToRgb, isHex, readFallOff } from './life-curves.ts';
 import { defaultElement, elementSubject, readSubject } from './elements.ts';
 import { ALL_EMITTER_PARAMS } from './emitter-params.ts';
 import { EMITTER_PRESETS } from './emitter-presets.ts';
+import { scopeOf } from './param-path.ts';
 import { colorParam, defaultsOf, numberParam, selectParam, toggleParam } from './param-specs.ts';
 import { readEmitter } from './read-emitter.ts';
 import { clamp, dropStarts, type Section } from './song.ts';
@@ -30,6 +32,7 @@ import type {
   Emitter,
   Format,
   Key,
+  Layer,
   LookKind,
   MediaItem,
   NumSpec,
@@ -829,12 +832,15 @@ const ALL_SCENE_PARAMS: ParamSpec[] = [
   ...SCENE_GROUPS.flatMap(group => group.params),
   ...LOOK_GROUPS.flatMap(group => group.params),
 ];
+const sceneParamSpec = (key: string) => ALL_SCENE_PARAMS.find(p => p.key === key);
+export const clipParamSpec = (key: string): NumSpec | undefined => {
+  const spec = sceneParamSpec(key);
+  return spec?.type === 'num' && spec.anim ? spec : undefined;
+};
 export const paramSpec = (path: string): ParamSpec | undefined => {
-  if (path.startsWith('em:')) {
-    const k = path.split('.').slice(1).join('.');
-    return ALL_EMITTER_PARAMS.find(p => p.key === k);
-  }
-  return ALL_SCENE_PARAMS.find(p => p.key === path);
+  const { kind, key } = scopeOf(path);
+  if (kind === 'emitter') return ALL_EMITTER_PARAMS.find(p => p.key === key);
+  return kind === 'clip' ? clipParamSpec(key) : sceneParamSpec(key);
 };
 export const sceneDefaults = (accent: string): Scene => {
   const o = defaultsOf(ALL_SCENE_PARAMS) as Scene;
@@ -916,6 +922,7 @@ export function projectFromRows(meta: ProjectMeta, rows: Row[], scene: Scene, se
     version: 3,
     meta,
     clips,
+    layers: [],
     anim,
     scene,
     emitters,
@@ -1136,39 +1143,65 @@ const readMeta = (x: unknown): ProjectMeta => {
   };
 };
 
+const readOwnValues = (values: unknown): Record<string, number> =>
+  Object.fromEntries(
+    Object.entries(isObj(values) ? values : {}).flatMap(([key, value]) => {
+      const spec = clipParamSpec(key);
+      return spec && fin(value) ? [[key, clamp(Number(value), spec.min, spec.max)]] : [];
+    }),
+  );
+function readClip(c: Record<string, unknown>, mediaIds: string[]): Clip {
+  const tr = isObj(c.trans) ? c.trans : null;
+  const videoTrim = readVideoTrim(c.videoTrim);
+  const place = readPlace(c.place);
+  const targets = readTargets(c.targets);
+  const ownValues = readOwnValues(c.ownValues);
+  return {
+    ...(place ? { place } : {}),
+    ...(targets.length ? { targets } : {}),
+    ...(videoTrim ? { videoTrim } : {}),
+    ...(fin(c.videoLead) ? { videoLead: Number(c.videoLead) } : {}),
+    ...(Object.keys(ownValues).length ? { ownValues } : {}),
+    ...(c.wholePicture === true ? { wholePicture: true } : {}),
+    id: str(c.id, uid('c')),
+    start: Number(c.start),
+    end: Number(c.end),
+    subject: readSubject(c.subject, mediaIds),
+    camera: oneOf(c.camera, CAMP, 'float'),
+    look: oneOf(c.look, LOOKS, 'colour'),
+    trans: {
+      kind: oneOf(tr?.kind, TRANS, 'none'),
+      beats: clamp(Number(tr?.beats) || 4, 0, 32),
+      lead: clamp(Number(tr?.lead) || 0, 0, 8),
+      debris: tr && fin(tr.debris) && tr.debris !== null ? clamp(Number(tr.debris), 0, 100) : null,
+      accent: tr?.accent === true,
+    },
+  };
+}
+const readClips = (clips: unknown, mediaIds: string[]): Clip[] =>
+  (Array.isArray(clips) ? (clips as unknown[]) : [])
+    .filter(isObj)
+    .filter(c => fin(c.start) && fin(c.end) && Number(c.end) > Number(c.start))
+    .map(c => readClip(c, mediaIds))
+    .sort((a, b) => a.start - b.start);
+const readLayers = (layers: unknown, mediaIds: string[]): Layer[] =>
+  (Array.isArray(layers) ? (layers as unknown[]) : [])
+    .filter(isObj)
+    .map((layer, index): Layer => ({
+      id: str(layer.id, uid('l')),
+      name: str(layer.name, `Layer ${index + 1}`),
+      visibility: layer.visibility === 'hidden' ? 'hidden' : 'shown',
+      clips: readClips(layer.clips, mediaIds).filter(
+        (clip, at, all) => at === 0 || clip.start > all[at - 1].end - SAME_BAR,
+      ),
+    }))
+    .filter(({ clips }) => clips.length > 0);
+
 export function sanitize(p: unknown, mediaIds: string[] = []): Project | null {
   if (!isObj(p) || p.version !== 3 || !Array.isArray(p.clips) || !p.clips.length) return null;
   const meta = readMeta(p.meta);
   const def = sceneDefaults(meta.accent.hex);
-  const clips = (p.clips as unknown[])
-    .filter(isObj)
-    .filter(c => fin(c.start) && fin(c.end) && Number(c.end) > Number(c.start))
-    .map((c): Clip => {
-      const tr = isObj(c.trans) ? c.trans : null;
-      const videoTrim = readVideoTrim(c.videoTrim);
-      const place = readPlace(c.place);
-      const targets = readTargets(c.targets);
-      return {
-        ...(place ? { place } : {}),
-        ...(targets.length ? { targets } : {}),
-        ...(videoTrim ? { videoTrim } : {}),
-        ...(c.wholePicture === true ? { wholePicture: true } : {}),
-        id: str(c.id, uid('c')),
-        start: Number(c.start),
-        end: Number(c.end),
-        subject: readSubject(c.subject, mediaIds),
-        camera: oneOf(c.camera, CAMP, 'float'),
-        look: oneOf(c.look, LOOKS, 'colour'),
-        trans: {
-          kind: oneOf(tr?.kind, TRANS, 'none'),
-          beats: clamp(Number(tr?.beats) || 4, 0, 32),
-          lead: clamp(Number(tr?.lead) || 0, 0, 8),
-          debris: tr && fin(tr.debris) && tr.debris !== null ? clamp(Number(tr.debris), 0, 100) : null,
-          accent: tr?.accent === true,
-        },
-      };
-    })
-    .sort((a, b) => a.start - b.start);
+  const clips = readClips(p.clips, mediaIds);
   if (!clips.length) return null;
   const scene: Scene = { ...def };
   if (isObj(p.scene))
@@ -1180,7 +1213,7 @@ export function sanitize(p: unknown, mediaIds: string[] = []): Project | null {
   if (isObj(p.anim))
     for (const k in p.anim) {
       const track = p.anim[k];
-      if (Array.isArray(track) && (paramSpec(k) || k.startsWith('em:')))
+      if (Array.isArray(track) && (paramSpec(k) || scopeOf(k).kind === 'emitter'))
         anim[k] = (track as unknown[])
           .filter(isObj)
           .filter(x => fin(x.t) && fin(x.v))
@@ -1204,6 +1237,7 @@ export function sanitize(p: unknown, mediaIds: string[] = []): Project | null {
     version: 3,
     meta,
     clips,
+    layers: readLayers(p.layers, mediaIds),
     anim,
     scene,
     emitters,

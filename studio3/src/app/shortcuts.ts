@@ -1,4 +1,6 @@
 import type { PlayState, StudioState } from '../store.ts';
+import { clipShownAt, findClip, layerOf, shownClips } from '../model/layers.ts';
+import { pathOnClip } from '../model/own-settings.ts';
 import type { Project } from '../model/types.ts';
 import { setPlaying, seek } from '../runtime.ts';
 import { BEAT, BAR, DUR, barT, snapBar, tBar } from '../model/song.ts';
@@ -54,7 +56,7 @@ function commandShortcut({ e, k, studio, play, proj, keyIds, clipId }: Press): S
       studio.copyClip(clipId);
       studio.setStatus('Copied the clip with its motion — Ctrl+V puts it at the playhead.');
     };
-  if (k === 'x' && clipId && proj.clips.length > 1)
+  if (k === 'x' && clipId && (proj.clips.length > 1 || layerOf(proj, clipId)))
     return () => {
       studio.cutClip(clipId);
       studio.setStatus('Cut the clip with its motion — Ctrl+V puts it at the playhead.');
@@ -77,7 +79,7 @@ function plainShortcut({ e, k, studio, play, proj, keyIds }: Press): ShortcutAct
     return () => studio.nudgeKeys(keyIds, (e.code === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 1 : 0.25));
   if (e.key === '[' || e.key === ']')
     return () => {
-      const t = studio.keyNav(studio.focusParam, play.t, e.key === '[' ? -1 : 1);
+      const t = studio.keyNav(focusedPath(studio, play.t), play.t, e.key === '[' ? -1 : 1);
       if (t != null) seek(t);
     };
   if (e.code === 'Escape' && studio.view.cinema) return () => studio.setView({ cinema: false });
@@ -100,7 +102,8 @@ function plainShortcut({ e, k, studio, play, proj, keyIds }: Press): ShortcutAct
   if (k === 'b') return () => splitAtPlayhead(studio, play.t);
   if (k === 'c') return () => studio.setView({ tool: studio.view.tool === 'cut' ? 'select' : 'cut' });
   if (e.code === 'Delete' || e.code === 'Backspace') return deleteSelection(studio);
-  if (k === 'k') return () => studio.toggleKey(studio.focusParam, play.t);
+  if (k === 'k' && e.shiftKey) return () => toggleKeying(studio);
+  if (k === 'k') return () => studio.toggleKey(focusedPath(studio, play.t), play.t);
   return null;
 }
 
@@ -109,23 +112,38 @@ export function toggleLoop(studio: StudioState, t: number) {
     studio.setView({ loop: null });
     return;
   }
-  const clips = studio.project?.clips ?? [];
-  const selection = studio.selection;
-  const sel = selection.kind === 'clip' ? clips.find(c => c.id === selection.id) : undefined;
+  const { project, selection } = studio;
+  if (!project) return;
   const bar = tBar(t);
-  const clip = sel ?? clips.find(c => bar < c.end) ?? clips[clips.length - 1];
-  if (!clip) return;
+  const selected = selection.kind === 'clip' ? findClip(project, selection.id) : undefined;
+  const clip = selected ?? clipShownAt(project, bar);
   studio.setView({ loop: { a: clip.start, b: clip.end } });
   if (bar < clip.start || bar >= clip.end) seek(barT(Math.max(clip.start, tBar(0))) + 0.01);
 }
-export const splitAtPlayhead = (studio: StudioState, t: number) => studio.splitAt(snapBar(tBar(t), studio.view.snap));
+export function splitAtPlayhead({ project, selection, view, splitAt }: StudioState, t: number) {
+  const bar = snapBar(tBar(t), view.snap);
+  const selected = project && selection.kind === 'clip' ? findClip(project, selection.id) : undefined;
+  splitAt(bar, selected && selected.start < bar && bar < selected.end ? selected.id : undefined);
+}
 export function toggleSnap(studio: StudioState) {
   const { snap, snapGrid } = studio.view;
   if (snap === 'off') studio.setView({ snap: snapGrid ?? 'beat' });
   else studio.setView({ snap: 'off', snapGrid: snap });
 }
 
-const cutTimes = (proj: Project) => proj.clips.slice(1).map(c => barT(c.start));
+function focusedPath({ focusParam, project, selection }: StudioState, t: number) {
+  if (!project || selection.kind === 'key') return focusParam;
+  const selected = selection.kind === 'clip' ? findClip(project, selection.id) : undefined;
+  return pathOnClip(project, selected ?? clipShownAt(project, tBar(t)), focusParam);
+}
+
+export const toggleKeying = ({ view, setView }: StudioState) =>
+  setView({ keying: view.keying === 'auto' ? 'manual' : 'auto' });
+
+export const cutTimes = (proj: Project) =>
+  shownClips(proj)
+    .slice(1)
+    .map(c => barT(c.start));
 
 function deleteSelection(studio: StudioState): ShortcutAction | null {
   const sel = studio.selection;

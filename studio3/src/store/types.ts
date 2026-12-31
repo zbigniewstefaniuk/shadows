@@ -1,5 +1,5 @@
 import type { StateCreator } from 'zustand';
-import type { ClipSpot, CopiedClip } from '../model/arrange.ts';
+import type { ClipSpot, CopiedClip, Span } from '../model/arrange.ts';
 import type { EmitterPreset } from '../model/emitter-presets.ts';
 import type { EasePreset } from '../model/ease.ts';
 import type { ProjectOrder } from '../model/project-list.ts';
@@ -11,6 +11,7 @@ import type {
   Interp,
   Key,
   KeyShape,
+  LayerVisibility,
   ParamValue,
   Project,
   Selection,
@@ -26,6 +27,8 @@ export type InspectorTab = 'selection' | 'physics' | 'look';
 export type TimelineTool = 'select' | 'cut';
 export type FoldableLane = 'graphLane' | 'airLane';
 export type LaneFold = 'open' | 'folded';
+export type Keying = 'manual' | 'auto';
+export type Hearing = 'song' | 'both' | 'clip';
 export type LibraryTab = 'media' | 'elements' | 'emitters' | 'song';
 export interface View {
   quality: Quality;
@@ -38,6 +41,8 @@ export interface View {
   tlh: number;
   projectOrder: ProjectOrder;
   tool: TimelineTool;
+  keying: Keying;
+  hearing: Hearing;
   hud?: boolean;
   graphLane: LaneFold;
   airLane: LaneFold;
@@ -128,6 +133,9 @@ export interface ParamsSlice {
   setParam: (path: string, value: ParamValue, tSec: number, tag?: string | null) => void;
   toggleKey: (path: string, tSec: number) => void;
   clearKeys: (path: string, tSec: number) => void;
+  animateAcross: (path: string, span: Span) => void;
+  setOnlyHere: (clipId: string, key: string) => void;
+  followProject: (path: string) => void;
   setFallOff: (patch: Partial<FallOff>, tag?: string | null) => void;
 }
 
@@ -162,7 +170,7 @@ export interface ClipsSlice {
   setClip: (id: string, patch: ClipPatch, tag?: string | null) => void;
   setTransKind: (id: string, kind: TransKind) => void;
   moveBoundary: (index: number, bar: number, keyIds: readonly string[], tag: string) => void;
-  splitAt: (bar: number) => void;
+  splitAt: (bar: number, clipId?: string) => void;
   moveClip: (id: string, gap: number) => void;
   swapClips: (firstId: string, secondId: string) => void;
   deleteClip: (id: string) => void;
@@ -172,6 +180,19 @@ export interface ClipsSlice {
   duplicateClip: (id: string) => void;
   insertPicture: (subject: string, spot: ClipSpot | null) => void;
   assignSubject: (id: string, subject: string) => void;
+}
+
+export interface LayersSlice {
+  addOnLayer: (subject: string, layerId: string | null, span: Span) => void;
+  moveLayerClip: (id: string, start: number, layerId: string | null) => void;
+  trimLayerClip: (id: string, edge: 'start' | 'end', bar: number, tag: string) => void;
+  liftClip: (id: string, start: number, layerId: string | null) => void;
+  lowerClip: (id: string, start: number) => void;
+  playInSong: (id: string, soundAt: number) => void;
+  renameLayer: (id: string, name: string) => void;
+  showLayer: (id: string, visibility: LayerVisibility) => void;
+  reorderLayer: (id: string, steps: 1 | -1) => void;
+  deleteLayer: (id: string) => void;
 }
 
 export interface EmittersSlice {
@@ -188,6 +209,14 @@ export interface MotionPresetsSlice {
 }
 
 export interface StudioState
-  extends EditorSlice, HistorySlice, ParamsSlice, KeyframesSlice, ClipsSlice, EmittersSlice, MotionPresetsSlice {}
+  extends
+    EditorSlice,
+    HistorySlice,
+    ParamsSlice,
+    KeyframesSlice,
+    ClipsSlice,
+    LayersSlice,
+    EmittersSlice,
+    MotionPresetsSlice {}
 
 export type StudioSlice<Slice> = StateCreator<StudioState, [], [], Slice>;

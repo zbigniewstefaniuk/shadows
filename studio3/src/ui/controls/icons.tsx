@@ -16,6 +16,9 @@ export const icons = {
   render: 'M2 4h9v8H2zM12 6.5l3-2v7l-3-2z',
   sparkle: 'M8 1l1.6 4.4L14 7l-4.4 1.6L8 13l-1.6-4.4L2 7l4.4-1.6z',
   shape: 'M8 2l6 6-6 6-6-6z',
+  eye: 'M8 3.5C4.6 3.5 2 6 1 8c1 2 3.6 4.5 7 4.5S14 10 15 8c-1-2-3.6-4.5-7-4.5zM8 11a3 3 0 1 1 0-6 3 3 0 0 1 0 6z',
+  eyeOff:
+    'M2.6 2l11.4 11.4-.9.9-2.3-2.3a8 8 0 0 1-2.8.5C4.6 12.5 2 10 1 8a9 9 0 0 1 2.9-3.3L1.7 2.9zM8 3.5c3.4 0 6 2.5 7 4.5a9 9 0 0 1-2 2.5L6 3.7a8 8 0 0 1 2-.2z',
 };
 
 export const Icon = ({ d, size = 16, style }: { d: string; size?: number; style?: CSSProperties }) => (

@@ -1,7 +1,10 @@
-import { BEAT, DUR, barT, tBar, clamp, smooth, easeOut, worldTime, SECTIONS, type SectionKind } from './song.ts';
+import { BEAT, DUR, barT, tBar, clamp, lerp, smooth, easeOut, worldTime, SECTIONS, type SectionKind } from './song.ts';
 import { pulseAt } from './pulse.ts';
 import { evalKeys, trackFrom, type Lerpable } from './ease.ts';
 import { LOOKS } from './project.ts';
+import { FULL_TURN, TURNING_PATHS } from './arrange.ts';
+import { shownClips, type ShownClip } from './layers.ts';
+import { clipPath } from './param-path.ts';
 import type { Clip, Project, Rgb, TransKind, Vec3 } from './types.ts';
 import { applyTransition, variationFor, type Variation } from './transitions.ts';
 import { compileEmitters, type CompiledEmitter } from './compile-emitters.ts';
@@ -13,7 +16,7 @@ import { BACKGROUND_LEVEL, DOF_APERTURE, EMITTER_TIME_LIMIT, SWAP_SEARCH_STEPS, 
 let lastStamp = 0;
 const nextStamp = (): number => ++lastStamp;
 
-interface CompiledClip extends Clip {
+export interface CompiledClip extends ShownClip {
   t0: number;
   t1: number;
 }
@@ -158,7 +161,7 @@ function layerSpansOf(first: Clip, spans: TransitionSpan[], mixAt: (t: number) =
   ].map((span, index) => ({ ...span, to: swaps[index] ?? EMITTER_TIME_LIMIT }));
 }
 export function compile(project: Project, prev: Compiled | null = null): Compiled {
-  const clips: CompiledClip[] = project.clips.map(c => ({
+  const clips: CompiledClip[] = shownClips(project).map(c => ({
     ...c,
     t0: c.start <= tBar(0) + 1e-6 ? 0 : barT(c.start),
     t1: barT(c.end),
@@ -175,20 +178,6 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
   const lead = 0.25 * easeLen;
   const tail = 0.75 * easeLen;
 
-  const val = (path: string, t: number): number => {
-    const k = project.anim[path];
-    if (k && k.length) return evalKeys(k, tBar(t));
-    if (path.startsWith('em:')) return 0;
-    return Number(sc[path]);
-  };
-
-  const track = (path: string): ((t: number) => number) => {
-    const keys = project.anim[path];
-    if (keys && keys.length) return t => evalKeys(keys, tBar(t));
-    const steady = val(path, 0);
-    return () => steady;
-  };
-
   const clipTrack = <V extends Lerpable>(f: (c: CompiledClip, k: number) => V) => {
     const keys: [number, V][] = [];
     clips.forEach((c, k) => {
@@ -199,6 +188,49 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
     });
     return trackFrom(keys, inf);
   };
+  const keyedTrack = (path: string): ((t: number) => number) | null => {
+    const keys = project.anim[path];
+    return keys?.length ? t => evalKeys(keys, tBar(t)) : null;
+  };
+  const steadyTrack = (value: number) => () => value;
+  const filmTrack = (path: string) => keyedTrack(path) ?? steadyTrack(path.startsWith('em:') ? 0 : Number(sc[path]));
+  const ownTrack = ({ sourceId, ownValues }: CompiledClip, path: string) => {
+    const own = ownValues?.[path];
+    return keyedTrack(clipPath(sourceId, path)) ?? (own === undefined ? null : steadyTrack(own));
+  };
+  const placeAt = clipTrack((_clip, index) => index);
+  const settingTrack = (path: string): ((t: number) => number) => {
+    const film = filmTrack(path);
+    const own = clips.map(clip => ownTrack(clip, path));
+    if (own.every(each => each === null)) return film;
+    const turned = clips.map(() => 0);
+    const valueIn = (index: number, t: number) => (own[index] ?? film)(t) + turned[index];
+    if (TURNING_PATHS.has(path))
+      clips.slice(1).forEach(({ t0 }, index) => {
+        turned[index + 1] = FULL_TURN * Math.round((valueIn(index, t0) - valueIn(index + 1, t0)) / FULL_TURN);
+      });
+    return t => {
+      const place = placeAt(t);
+      const leaving = Math.floor(place);
+      const arrived = place - leaving;
+      return arrived > 0 ? lerp(valueIn(leaving, t), valueIn(leaving + 1, t), arrived) : valueIn(leaving, t);
+    };
+  };
+  const tracks = new Map<string, (t: number) => number>();
+  const track = (path: string) => {
+    const known = tracks.get(path);
+    if (known) return known;
+    const made = settingTrack(path);
+    tracks.set(path, made);
+    return made;
+  };
+  const val = (path: string, t: number): number => track(path)(t);
+  const ownInputs = (path: string) =>
+    clips.flatMap(({ start, end, sourceId, ownValues }) => {
+      const input = project.anim[clipPath(sourceId, path)] ?? ownValues?.[path];
+      return input === undefined ? [] : [[start, end, input]];
+    });
+
   const look = clipTrack(c => LOOKS[c.look].v);
   const aperT = trackFrom(
     SECTIONS.flatMap(([a, b, , kind]): [number, number][] => {
@@ -459,7 +491,7 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
     'wind',
   ];
   const motionSig = JSON.stringify([
-    project.clips.map(c => [
+    clips.map(c => [
       c.start,
       c.end,
       c.camera,
@@ -476,8 +508,8 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
     sc.faceCam,
     sc.windDir,
     sc.windElev,
-    MOTION_INPUTS.map(k => [project.anim[k] || null, sc[k]]),
-    [project.anim.float || null, sc.float, sc.floatSpeed],
+    MOTION_INPUTS.map(k => [project.anim[k] || null, sc[k], ownInputs(k)]),
+    [project.anim.float || null, sc.float, sc.floatSpeed, ownInputs('float')],
   ]);
   const isSameMotion = prev?.motionSig === motionSig;
   const { mot, speed, layerSpeed, cameraSpeed, airBound } = isSameMotion
@@ -508,6 +540,8 @@ export function compile(project: Project, prev: Compiled | null = null): Compile
     cameraSpeed,
     motionStamp: motStamp,
     nextStamp,
+    depthAt: track('depth'),
+    depthInputs: [sc.depth, project.anim.depth, ownInputs('depth')],
   });
 
   return {

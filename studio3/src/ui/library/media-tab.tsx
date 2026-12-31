@@ -8,6 +8,7 @@ import { Icon, icons } from '../controls/icons.tsx';
 import { ContextMenu, type MenuEntry } from '../controls/context-menu.tsx';
 import type { MediaItem } from '../../model/types.ts';
 import { acceptOf, importFiles } from '../../app/import-files.ts';
+import { layerDropAt } from '../timeline/clips/clip-drop.ts';
 import { SelectionBox } from '../timeline/selection-box.tsx';
 import { CarriedPicture } from './carried-picture.tsx';
 import { MediaDialog, type MediaAsk } from './media-dialog.tsx';
@@ -35,6 +36,10 @@ export function MediaTab() {
     const spot = spotAt(currentProject().clips, tBar(playState().t), studio().view.snap);
     studio().insertPicture(m.id, spot);
   };
+  const addAbovePlayhead = (m: MediaItem) => {
+    const drop = layerDropAt(null, tBar(playState().t), m);
+    if (drop.kind === 'layer') studio().addOnLayer(m.id, null, { start: drop.from, end: drop.to });
+  };
   const askToRemovePicked = () => setAsk({ kind: 'remove', items: pickedItems });
   const pickedMenu: MenuEntry[] = [
     { label: 'Clear the selection', shortcut: 'Esc', onClick: clear },
@@ -49,6 +54,7 @@ export function MediaTab() {
   const tileMenu = (m: MediaItem): MenuEntry[] => [
     { label: 'Put on screen in the selected clip', onClick: () => assign(m.id) },
     { label: 'Insert as a new clip at the playhead', onClick: () => insertAtPlayhead(m) },
+    { label: 'Add on a new layer at the playhead', onClick: () => addAbovePlayhead(m) },
     { label: 'Rename…', shortcut: 'Double-click the name', onClick: () => setAsk({ kind: 'rename', item: m }) },
     {
       label: m.type === 'video' ? 'Make AI depth (RGB-D) again' : 'Make AI depth again',
@@ -90,7 +96,8 @@ export function MediaTab() {
               <br />
               <small className="drop-hint">
                 Then click a picture to use it in the selected clip, or drag it onto any clip. Drop it at a clip’s edge
-                to add a new clip. Drag across pictures here to select several.
+                to add a new clip, or on “Layers” to put it above the others. Drag across pictures here to select
+                several.
               </small>
               <br />
               <button className="pill" style={{ marginTop: 8 }} onClick={() => fileInput.current?.click()}>

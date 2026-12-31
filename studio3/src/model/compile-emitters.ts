@@ -94,6 +94,8 @@ interface EmitterSources {
   cameraSpeed: Float32Array;
   motionStamp: number;
   nextStamp: () => number;
+  depthAt: (t: number) => number;
+  depthInputs: readonly unknown[];
 }
 
 export const isOnPicture = ({ type }: Pick<Emitter, 'type'>) => type === 'layer' || type === 'picture';
@@ -122,7 +124,7 @@ const beatShare = (t: number, everyBeats: number, amount: number) => {
   return 1 - amount + amount * Math.exp(-Math.max(0, phase) / EMITTER_PULSE_DECAY);
 };
 
-function fillTable(emitter: Emitter, project: Project, tableLength: number): Float32Array {
+function fillTable(emitter: Emitter, { project, tableLength, depthAt }: EmitterSources): Float32Array {
   const table = new Float32Array(tableLength * EMITTER_TABLE_ROWS * 4);
   const fill = (cell: number, path: string, steady: number, scale: number) => {
     const keys = project.anim[path];
@@ -135,7 +137,8 @@ function fillTable(emitter: Emitter, project: Project, tableLength: number): Flo
     if (entry) fill(cell, `em:${emitter.id}.${entry.key}`, emitter[entry.key], entry.scale);
   });
   fill(RATE_CELL, `em:${emitter.id}.rate`, emitter.rate, 1);
-  fill(DEPTH_CELL, 'depth', project.scene.depth, 1);
+  const depthStart = Math.floor(DEPTH_CELL / 4) * tableLength * 4 + (DEPTH_CELL % 4);
+  for (let n = 0; n < tableLength; n++) table[depthStart + 4 * n] = depthAt(n / TABLE_HZ);
   return table;
 }
 
@@ -196,8 +199,8 @@ function flowSpans({ t0, t1, span }: Timing, rates: Float32Array): LiveSpan[] {
 }
 
 function compileEmitter(emitter: Emitter, sig: string, sources: EmitterSources): CompiledEmitter {
-  const { project, tableLength, layerSpeed, cameraSpeed, nextStamp } = sources;
-  const table = fillTable(emitter, project, tableLength);
+  const { tableLength, layerSpeed, cameraSpeed, nextStamp } = sources;
+  const table = fillTable(emitter, sources);
   const speedSource = { manual: null, camera: cameraSpeed, layer: layerSpeed, path: null }[emitter.rateSource];
   const ownPath = emitter.rateSource === 'path' ? pathSpeedOf(table, tableLength) : null;
   const followSpeed = followsLayer(emitter) ? layerSpeed : (speedSource ?? ownPath);
@@ -269,7 +272,7 @@ function laneIsUsed(table: Float32Array, tableLength: number, cell: number): boo
 }
 
 export function compileEmitters(sources: EmitterSources): CompiledEmitter[] {
-  const { project, previous, motionStamp } = sources;
+  const { project, previous, motionStamp, depthInputs } = sources;
   return project.emitters
     .filter(({ enabled }) => enabled)
     .map(emitter => {
@@ -278,7 +281,7 @@ export function compileEmitters(sources: EmitterSources): CompiledEmitter[] {
         .sort()
         .map(path => [path, project.anim[path]]);
       const follows = followsLayer(emitter) || emitter.rateSource === 'camera';
-      const depth = isOnPicture(emitter) ? [project.scene.depth, project.anim.depth] : [];
+      const depth = isOnPicture(emitter) ? depthInputs : [];
       const sig = JSON.stringify([emitter, keyframes, follows ? motionStamp : 0, depth]);
       return (
         previous.find(({ id, sig: before }) => id === emitter.id && before === sig) ??

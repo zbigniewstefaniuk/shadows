@@ -15,6 +15,7 @@ import {
 } from './engine/bridge.ts';
 import { useStudio, usePlay, type PlayState } from './store.ts';
 import { DUR, SONG, barT, clamp, fadeOutGain, fadeOutSpan, tBar } from './model/song.ts';
+import { allClips } from './model/layers.ts';
 import type { Clip, Format, MediaItem, Project } from './model/types.ts';
 import { formatPreset } from './model/project.ts';
 import { isElementSubject, usesMedia } from './model/elements.ts';
@@ -23,6 +24,7 @@ import { mediaNow, mediaQuery } from './server/media.ts';
 import { startFrameUploads } from './server/frame-uploads.ts';
 import { request, send, withJson } from './server/request.ts';
 import { errMsg } from './util.ts';
+import { hearClip, hushClip } from './clip-sound.ts';
 import { followDepthJobs } from './app/depth-jobs.ts';
 import { notices, reportProblem } from './app/notices.ts';
 import {
@@ -263,16 +265,17 @@ function syncProject(force = false) {
   );
   void targets.ensureAll(fromPlayhead(p, [...ids]));
 }
-const clipSubjects = (p: Project) => ['nebula', ...p.clips.map(c => c.subject)];
+const clipSubjects = (p: Project) => ['nebula', ...allClips(p).map(c => c.subject)];
 function subjectsOf(p: Project) {
   const traced = p.emitters.filter(({ type, enabled }) => type === 'picture' && enabled).map(({ subject }) => subject);
   return new Set([...clipSubjects(p), ...traced]);
 }
 function fromPlayhead(p: Project, subjects: string[]) {
   const bar = tBar(usePlay.getState().t);
+  const clips = allClips(p);
   const barsAway = ({ start, end }: Clip) => Math.max(start - bar, bar - end, 0);
   const nearest = (subject: string) =>
-    Math.min(...p.clips.filter(clip => clip.subject === subject).map(barsAway), Number.MAX_VALUE);
+    Math.min(...clips.filter(clip => clip.subject === subject).map(barsAway), Number.MAX_VALUE);
   return subjects.sort((a, b) => nearest(a) - nearest(b));
 }
 
@@ -303,8 +306,11 @@ function followAudio(play: PlayState, audio: HTMLAudioElement) {
   const t = audio.currentTime;
   const scene = useStudio.getState().project?.scene;
   play.setT(t);
-  audio.volume = scene ? fadeOutGain(scene.fadeStart, scene.fadeLen, t) : 1;
-  const span = useStudio.getState().view.loop;
+  const { loop: span, hearing } = useStudio.getState().view;
+  const volume = scene ? fadeOutGain(scene.fadeStart, scene.fadeLen, t) : 1;
+  audio.volume = hearing === 'clip' ? 0 : volume;
+  if (hearing === 'song' || !runtime.compiled) hushClip();
+  else hearClip(runtime.compiled, mediaNow(), t, volume);
   if (span) {
     const a = Math.max(0, barT(span.a));
     const b = Math.min(DUR - 0.02, barT(span.b));
@@ -379,6 +385,7 @@ export function setPlaying(on: boolean) {
     play.setPlaying(true);
   } else {
     audio.pause();
+    hushClip();
     play.setPlaying(false);
     if (runtime.targets) pauseAllVideos(runtime.targets);
     runtime.needDraw = true;

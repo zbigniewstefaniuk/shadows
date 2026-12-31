@@ -14,6 +14,7 @@ import {
   type RenderState,
 } from '../runtime.ts';
 import { barT, tBar, DUR, fmt, SECTIONS, SONG } from '../model/song.ts';
+import { findClip } from '../model/layers.ts';
 import type { Clip } from '../model/types.ts';
 import { ratioLabel } from '../model/project.ts';
 import { LEGACY_STORAGE, RENDER_SETTINGS_KEY } from '../constants.ts';
@@ -53,7 +54,7 @@ function rangeSeconds(range: string, selectedClip: Clip | undefined): [t0: numbe
 export function RenderSheet({ onClose }: { onClose: () => void }) {
   const project = useProject(p => p);
   const selection = useStudio(s => s.selection);
-  const selectedClip = selection.kind === 'clip' ? project.clips.find(c => c.id === selection.id) : undefined;
+  const selectedClip = selection.kind === 'clip' ? findClip(project, selection.id) : undefined;
   const ranges: Record<string, string> = {
     song: 'Whole song',
     ...(selectedClip ? { clip: 'Selected clip' } : {}),

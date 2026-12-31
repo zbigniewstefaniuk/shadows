@@ -10,6 +10,7 @@ import { useMedia } from '../../server/media.ts';
 import { useStudio, useProject, usePlay, playState, currentProject } from '../../store.ts';
 import { runtime, seek, setPlaying } from '../../runtime.ts';
 import { videoTime } from '../../engine/bridge.ts';
+import { findClip } from '../../model/layers.ts';
 import { BAR, barT, tBar } from '../../model/song.ts';
 import { fitTrim, playedSpan, videoDuration } from '../../model/video-trim.ts';
 import type { Clip, MediaItem, VideoTrim as Trim } from '../../model/types.ts';
@@ -155,10 +156,20 @@ export function VideoTrimSection({ clip, item }: { clip: Clip; item: MediaItem }
     wantedFrameRef.current = frameTime;
     showFrameRef.current?.(frameTime);
   };
-  const apply = (next: Trim) => {
+  const apply = (next: Trim, patch: Pick<Clip, 'videoLead'> = {}) => {
     const fitted = fitTrim(duration, { start: toStep(next.start), end: toStep(next.end) });
-    setClip(clip.id, { videoTrim: fitted.start > 0 || fitted.end > 0 ? fitted : undefined }, 'videoTrim' + clip.id);
+    setClip(
+      clip.id,
+      { videoTrim: fitted.start > 0 || fitted.end > 0 ? fitted : undefined, ...patch },
+      'videoTrim' + clip.id,
+    );
     return fitted;
+  };
+  const trimStart = (start: number, end: number) => {
+    const live = liveClip();
+    if (live?.videoLead === undefined) return apply({ start, end });
+    const fitted = fitTrim(duration, { start: toStep(start), end: toStep(end) });
+    return apply(fitted, { videoLead: live.videoLead + (live.videoTrim?.start ?? 0) - fitted.start });
   };
   const showClipInViewer = () => {
     setPlaying(false);
@@ -171,13 +182,12 @@ export function VideoTrimSection({ clip, item }: { clip: Clip; item: MediaItem }
     const box = strip.getBoundingClientRect();
     return Math.max(0, Math.min(duration, ((clientX - box.left) / box.width) * duration));
   };
-  const liveTrim = () => currentProject().clips.find(entry => entry.id === clip.id)?.videoTrim ?? NO_TRIM;
+  const liveClip = () => findClip(currentProject(), clip.id);
+  const liveTrim = () => liveClip()?.videoTrim ?? NO_TRIM;
   const setEdge = (edge: Edge, time: number) => {
     const current = liveTrim();
     const fitted =
-      edge === 'start'
-        ? apply({ start: time, end: current.end })
-        : apply({ start: current.start, end: duration - time });
+      edge === 'start' ? trimStart(time, current.end) : apply({ start: current.start, end: duration - time });
     preview(edge === 'start' ? fitted.start : duration - fitted.end, edge === 'start' ? 'Start' : 'End');
   };
 
@@ -230,14 +240,14 @@ export function VideoTrimSection({ clip, item }: { clip: Clip; item: MediaItem }
     setLoupe(null);
   };
   const resetEdge = (edge: Edge) => () =>
-    apply(edge === 'start' ? { start: 0, end: trim.end } : { start: trim.start, end: 0 });
+    edge === 'start' ? trimStart(0, trim.end) : apply({ start: trim.start, end: 0 });
 
   return (
     <Section
       title="Video"
       remember="clip-video"
       right={
-        <span className="sh-meta" title="Plays one bar early, so it is already moving during the transition">
+        <span className="sh-meta" title="How much of the video plays">
           {seconds(span.length)} of {seconds(duration)}
         </span>
       }

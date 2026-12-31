@@ -1,7 +1,10 @@
 import { CLIP_MIN_BARS, SAME_BAR, SPLICE_EDGE_SHARE } from '../constants.ts';
+import { forgetOwnKeys, ownPaths } from './own-settings.ts';
+import { clipPath, scopeOf } from './param-path.ts';
 import { MOTION_PARAMS, TRANS_LEN, uid } from './project.ts';
 import { BEATS_PER_BAR, clamp, snapBar } from './song.ts';
 import type { Anim, Clip, Key, Project, SnapMode, Transition } from './types.ts';
+import { pinContinuing, pinned, startingAt } from './video-sync.ts';
 
 export interface Span {
   start: number;
@@ -11,10 +14,12 @@ export type ClipContent = Omit<Clip, 'id' | 'start' | 'end'>;
 export interface ClipMotion {
   span: Span;
   tracks: Record<string, Key[]>;
+  ownTracks: Record<string, Key[]>;
 }
 export interface CopiedClip {
   content: ClipContent;
   motion: ClipMotion;
+  layerId: string | null;
 }
 export type ClipZone = 'before' | 'on' | 'after';
 export interface ClipSpot {
@@ -23,8 +28,8 @@ export interface ClipSpot {
   cut: number;
 }
 
-const FULL_TURN = 360;
-const TURNING_PATHS: ReadonlySet<string> = new Set(['motion.rotY', 'motion.rotX', 'motion.rotZ']);
+export const FULL_TURN = 360;
+export const TURNING_PATHS: ReadonlySet<string> = new Set(['motion.rotY', 'motion.rotX', 'motion.rotZ']);
 const tidyBar = (bar: number) => Math.round(bar * 1e6) / 1e6;
 export const lengthOf = (span: Span) => span.end - span.start;
 const sameSpan = (a: Span, b: Span) => Math.abs(a.start - b.start) < SAME_BAR && Math.abs(a.end - b.end) < SAME_BAR;
@@ -62,8 +67,11 @@ function motionOf(anim: Anim, clips: readonly Clip[], index: number): ClipMotion
     const owned = ownedKeys(anim[path] ?? [], clips, index);
     if (owned.length) tracks[path] = owned.map(key => ({ ...key }));
   }
-  return { span: musicalSpan(clips, index), tracks };
+  return { span: musicalSpan(clips, index), tracks, ownTracks: ownTracksOf(anim, clips[index].id) };
 }
+
+export const ownTracksOf = (anim: Anim, clipId: string): Record<string, Key[]> =>
+  Object.fromEntries(ownPaths(anim, clipId).map(path => [scopeOf(path).key, anim[path].map(key => ({ ...key }))]));
 
 export const barWithin = (bar: number, from: Span, to: Span) =>
   tidyBar(to.start + clamp((bar - from.start) / lengthOf(from), 0, 1) * lengthOf(to));
@@ -128,7 +136,14 @@ function carryMotion(p: Project, after: Clip[], arrived: ReadonlyMap<string, Cli
     if (laid.length) p.anim[path] = laid;
     else delete p.anim[path];
   }
+  for (const { id } of p.clips) forgetOwnKeys(p, id);
+  for (const { clipId, motion, span } of placed) layOwnTracks(p.anim, clipId, motion, span);
   p.clips = after;
+}
+
+export function layOwnTracks(anim: Anim, clipId: string, { span: from, ownTracks }: ClipMotion, to: Span) {
+  for (const [key, keys] of Object.entries(ownTracks))
+    anim[clipPath(clipId, key)] = keys.map(each => fitKey(each, from, to));
 }
 
 const NOTHING_ARRIVES: ReadonlyMap<string, ClipMotion> = new Map();
@@ -136,6 +151,7 @@ const NOTHING_ARRIVES: ReadonlyMap<string, ClipMotion> = new Map();
 export function moveClip(p: Project, id: string, gap: number) {
   const from = p.clips.findIndex(clip => clip.id === id);
   if (from < 0 || gap === from || gap === from + 1) return;
+  pinContinuing(p.clips);
   const first = p.clips[0];
   const songEnd = p.clips[p.clips.length - 1].end;
   const order = p.clips.map((clip, index) => ({ clip, length: lengthOf(musicalSpan(p.clips, index)) }));
@@ -159,6 +175,7 @@ export function swapClips(p: Project, firstId: string, secondId: string) {
   const first = p.clips.find(clip => clip.id === firstId);
   const second = p.clips.find(clip => clip.id === secondId);
   if (!first || !second || first === second) return;
+  pinContinuing(p.clips);
   const inSlot = (clip: Clip, slot: Clip): Clip => ({
     ...clip,
     start: slot.start,
@@ -176,6 +193,7 @@ export function removeClip(p: Project, id: string) {
   const index = p.clips.findIndex(clip => clip.id === id);
   if (index < 0 || p.clips.length < 2) return;
   const removed = p.clips[index];
+  pinContinuing(p.clips);
   carryMotion(
     p,
     p.clips.filter(clip => clip.id !== id),
@@ -183,33 +201,50 @@ export function removeClip(p: Project, id: string) {
     true,
   );
   if (index > 0) p.clips[index - 1].end = removed.end;
-  else p.clips[0].start = removed.start;
+  else extendBack(p.clips, removed.start);
+}
+
+export function extendBack(clips: Clip[], start: number) {
+  const [first] = clips;
+  if (first.videoLead === undefined) first.start = start;
+  else Object.assign(first, startingAt(clips, 0, start));
 }
 
 export function insertClip(p: Project, { hostId, side, cut }: ClipSpot, content: ClipContent, motion?: ClipMotion) {
   const id = uid('c');
-  const after = p.clips.flatMap((clip): Clip[] => {
+  pinContinuing(p.clips);
+  const after = p.clips.flatMap((clip, index): Clip[] => {
     if (clip.id !== hostId) return [clip];
     return side === 'before'
       ? [
           { ...content, id, start: clip.start, end: cut, trans: clip.trans },
-          { ...clip, start: cut, trans: softCut() },
+          { ...startingAt(p.clips, index, cut), trans: softCut() },
         ]
       : [
           { ...clip, end: cut },
           { ...content, id, start: cut, end: clip.end },
         ];
   });
-  carryMotion(p, after, motion ? new Map([[id, motion]]) : NOTHING_ARRIVES, false);
+  carryMotion(p, after, motion ? new Map([[id, withFreshIds(motion)]]) : NOTHING_ARRIVES, false);
   return id;
+}
+
+export function contentOf({ id: _id, start: _start, end: _end, ...content }: Clip): ClipContent {
+  return structuredClone(content);
 }
 
 export function copyClip(p: Project, id: string): CopiedClip | null {
   const index = p.clips.findIndex(clip => clip.id === id);
   if (index < 0) return null;
-  const { id: _id, start: _start, end: _end, ...content } = p.clips[index];
-  return structuredClone({ content, motion: motionOf(p.anim, p.clips, index) });
+  return { content: contentOf(pinned(p.clips, index)), motion: motionOf(p.anim, p.clips, index), layerId: null };
 }
+
+export const withFreshIds = (motion: ClipMotion): ClipMotion => ({
+  ...motion,
+  ownTracks: Object.fromEntries(
+    Object.entries(motion.ownTracks).map(([key, keys]) => [key, keys.map(each => ({ ...each, id: uid('k') }))]),
+  ),
+});
 
 export const pictureContent = (subject: string): ClipContent => ({
   subject,

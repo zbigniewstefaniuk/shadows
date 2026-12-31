@@ -1,52 +1,45 @@
 import { Activity } from 'react';
 import { useStudio } from '../store.ts';
-import { Segmented } from './controls/segmented.tsx';
-import { SCENE_GROUPS, LOOK_GROUPS } from '../model/project.ts';
+import { AutoKeyButton } from './inspector/auto-key-button.tsx';
 import { ClipPanel } from './inspector/clip-panel.tsx';
 import { EmitterPanel } from './inspector/emitter-panel.tsx';
+import { InspectedClip } from './inspector/inspected-clip.ts';
 import { KeyPanel } from './inspector/key-panel.tsx';
-import { TearMeter } from './inspector/tear-meter.tsx';
-import { FallOffLife } from './inspector/fall-off-life.tsx';
-import { PARTICLE_LIFE_GROUP, PARTICLE_LIFE_KEYWORDS } from '../constants.ts';
-import { ParamGroups } from './inspector/param-groups.tsx';
+import { ProjectPanel } from './inspector/project-panel.tsx';
+import { ScopeSwitch } from './inspector/scope-switch.tsx';
 import { SelectionHeader } from './inspector/selection-header.tsx';
+import { useCurrentClip } from './inspector/use-current-clip.ts';
 
 export default function Inspector() {
-  const tab = useStudio(s => s.view.inspector);
-  const setView = useStudio(s => s.setView);
-  const selection = useStudio(s => s.selection);
-  const selectionLabel = selection.kind === 'emitter' ? 'Emitter' : selection.kind === 'key' ? 'Keyframe' : 'Clip';
-  const shown = (name: typeof tab) => (tab === name ? 'visible' : 'hidden');
+  const scope = useStudio(s => (s.view.inspector === 'selection' ? 'selection' : 'project'));
+  const clip = useCurrentClip();
+  const shown = (name: typeof scope) => (scope === name ? 'visible' : 'hidden');
   return (
-    <div className="inspector">
-      <div className="phead tabs">
-        <Segmented
-          value={tab}
-          options={{ selection: selectionLabel, physics: 'Physics', look: 'Look' }}
-          onChange={v => setView({ inspector: v })}
-        />
+    <InspectedClip value={clip}>
+      <div className={`inspector for-${scope}`}>
+        <div className="phead tabs">
+          <ScopeSwitch />
+          <AutoKeyButton />
+        </div>
+        <Activity mode={shown('selection')}>
+          <div className="settings">
+            <SelectionHeader />
+            <SelectionPanel />
+          </div>
+        </Activity>
+        <Activity mode={shown('project')}>
+          <div className="settings">
+            <ProjectPanel />
+          </div>
+        </Activity>
       </div>
-      <Activity mode={shown('selection')}>
-        <SelectionHeader />
-        {selection.kind === 'emitter' ? (
-          <EmitterPanel key={selection.id} id={selection.id} />
-        ) : selection.kind === 'key' ? (
-          <KeyPanel ids={selection.ids} />
-        ) : (
-          <ClipPanel />
-        )}
-      </Activity>
-      <Activity mode={shown('physics')}>
-        <TearMeter />
-        <ParamGroups
-          tab="physics"
-          groups={SCENE_GROUPS}
-          extras={{ [PARTICLE_LIFE_GROUP]: { content: <FallOffLife />, keywords: PARTICLE_LIFE_KEYWORDS } }}
-        />
-      </Activity>
-      <Activity mode={shown('look')}>
-        <ParamGroups tab="look" groups={LOOK_GROUPS} />
-      </Activity>
-    </div>
+    </InspectedClip>
   );
+}
+
+function SelectionPanel() {
+  const selection = useStudio(s => s.selection);
+  if (selection.kind === 'emitter') return <EmitterPanel key={selection.id} id={selection.id} />;
+  if (selection.kind === 'key') return <KeyPanel ids={selection.ids} />;
+  return <ClipPanel />;
 }

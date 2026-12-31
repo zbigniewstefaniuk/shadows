@@ -18,6 +18,38 @@ const surroundings = (keys: Key[], bar: number): Surroundings => ({
 });
 const NOT_ANIMATED: Surroundings = {};
 
+const DIAMOND_LOOKS = {
+  none: { className: 'kf', title: 'Animate: add a keyframe at the playhead' },
+  elsewhere: { className: 'kf anim', title: 'Add a keyframe here · Alt-click: remove all keyframes' },
+  here: { className: 'kf anim on', title: 'Remove this keyframe · Alt-click: remove all keyframes' },
+};
+
+interface KeyDiamondProps {
+  path: string;
+  state: keyof typeof DIAMOND_LOOKS;
+  now: () => number;
+}
+
+export function KeyDiamond({ path, state, now }: KeyDiamondProps) {
+  const toggleKey = useStudio(s => s.toggleKey);
+  const clearKeys = useStudio(s => s.clearKeys);
+  const setFocus = useStudio(s => s.setFocusParam);
+  return (
+    <button
+      {...DIAMOND_LOOKS[state]}
+      onClick={e => {
+        if (e.altKey && state !== 'none') clearKeys(path, now());
+        else toggleKey(path, now());
+        setFocus(path);
+      }}
+    >
+      <svg viewBox="0 0 12 12">
+        <path className="d" d="M6 1l5 5-5 5-5-5z" />
+      </svg>
+    </button>
+  );
+}
+
 interface KeyframeNavProps {
   path: string;
   keys: Key[] | null;
@@ -25,10 +57,7 @@ interface KeyframeNavProps {
 }
 
 export function KeyframeNav({ path, keys, now }: KeyframeNavProps) {
-  const toggleKey = useStudio(s => s.toggleKey);
-  const clearKeys = useStudio(s => s.clearKeys);
   const setFocus = useStudio(s => s.setFocusParam);
-  const animated = !!keys;
   const { previous, here, next } = usePlay(useShallow(({ t }) => (keys ? surroundings(keys, tBar(t)) : NOT_ANIMATED)));
   return (
     <div className="kfnav">
@@ -47,23 +76,7 @@ export function KeyframeNav({ path, keys, now }: KeyframeNavProps) {
           <path d="M7 1L2 5l5 4z" />
         </svg>
       </button>
-      <button
-        className={'kf' + (animated ? ' anim' : '') + (here ? ' on' : '')}
-        title={
-          animated
-            ? (here ? 'Remove this keyframe' : 'Add a keyframe here') + ' · Alt-click: remove all keyframes'
-            : 'Animate: add a keyframe at the playhead'
-        }
-        onClick={e => {
-          if (e.altKey && animated) clearKeys(path, now());
-          else toggleKey(path, now());
-          setFocus(path);
-        }}
-      >
-        <svg viewBox="0 0 12 12">
-          <path className="d" d="M6 1l5 5-5 5-5-5z" />
-        </svg>
-      </button>
+      <KeyDiamond path={path} state={here ? 'here' : keys ? 'elsewhere' : 'none'} now={now} />
       <button
         className="kn"
         disabled={!next}

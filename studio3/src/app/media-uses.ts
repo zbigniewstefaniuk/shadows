@@ -1,5 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
 import { usesMedia } from '../model/elements.ts';
+import { allClips } from '../model/layers.ts';
 import { sanitize } from '../model/project.ts';
 import type { Clip } from '../model/types.ts';
 import { queryClient } from '../server/client.ts';
@@ -23,7 +24,11 @@ async function findOtherUses(mediaIds: readonly string[], openId: string): Promi
       .filter(entry => entry.id !== openId)
       .map(async entry => {
         const project = sanitize((await fetchProject(entry.id)).data, known);
-        return { projectId: entry.id, name: entry.name, clipCount: clipsUsing(project?.clips ?? [], mediaIds) };
+        return {
+          projectId: entry.id,
+          name: entry.name,
+          clipCount: clipsUsing(project ? allClips(project) : [], mediaIds),
+        };
       }),
   );
   return uses.filter(use => use.clipCount > 0);

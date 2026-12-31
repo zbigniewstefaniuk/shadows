@@ -1,11 +1,12 @@
 import { create } from 'zustand';
-import type { ClipDrop, PictureDrop } from './clip-drop.ts';
+import type { ClipDrop, Landing, PictureDrop } from './clip-drop.ts';
 
 export type LaneGesture =
   | { kind: 'idle' }
-  | { kind: 'cutting'; bar: number }
+  | { kind: 'cutting'; lane: string; bar: number }
   | { kind: 'lifting'; id: string; dx: number; drop: ClipDrop | null }
-  | { kind: 'dropping'; drop: PictureDrop };
+  | { kind: 'landing'; id: string; landing: Landing }
+  | { kind: 'dropping'; lane: string; drop: PictureDrop };
 
 export const IDLE: LaneGesture = { kind: 'idle' };
 

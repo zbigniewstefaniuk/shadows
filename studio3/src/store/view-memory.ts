@@ -1,4 +1,5 @@
 import { FIRST_OPENED_AT_S, LAYOUT_STORAGE_KEY, PLACE_STORAGE_PREFIX, TIMELINE_HEIGHT } from '../constants.ts';
+import { allClips } from '../model/layers.ts';
 import { clamp } from '../model/song.ts';
 import type { Project, Selection } from '../model/types.ts';
 import type { LaneFold, View } from './types.ts';
@@ -64,7 +65,7 @@ function readSelection(stored: unknown, project: Project): Selection {
   const { kind, id } = isStored(stored) ? stored : {};
   const emitter = kind === 'emitter' && project.emitters.find(entry => entry.id === id);
   if (emitter) return { kind: 'emitter', id: emitter.id };
-  const clip = project.clips.find(entry => entry.id === id) ?? project.clips[0];
+  const clip = allClips(project).find(entry => entry.id === id) ?? project.clips[0];
   return { kind: 'clip', id: clip.id };
 }
 

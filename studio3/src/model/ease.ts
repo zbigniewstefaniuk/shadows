@@ -1,5 +1,5 @@
 import { clamp, lerp } from './song.ts';
-import type { Interp } from './types.ts';
+import type { Interp, Key } from './types.ts';
 
 export type EasePreset = 'easy' | 'smooth' | 'in' | 'out' | 'linear';
 export type Lerpable = number | readonly number[];
@@ -29,9 +29,7 @@ interface SpeedSegment {
   readonly slopeIn: number;
 }
 
-function speedSegment(u: number, { from, to, influenceOut, influenceIn, slopeOut, slopeIn }: SpeedSegment) {
-  const x1 = clamp(influenceOut, 0, 1);
-  const x2 = 1 - clamp(influenceIn, 0, 1);
+function curvePositionAt(u: number, x1: number, x2: number) {
   let lo = 0;
   let hi = 1;
   for (let k = 0; k < BEZIER_STEPS; k++) {
@@ -39,7 +37,13 @@ function speedSegment(u: number, { from, to, influenceOut, influenceIn, slopeOut
     if (bezierAt(s, 0, x1, x2, 1) < u) lo = s;
     else hi = s;
   }
-  const s = (lo + hi) / 2;
+  return (lo + hi) / 2;
+}
+
+function speedSegment(u: number, { from, to, influenceOut, influenceIn, slopeOut, slopeIn }: SpeedSegment) {
+  const x1 = clamp(influenceOut, 0, 1);
+  const x2 = 1 - clamp(influenceIn, 0, 1);
+  const s = curvePositionAt(u, x1, x2);
   return bezierAt(s, from, from + slopeOut * x1, to - slopeIn * (1 - x2), to);
 }
 
@@ -101,6 +105,53 @@ function evalAny(keys: readonly KeyShape<Lerpable>[] | null | undefined, t: numb
 }
 export function evalKeys(keys: readonly KeyShape[] | null | undefined, t: number, fallback = 0): number {
   return evalAny(keys, t, fallback) as number;
+}
+interface CurvePoint {
+  readonly t: number;
+  readonly v: number;
+}
+type PlacedKey = Omit<Key, 'id'>;
+interface SplitSegment {
+  readonly from: Key;
+  readonly middle: PlacedKey;
+  readonly to: Key;
+}
+
+const midway = (a: CurvePoint, b: CurvePoint, s: number): CurvePoint => ({
+  t: lerp(a.t, b.t, s),
+  v: lerp(a.v, b.v, s),
+});
+const slopeBetween = (a: CurvePoint, b: CurvePoint) => (b.t - a.t < 1e-9 ? 0 : (b.v - a.v) / (b.t - a.t));
+
+export function splitSegment(from: Key, to: Key, t: number): SplitSegment {
+  const { interp } = from;
+  if (interp !== 'ease') return { from, middle: { ...from, t, v: evalKeys([from, to], t) }, to };
+  const span = to.t - from.t;
+  const reachOut = clamp(from.o, 0, 1) * span;
+  const reachIn = clamp(to.i, 0, 1) * span;
+  const leaving = { t: from.t + reachOut, v: from.v + (from.speedOut ?? 0) * reachOut };
+  const arriving = { t: to.t - reachIn, v: to.v - (to.speedIn ?? 0) * reachIn };
+  const s = curvePositionAt((t - from.t) / span, (leaving.t - from.t) / span, (arriving.t - from.t) / span);
+  const firstA = midway(from, leaving, s);
+  const between = midway(leaving, arriving, s);
+  const lastB = midway(arriving, to, s);
+  const firstB = midway(firstA, between, s);
+  const lastA = midway(between, lastB, s);
+  const { v } = midway(firstB, lastA, s);
+  const speed = slopeBetween(firstB, lastA);
+  return {
+    from: { ...from, o: (firstA.t - from.t) / (t - from.t) },
+    middle: {
+      t,
+      v,
+      interp,
+      i: (t - firstB.t) / (t - from.t),
+      o: (lastA.t - t) / (to.t - t),
+      speedIn: speed,
+      speedOut: speed,
+    },
+    to: { ...to, i: (to.t - lastB.t) / (to.t - t) },
+  };
 }
 export function trackFrom<V extends Lerpable = number>(
   pairs: [t: number, v: V, o?: number, i?: number][],

@@ -17,14 +17,12 @@ const targetsAt = (source: SnapSource, bars: readonly number[]): SnapTarget[] =>
 export function snapTargets(project: Project, playheadBar: number, movingIds: readonly string[]): SnapTarget[] {
   const staysPut = ({ id }: { id: string }) => !movingIds.includes(id);
   const cuts = project.clips.slice(1).filter(staysPut);
+  const layered = project.layers.flatMap(layer => layer.clips).filter(staysPut);
   const keys = Object.values(project.anim).flat().filter(staysPut);
   const emitters = project.emitters.filter(staysPut);
   return [
     ...targetsAt('playhead', [playheadBar]),
-    ...targetsAt(
-      'cut',
-      cuts.map(clip => clip.start),
-    ),
+    ...targetsAt('cut', [...cuts.map(clip => clip.start), ...layered.flatMap(({ start, end }) => [start, end])]),
     ...targetsAt(
       'key',
       keys.map(key => key.t),

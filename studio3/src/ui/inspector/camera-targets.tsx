@@ -5,6 +5,7 @@ import { useStudio, useProject } from '../../store.ts';
 import { Section } from '../controls/section.tsx';
 import { Check } from '../controls/icons.tsx';
 import { clipPlaces } from '../../model/camera.ts';
+import { shownClips } from '../../model/layers.ts';
 import { clamp } from '../../model/song.ts';
 import type { Clip, ClipPlace, PictureTarget } from '../../model/types.ts';
 import { TARGET_CAMERA } from '../../constants.ts';
@@ -22,7 +23,7 @@ const round = (value: number) => Math.round(value * 100) / 100;
 export function CameraTargets({ clip }: { clip: Clip }) {
   const media = useMedia();
   const setClip = useStudio(s => s.setClip);
-  const clips = useProject(p => p.clips);
+  const project = useProject(p => p);
   const layout = useProject(p => p.scene.targetLayout);
   const spacing = useProject(p => p.scene.targetSpacing);
   const [picked, setPicked] = useState(0);
@@ -30,7 +31,11 @@ export function CameraTargets({ clip }: { clip: Clip }) {
   const selected = Math.min(picked, targets.length - 1);
   const target = targets[selected];
   const item = media.find(m => m.id === clip.subject);
-  const index = clips.findIndex(c => c.id === clip.id);
+  const clips = shownClips(project);
+  const index = Math.max(
+    0,
+    clips.findIndex(c => c.sourceId === clip.id),
+  );
   const camClips = clips.map(c => ({ ...c, t0: 0, t1: 0 }));
   const place = clip.place ?? clipPlaces(camClips, layout, spacing)[index];
   const tag = 'cam' + clip.id;

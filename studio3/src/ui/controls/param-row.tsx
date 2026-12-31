@@ -1,39 +1,47 @@
+import { useState, type MouseEvent, type ReactNode } from 'react';
 import { NumberField } from '@base-ui/react/number-field';
 import { Checkbox } from '@base-ui/react/checkbox';
-import { useStudio, usePlay, playState, readoutTime, useProject } from '../../store.ts';
+import { studio, useStudio, usePlay, playState, readoutTime, useProject } from '../../store.ts';
 import { evalKeys } from '../../model/ease.ts';
 import { paramSpec, sceneDefaults } from '../../model/project.ts';
-import { tBar } from '../../model/song.ts';
+import type { Span } from '../../model/arrange.ts';
+import { hasOwn, isAnimated, isMotion } from '../../model/own-settings.ts';
+import { scopeOf } from '../../model/param-path.ts';
+import { BAR_END, BAR_START, tBar } from '../../model/song.ts';
 import type { BoolSpec, ColorSpec, Key, ParamSpec, ParamValue, Scene, SelectSpec } from '../../model/types.ts';
 import { Check } from './icons.tsx';
-import { KeyframeNav } from './keyframe-nav.tsx';
+import { useInspectedClip } from '../inspector/inspected-clip.ts';
+import { formatValue } from '../timeline/labels.ts';
+import type { ClientPoint } from '../timeline/layout.ts';
+import { settingAt } from '../../store/setting-values.ts';
+import { ContextMenu } from './context-menu.tsx';
+import { KeyStrip } from './key-strip.tsx';
+import { KeyDiamond, KeyframeNav } from './keyframe-nav.tsx';
 import { numberFormat } from './number-format.ts';
 import { Popup } from './popup.tsx';
+import { rowMenu, showOwnSettings } from './row-menu.ts';
 import { Slider } from './slider.tsx';
 
 interface ParamRowProps {
   path: string;
   label?: string;
-  override?: ParamSpec;
+  span?: Span;
 }
 
 export function ParamRow(props: ParamRowProps) {
-  const animated = useProject(p => {
-    const keys = p.anim[props.path];
-    return !!(keys && keys.length);
-  });
+  const animated = useProject(p => isAnimated(p.anim, props.path));
   return animated ? <AnimatedRow {...props} /> : <StaticRow {...props} />;
 }
 
-function StaticRow({ path, label, override }: ParamRowProps) {
-  const value = useStudio(s => s.valueAt(path, 0));
-  return <RowBody path={path} label={label} override={override} value={value} keys={null} />;
+function StaticRow(props: ParamRowProps) {
+  const value = useStudio(s => s.valueAt(props.path, 0));
+  return <RowBody {...props} value={value} keys={null} />;
 }
 
-function AnimatedRow({ path, label, override }: ParamRowProps) {
-  const keys = useProject(p => p.anim[path]);
+function AnimatedRow(props: ParamRowProps) {
+  const keys = useProject(p => p.anim[props.path]);
   const value = usePlay(play => evalKeys(keys, tBar(readoutTime(play))));
-  return <RowBody path={path} label={label} override={override} value={value} keys={keys} />;
+  return <RowBody {...props} value={value} keys={keys} />;
 }
 
 const DEFAULTS = new Map<string, Scene>();
@@ -56,8 +64,12 @@ const ScrubCursor = () => (
   </NumberField.ScrubAreaCursor>
 );
 
-function RowBody({ path, label, override, value, keys }: ParamRowProps & { value: ParamValue; keys: Key[] | null }) {
-  const spec = override || paramSpec(path);
+type RowBodyProps = ParamRowProps & { value: ParamValue; keys: Key[] | null };
+
+function RowBody({ path, label, span, value, keys }: RowBodyProps) {
+  const spec = paramSpec(path);
+  const { id: clipId } = useInspectedClip();
+  const [menuAt, setMenuAt] = useState<ClientPoint | null>(null);
   const setParam = useStudio(s => s.setParam);
   const setFocus = useStudio(s => s.setFocusParam);
   const focus = useStudio(s => s.focusParam);
@@ -66,26 +78,35 @@ function RowBody({ path, label, override, value, keys }: ParamRowProps & { value
   const now = () => (keys ? readoutTime(playState()) : playState().t);
   const set = (v: ParamValue) => setParam(path, v, now());
   const animated = !!keys;
-  const def = defaultFor(path, spec, accent);
-  const changed = !path.includes(':') && !animated && differs(value, def, spec);
+  const standard = defaultFor(path, spec, accent);
+  const changed = !path.includes(':') && !animated && differs(value, standard, spec);
   const rowClass =
     'row' + (animated ? ' animated' : '') + (focus === path && animated ? ' focus' : '') + (changed ? ' changed' : '');
   const name = label || spec.label;
   const focusIfAnimated = () => {
     if (animated) setFocus(path);
   };
-  const nav = spec.anim ? <KeyframeNav path={path} keys={keys} now={now} /> : <span />;
-  if (spec.type === 'num') {
-    const num = typeof value === 'number' ? value : spec.def;
-    return (
+  const openMenu = (event: MouseEvent) => {
+    if (!spec.anim) return;
+    event.preventDefault();
+    setMenuAt({ clientX: event.clientX, clientY: event.clientY });
+  };
+  const more = (
+    <button className="row-more" title="More for this setting (or right-click it)" onClick={openMenu}>
+      ⋯
+    </button>
+  );
+  const row = (nav: ReactNode) =>
+    spec.type === 'num' ? (
       <NumberField.Root
         className={rowClass}
-        value={num}
+        value={typeof value === 'number' ? value : spec.def}
         min={spec.min}
         max={spec.max}
         step={spec.step}
         largeStep={spec.step * 10}
         format={numberFormat(spec.step)}
+        onContextMenu={openMenu}
         onValueChange={v => {
           if (v != null && Number.isFinite(v)) set(v);
         }}
@@ -96,13 +117,19 @@ function RowBody({ path, label, override, value, keys }: ParamRowProps & { value
           pixelSensitivity={2}
           title={(spec.help ? spec.help + '\n' : '') + 'Drag to scrub · double-click to reset'}
         >
-          <span onDoubleClick={() => set(def)} onClick={focusIfAnimated}>
+          <span onDoubleClick={() => set(standard)} onClick={focusIfAnimated}>
             {name}
           </span>
           <ScrubCursor />
         </NumberField.ScrubArea>
         <div className="ctl">
-          <Slider value={num} min={spec.min} max={spec.max} step={spec.step} onChange={set} />
+          <Slider
+            value={typeof value === 'number' ? value : spec.def}
+            min={spec.min}
+            max={spec.max}
+            step={spec.step}
+            onChange={set}
+          />
           <NumberField.Group className="numgroup">
             <NumberField.Input className="num" />
           </NumberField.Group>
@@ -110,18 +137,87 @@ function RowBody({ path, label, override, value, keys }: ParamRowProps & { value
         </div>
         {nav}
       </NumberField.Root>
+    ) : (
+      <div className={rowClass} title={(spec.help ? spec.help + '\n' : '') + 'Double-click the name to reset'}>
+        <div className="lab static" onClick={focusIfAnimated} onDoubleClick={() => set(standard)}>
+          {name}
+        </div>
+        <div className="ctl">
+          <ValueControl spec={spec} value={value} onChange={set} />
+        </div>
+        {nav}
+      </div>
     );
-  }
   return (
-    <div className={rowClass} title={(spec.help ? spec.help + '\n' : '') + 'Double-click the name to reset'}>
-      <div className="lab static" onClick={focusIfAnimated} onDoubleClick={() => set(def)}>
-        {name}
-      </div>
-      <div className="ctl">
-        <ValueControl spec={spec} value={value} onChange={set} />
-      </div>
-      {nav}
+    <>
+      {row(<RowNav path={path} keys={keys} spec={spec} now={now} more={more} />)}
+      {keys && (
+        <div className="keyline">
+          <span className={'keyline-name' + (span && scopeOf(path).kind === 'project' ? ' for-project' : '')}>
+            {span && scopeOf(path).kind === 'project' ? 'Whole project' : countOf(keys)}
+          </span>
+          <KeyStrip path={path} keys={keys} span={span ?? { start: BAR_START, end: BAR_END }} />
+          {more}
+        </div>
+      )}
+      <ScopeFoot path={path} seenOn={span ? 'item' : 'project'} />
+      {menuAt && (
+        <ContextMenu
+          x={menuAt.clientX}
+          y={menuAt.clientY}
+          items={rowMenu({ path, clipId, span, standard })}
+          onClose={() => setMenuAt(null)}
+        />
+      )}
+    </>
+  );
+}
+
+const countOf = ({ length }: readonly Key[]) => `${length} keyframe${length === 1 ? '' : 's'}`;
+
+interface RowNavProps {
+  path: string;
+  keys: Key[] | null;
+  spec: ParamSpec;
+  now: () => number;
+  more: ReactNode;
+}
+
+function RowNav({ path, keys, spec, now, more }: RowNavProps) {
+  if (!spec.anim) return <span />;
+  if (keys) return <KeyframeNav path={path} keys={keys} now={now} />;
+  return (
+    <div className="kfnav">
+      <KeyDiamond path={path} state="none" now={now} />
+      {more}
     </div>
+  );
+}
+
+function ScopeFoot({ path, seenOn }: { path: string; seenOn: 'item' | 'project' }) {
+  const clip = useInspectedClip();
+  const scope = scopeOf(path);
+  const clipHasOwn = useProject(p => hasOwn(p.anim, clip, scope.key));
+  if (scope.kind === 'clip' && !isMotion(scope.key)) return <FollowFoot path={path} settingKey={scope.key} />;
+  if (scope.kind !== 'project' || seenOn === 'item' || !clipHasOwn) return null;
+  return (
+    <p className="scope-foot for-clip">
+      This clip has its own value
+      <button onClick={showOwnSettings}>Open it</button>
+    </p>
+  );
+}
+
+function FollowFoot({ path, settingKey }: { path: string; settingKey: string }) {
+  const project = useProject(p => p);
+  const inProject = usePlay(play =>
+    formatValue(Number(settingAt(project, settingKey, tBar(readoutTime(play)))), paramSpec(path)),
+  );
+  return (
+    <p className="scope-foot for-project">
+      Whole project: {inProject}
+      <button onClick={() => studio().followProject(path)}>Follow it</button>
+    </p>
   );
 }
 

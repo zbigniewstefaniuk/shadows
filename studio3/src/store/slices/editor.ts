@@ -1,9 +1,10 @@
 import { ensureKeyIds } from '../helpers.ts';
 import { TIMELINE_HEIGHT } from '../../constants.ts';
 import { rememberedLayout } from '../view-memory.ts';
+import { scopeOf } from '../../model/param-path.ts';
 import type { EditorSlice, StudioSlice } from '../types.ts';
 
-export const editorSlice: StudioSlice<EditorSlice> = set => ({
+export const editorSlice: StudioSlice<EditorSlice> = (set, get) => ({
   opening: 0,
   project: null,
   importing: { state: 'idle' },
@@ -20,6 +21,8 @@ export const editorSlice: StudioSlice<EditorSlice> = set => ({
     pxPerBar: 0,
     snap: 'beat',
     tool: 'select',
+    keying: 'manual',
+    hearing: 'song',
     graphLane: 'folded',
     airLane: 'folded',
     showLibrary: true,
@@ -54,5 +57,11 @@ export const editorSlice: StudioSlice<EditorSlice> = set => ({
   setView: patch => set(s => ({ view: { ...s.view, ...patch } })),
 
   select: (kind, id) => set({ selection: { kind, id } }),
-  setFocusParam: path => set({ focusParam: path }),
+  setFocusParam(path) {
+    const scope = scopeOf(path);
+    const { selection } = get();
+    const isSelected = selection.kind === 'clip' && scope.kind === 'clip' && selection.id === scope.id;
+    if (scope.kind !== 'clip' || isSelected) set({ focusParam: path });
+    else set({ focusParam: path, selection: { kind: 'clip', id: scope.id } });
+  },
 });

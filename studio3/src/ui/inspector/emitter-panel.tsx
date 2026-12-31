@@ -207,6 +207,7 @@ export function EmitterPanel({ id }: { id: string }) {
                 <ParamRow
                   key={p.key}
                   path={`em:${id}.${p.key}`}
+                  span={emitter}
                   label={p.key === 'rate' && follows(emitter) ? 'Particles / s at full speed' : undefined}
                 />
               ),
