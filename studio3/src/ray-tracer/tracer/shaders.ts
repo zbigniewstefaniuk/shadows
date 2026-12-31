@@ -1,4 +1,5 @@
 import type { WorldId } from '../film/worlds.ts';
+import addGlow from './add-glow.glsl?raw';
 import average from './average.glsl?raw';
 import base from './base.glsl?raw';
 import denoise from './denoise.glsl?raw';
@@ -52,5 +53,5 @@ export const WORLD_SHADERS: Readonly<Record<WorldId, string>> = {
   clip,
 };
 
-export const FINISH_SHADERS = { average, denoise, shrink, grow, grade } as const;
+export const FINISH_SHADERS = { average, denoise, addGlow, shrink, grow, grade } as const;
 export type FinishStep = keyof typeof FINISH_SHADERS;

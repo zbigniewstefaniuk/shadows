@@ -1,3 +1,5 @@
+#define FOG_BOUNCES 1
+
 uniform float uSources;
 uniform float uChase;
 uniform float uHotBeams;

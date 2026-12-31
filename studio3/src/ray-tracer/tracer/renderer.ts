@@ -120,15 +120,18 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
 
   const picture = (uniform: string, texture: WebGLTexture): TextureUse => ({ uniform, texture, kind: gl.TEXTURE_2D });
 
-  const cleanNoise = (from: Targets): Target => {
+  const cleanNoise = (from: Targets, glow: WebGLTexture): Target => {
+    const nextOf = (source: Target) => (source === from.clean[0] ? from.clean[1] : from.clean[0]);
     let source = from.average;
-    DENOISE_SPACINGS.forEach((spacing, index) => {
-      const target = from.clean[index % 2 === 0 ? 0 : 1];
+    for (const spacing of DENOISE_SPACINGS) {
+      const target = nextOf(source);
       const guide = picture('uGuide', firstTexture(from.guide));
       run('denoise', target, [picture('uColor', firstTexture(source)), guide], { uSpacing: spacing });
       source = target;
-    });
-    return source;
+    }
+    const complete = nextOf(source);
+    run('addGlow', complete, [picture('uColor', firstTexture(source)), picture('uGlow', glow)]);
+    return complete;
   };
 
   const bloom = (from: Targets, source: Target): Target => {
@@ -173,7 +176,7 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, firstTexture(guide), 0);
       gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
       targets = {
-        sum: createTarget(gl, { width, height, format: gl.RGBA32F, count: 2 }),
+        sum: createTarget(gl, { width, height, format: gl.RGBA32F, count: 3 }),
         average,
         guide,
         clean: [one(gl.RGBA16F), one(gl.RGBA16F)],
@@ -266,10 +269,10 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
 
     present() {
       const { scene: current, targets: from } = ready();
-      const [colorSum, guideSum] = from.sum.textures;
-      if (!colorSum || !guideSum) return;
+      const [colorSum, guideSum, glowSum] = from.sum.textures;
+      if (!colorSum || !guideSum || !glowSum) return;
       run('average', from.average, [picture('uColor', colorSum), picture('uGuide', guideSum)]);
-      const clean = current.span.shot.world === 'clip' ? from.average : cleanNoise(from);
+      const clean = current.span.shot.world === 'clip' ? from.average : cleanNoise(from, glowSum);
       const { grade } = current.film;
       run(
         'grade',

@@ -17,7 +17,14 @@ vec3 spotlight(vec3 point, out vec3 toLight) {
 }
 #endif
 
+#ifndef FOG_BOUNCES
+#define FOG_BOUNCES 3
+#endif
+
 const float FOG_FALL = 0.03;
+const vec3 BRIGHTEST = vec3(30.0);
+const vec2 FILTERED_BLUR = vec2(3.0, 6.0);
+const float HALF_SENSOR = 18.0;
 
 float fogAt(vec3 point) {
   vec3 broadSpot = point * vec3(0.030, 0.045, 0.030) + vec3(uTime * 0.010, 0.0, uTime * 0.007);
@@ -51,8 +58,15 @@ vec3 lightFrom(vec3 point, vec3 normal, vec3 heading, bool inAir) {
   return min(light.emission * arriving * leaving * falloff * clearness(point, toLight, distance), vec3(12.0));
 }
 
+float inFocus(float distance) {
+  float blurOnLens = 0.5 * uBlur * abs(1.0 / distance - 1.0 / uFocus);
+  float blurInPixels = blurOnLens * uLens / HALF_SENSOR * 0.5 * uResolution.x;
+  return 1.0 - smoothstep(FILTERED_BLUR.x, FILTERED_BLUR.y, blurInPixels);
+}
+
 vec3 firstNormal;
 float firstDistance;
+vec3 firstGlow;
 
 vec3 pathLight(vec3 origin, vec3 direction) {
   vec3 total = vec3(0.0);
@@ -61,6 +75,7 @@ vec3 pathLight(vec3 origin, vec3 direction) {
   int scattered = 0;
   firstNormal = vec3(0.0);
   firstDistance = 200.0;
+  firstGlow = vec3(0.0);
   for (int bounce = 0; bounce < 6; bounce++) {
     blurLevel = bounce == 0 ? 0.0 : 1.5;
     Hit hit;
@@ -72,6 +87,8 @@ vec3 pathLight(vec3 origin, vec3 direction) {
       firstDistance = min(hit.distance, 200.0);
     }
     float limit = min(hit.distance, 140.0);
+    float sharp = bounce == 0 && hit.kind == GLOW ? inFocus(hit.distance) : 0.0;
+    if (sharp > 0.0) firstGlow = hit.color * sharp * clearness(origin, direction, limit);
     float lowest = max(min(origin.y, origin.y + direction.y * limit), 0.0);
     float densest = uFog * (exp(-lowest * FOG_FALL) + 0.10) * 1.85 + 1e-6;
     float travelled = 0.0;
@@ -90,7 +107,7 @@ vec3 pathLight(vec3 origin, vec3 direction) {
       break;
     }
     if (!inAir && hit.kind == GLOW) {
-      if (seesGlow) total += keep * hit.color;
+      if (seesGlow) total += keep * hit.color * (1.0 - sharp);
       break;
     }
     vec3 point = origin + direction * (inAir ? travelled : hit.distance);
@@ -109,7 +126,7 @@ vec3 pathLight(vec3 origin, vec3 direction) {
     vec3 spot = spotlight(start, toSpot);
     spot *= inAir ? scatter(dot(direction, toSpot)) : max(dot(normal, toSpot), 0.0);
     total += keep * surface * (lightFrom(start, normal, direction, inAir) + spot);
-    if (scattered > 2 || (!inAir && hit.kind == CROWD)) break;
+    if (scattered >= FOG_BOUNCES || (!inAir && hit.kind == CROWD)) break;
     if (inAir) {
       float u = random();
       float ratio = (1.0 - FORWARD * FORWARD) / (1.0 - FORWARD + 2.0 * FORWARD * u);
@@ -163,6 +180,12 @@ vec3 pathLight(vec3 origin, vec3 direction) {
 
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outGuide;
+layout(location = 2) out vec4 outGlow;
+
+vec3 usable(vec3 color) {
+  if (any(isnan(color)) || any(isinf(color))) return vec3(0.0);
+  return min(color, BRIGHTEST);
+}
 
 void main() {
   randomState = uvec4(uvec2(gl_FragCoord.xy), uint(uSample), uint(uSeed) + 17u);
@@ -174,17 +197,16 @@ void main() {
   vec3 right = level * cos(uRoll) + upright * sin(uRoll);
   vec3 up = upright * cos(uRoll) - level * sin(uRoll);
   vec2 jitter = random2() + random2() - 1.0;
-  vec2 screen = (gl_FragCoord.xy + jitter * 0.75 - 0.5 * uResolution) / (0.5 * uResolution.x) * 18.0 / uLens;
+  vec2 screen = (gl_FragCoord.xy + jitter * 0.75 - 0.5 * uResolution) / (0.5 * uResolution.x) * HALF_SENSOR / uLens;
   vec3 direction = normalize(forward + right * screen.x + up * screen.y);
   float angle = 2.0 * PI * random();
   float radius = sqrt(random()) * uBlur * 0.5;
   vec3 onLens = right * radius * cos(angle) * 0.62 + up * radius * sin(angle);
   vec3 focusPoint = eye + direction * (uFocus / dot(direction, forward));
   vec3 origin = eye + onLens;
-  vec3 color = pathLight(origin, normalize(focusPoint - origin));
-  if (any(isnan(color)) || any(isinf(color))) color = vec3(0.0);
-  color = min(color, vec3(30.0));
+  vec3 color = usable(pathLight(origin, normalize(focusPoint - origin)));
   float brightness = dot(color, vec3(0.30, 0.59, 0.11));
   outColor = vec4(color, 1.0);
   outGuide = vec4(firstNormal.xy, firstDistance, brightness * brightness);
+  outGlow = vec4(usable(firstGlow), 1.0);
 }

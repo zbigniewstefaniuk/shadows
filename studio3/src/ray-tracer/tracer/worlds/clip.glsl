@@ -26,6 +26,7 @@ uniform vec3 uHotDeep;
 
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outGuide;
+layout(location = 2) out vec4 outGlow;
 
 const float PARALLAX = 0.18;
 const float PIVOT = 0.85;
@@ -145,4 +146,5 @@ void main() {
   if (uEcho > 0.0 && uLayers > 2.0) color = withEcho(color, uv);
   outColor = vec4(color, 1.0);
   outGuide = vec4(0.0, 0.0, 1.0, 0.0);
+  outGlow = vec4(0.0, 0.0, 0.0, 1.0);
 }

@@ -1,3 +1,5 @@
+#define FOG_BOUNCES 1
+
 uniform float uRing;
 
 const float LIGHT_THICKNESS = 0.2;
