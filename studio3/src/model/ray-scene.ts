@@ -82,6 +82,11 @@ export function pictureSlotsOf(world: WorldId): readonly ClipSlot[] {
   ];
 }
 
+export function shownMediaOf({ world, pictures }: RayScene): string | undefined {
+  const slot = pictureSlotsOf(world).at(0);
+  return slot && pictures[slot]?.media;
+}
+
 export function raySceneLabel({ world, pictures }: RayScene, media: readonly MediaItem[]): string {
   const shown = media.find(({ id }) => id === pictures.clip?.media);
   return worldOf(world).extras.includes('clip') && shown ? shown.label : worldOf(world).label;

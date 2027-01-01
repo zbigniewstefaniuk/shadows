@@ -8,6 +8,7 @@ import { fmt, fmtBar, tBar, BEAT, DUR, sectionAt, clamp } from '../model/song.ts
 import { tearShare } from '../model/derive.ts';
 import { usePreviewReadiness } from '../ray-scene-frames.ts';
 import { EmitterHandle } from './emitter-handle.tsx';
+import { PreviewWait } from './preview-wait.tsx';
 
 export default function Viewer() {
   const skim = useRef<{ startX: number; startT: number; moved: boolean; wasPlaying: boolean } | null>(null);
@@ -43,6 +44,7 @@ export default function Viewer() {
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
         />
+        <PreviewWait />
         <SafeGuides w={format.w} h={format.h} />
         <Hud />
         <EmitterHandle />
@@ -113,9 +115,9 @@ function PreviewReadiness() {
   return (
     <small
       className="tr-readiness"
-      title="The 3D scenes are being drawn in full quality in the background, from the playhead on. Finished parts play sharp and smooth."
+      title="The 3D scenes are being drawn in full quality in the background, from the playhead on. Finished parts play sharp and smooth: a green line on the timeline ruler marks them."
     >
-      Preview {share}%
+      Sharp preview {share}%
     </small>
   );
 }

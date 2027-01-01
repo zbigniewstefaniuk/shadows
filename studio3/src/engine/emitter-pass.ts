@@ -13,7 +13,7 @@ import {
   VS_EMITTER_SPRITE,
   VS_EMITTER_TRAIL,
 } from './emitter-glsl.ts';
-import type { EvalSet, GpuTarget, PhysOptions, Program, Uniforms } from './engine.ts';
+import type { EvalSet, GpuTarget, LinkInTurn, LinkNow, PhysOptions, Program, Uniforms } from './engine.ts';
 import type { CamMats } from './frame.ts';
 import { FS_STREAK, VS_TRI } from './glsl.ts';
 
@@ -68,7 +68,8 @@ interface GpuKit {
   gl: WebGL2RenderingContext;
   fallbackPicture: WebGLTexture;
   fallbackPoints: WebGLTexture;
-  prog: (vertex: string, fragment: string, name: string) => Program;
+  prog: LinkNow;
+  progInTurn: LinkInTurn;
   bindProgram: (program: Program) => Program;
   bindT: (program: Program, name: string, texture: WebGLTexture | null, unit: number) => void;
   f1: (program: Program, list: Uniforms) => void;
@@ -81,6 +82,7 @@ interface GpuKit {
 }
 
 export interface EmitterPass {
+  link(): Promise<void>;
   prepare(compiled: Compiled): void;
   evaluate(emitter: CompiledEmitter, slot: number, compiled: Compiled, t: number, sources: EmitterSource[]): void;
   draw(emitter: CompiledEmitter, compiled: Compiled, view: EmitterView): void;
@@ -110,11 +112,16 @@ export function createEmitterPass(kit: GpuKit): EmitterPass {
   const { gl, bindProgram, bindT, f1 } = kit;
   const buffers = new Map<string, EmitterBuffers>();
   const programs = {
-    own: kit.prog(VS_TRI, FS_EMITTER, 'emitter'),
-    children: kit.prog(VS_TRI, FS_EMITTER_CHILDREN, 'emitter children'),
     dots: kit.prog(VS_EMITTER_DOT, FS_STREAK, 'emitter dots'),
     sprites: kit.prog(VS_EMITTER_SPRITE, FS_EMITTER_SPRITE, 'emitter sprites'),
     trails: kit.prog(VS_EMITTER_TRAIL, FS_EMITTER_TRAIL, 'emitter trails'),
+  };
+  let simulation: { own: Program; children: Program } | null = null;
+  let linking: Promise<void> | null = null;
+  const linkSimulation = async () => {
+    const own = await kit.progInTurn(VS_TRI, FS_EMITTER, 'emitter');
+    const children = await kit.progInTurn(VS_TRI, FS_EMITTER_CHILDREN, 'emitter children');
+    simulation = { own, children };
   };
   const flags = (target: Program, list: Uniforms) => {
     for (const [name, value] of list) gl.uniform1i(target.u(name), value);
@@ -260,6 +267,7 @@ export function createEmitterPass(kit: GpuKit): EmitterPass {
   }
 
   return {
+    link: () => (linking ??= linkSimulation()),
     prepare({ emitters, tableLength }) {
       const wanted = new Set(emitters.map(({ id }) => id));
       for (const [id, buffer] of buffers)
@@ -280,8 +288,8 @@ export function createEmitterPass(kit: GpuKit): EmitterPass {
     },
     evaluate(emitter, slot, compiled, t, sources) {
       const buffer = buffers.get(emitter.id);
-      if (!buffer) return;
-      const own = bindProgram(programs.own);
+      if (!buffer || !simulation) return;
+      const own = bindProgram(simulation.own);
       bindT(own, 'uTable', buffer.table, 0);
       lifeUniforms(own, emitter, compiled, t);
       flags(own, [['uSamples', emitter.samples]]);
@@ -291,7 +299,7 @@ export function createEmitterPass(kit: GpuKit): EmitterPass {
       ]);
       runInto(buffer.own[slot], own, sources);
       if (!emitter.children) return;
-      const children = bindProgram(programs.children);
+      const children = bindProgram(simulation.children);
       bindT(children, 'uTable', buffer.table, 0);
       lifeUniforms(children, emitter, compiled, t);
       flags(children, [
@@ -311,7 +319,7 @@ export function createEmitterPass(kit: GpuKit): EmitterPass {
     },
     draw(emitter, compiled, view) {
       const buffer = buffers.get(emitter.id);
-      if (!buffer) return;
+      if (!buffer || !simulation) return;
       if (emitter.samples > 1) drawTrails(emitter, compiled, view, buffer.own);
       drawSet(emitter, compiled, view, buffer.own, emitter.slots, emitter.samples);
       if (emitter.children) drawSet(emitter, compiled, view, buffer.children, emitter.slots * emitter.children, 1);

@@ -94,10 +94,13 @@ async function begin(renderer: Renderer, { film, time, width, height }: SceneVie
 
 export const isPrepared = (world: WorldId): boolean => preparedWorlds.has(world);
 
-export async function prepareWorlds(worlds: readonly WorldId[]): Promise<void> {
-  const { renderer } = await openTracer();
-  await Promise.all(worlds.map(world => renderer.prepare(world)));
-  for (const world of worlds) preparedWorlds.add(world);
+export async function prepareWorld(world: WorldId): Promise<void> {
+  try {
+    const { renderer } = await openTracer();
+    await renderer.prepare(world);
+  } finally {
+    preparedWorlds.add(world);
+  }
 }
 
 export const traceFully = (view: SceneView, samples: number, show: ShowPicture): Promise<void> =>

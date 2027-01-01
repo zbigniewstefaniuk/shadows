@@ -16,7 +16,6 @@ import { studio, useStudio } from '../../store.ts';
 import { flushSave } from '../../store/persistence.ts';
 import { savedAt } from '../dates.ts';
 import { useCardSummary } from './card-summary.ts';
-import { Thumb } from './thumb.tsx';
 
 type CardMode = 'shown' | 'renaming' | 'removing';
 
@@ -38,8 +37,8 @@ export function ProjectCard({ project }: { project: ProjectEntry }) {
         aria-label={`Open ${project.name}`}
         title={isOpen ? 'Back to this project' : 'Open this project'}
       >
-        {thumbs.map(item => (
-          <Thumb key={item.id} item={item} />
+        {thumbs.map(address => (
+          <img key={address} src={address} alt="" loading="lazy" />
         ))}
         {isOpen && <span className="home-badge">Open</span>}
       </Link>

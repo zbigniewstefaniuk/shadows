@@ -1,7 +1,9 @@
-import { BAR_END, SECTIONS, type SectionKind } from '../../model/song.ts';
+import { BAR_END, SECTIONS, tBar, type SectionKind } from '../../model/song.ts';
 import { LANE_HEIGHT } from '../../constants.ts';
+import { usePreviewReadiness } from '../../ray-scene-frames.ts';
 import { LaneCanvas, type DrawLane } from './lane-canvas.tsx';
 import { LaneHead } from './lane-head.tsx';
+import { atBar, barsWide } from './layout.ts';
 import { useTimeline } from './timeline-context.ts';
 
 const KIND_FILLS: Partial<Record<SectionKind, string>> = {
@@ -40,12 +42,21 @@ const drawRuler: DrawLane = (ctx, { toX, pxPerBar }) => {
   }
 };
 
+function SharpParts() {
+  const parts = usePreviewReadiness(readiness => readiness.parts);
+  return parts.map(({ from, to }) => {
+    const start = tBar(from);
+    return <i key={from} className="sharp-part" style={{ left: atBar(start), width: barsWide(tBar(to) - start) }} />;
+  });
+}
+
 export function Ruler() {
   const { scrub } = useTimeline();
   return (
     <div className="ruler" {...scrub}>
       <LaneHead title="Song" meta={`${SECTIONS.length} sections · bars`} tone="ruler" />
       <LaneCanvas height={LANE_HEIGHT.ruler} draw={drawRuler} />
+      <SharpParts />
     </div>
   );
 }

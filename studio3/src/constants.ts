@@ -273,6 +273,7 @@ export const LANE_HEIGHT = {
   folded: 30,
 };
 export const MAX_PX_PER_BAR = 220;
+export const CUT_HANDLE = { widestPx: 14, shareOfClip: 0.35 } as const;
 export const CLIP_GAP_PX = 1;
 export const CLIP_BORDER_PX = 1;
 export const TIMELINE_HEIGHT = { initial: 340, min: 200, max: 720 } as const;
@@ -699,6 +700,7 @@ export const RAY_SCENE_ECHO_DELAY = { red: 2 / 24, blue: 4 / 24 } as const;
 export const RAY_SCENE_DRAWN_PERSON = 'drawn';
 export const RAY_SAMPLES = { draft: 16, final: 48, master: 96 } as const;
 export const RAY_SAMPLES_PER_ROUND = 8;
+export const SHADER_CHECK_MS = 20;
 export const RAY_PREVIEW = {
   playingScale: 0.5,
   playingRoundMs: 14,

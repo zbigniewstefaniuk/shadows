@@ -12,6 +12,7 @@ import {
   FS_DEPTH,
   FS_CLOSE,
 } from './glsl.ts';
+import { type LinkedProgram, linkWithTwin } from '../shader-twin.ts';
 import { showsNoForm } from '../model/elements.ts';
 import { TRANSITION_FX } from '../model/transitions.ts';
 import { clamp } from '../model/song.ts';
@@ -99,6 +100,8 @@ export interface Program {
   check(): void;
   u(name: string): WebGLUniformLocation | null;
 }
+export type LinkNow = (vertex: string, fragment: string, name: string) => Program;
+export type LinkInTurn = (...sources: Parameters<LinkNow>) => Promise<Program>;
 interface RenderTarget {
   t: WebGLTexture;
   f: WebGLFramebuffer;
@@ -133,6 +136,7 @@ export interface Engine {
   free(g: GpuTarget | undefined): void;
   updateVideo(g: GpuTarget | undefined): void;
   readonly emitters: EmitterPass;
+  linkUsed(compiled: Compiled): Promise<void>;
   prepare(compiled: Compiled): void;
   clear(): void;
   evalForm(
@@ -187,7 +191,7 @@ export interface Engine {
   readFrame16(): Uint16Array<ArrayBuffer>;
 }
 
-export function createEngine(canvas: HTMLCanvasElement): Engine {
+export async function createEngine(canvas: HTMLCanvasElement): Promise<Engine> {
   const gl = canvas.getContext('webgl2', {
     antialias: false,
     preserveDrawingBuffer: false,
@@ -199,7 +203,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
   gl.bindVertexArray(gl.createVertexArray());
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   const drawQuads = (n: number) => gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
-  const prog = (vs: string, fs: string, name: string): Program => {
+  const linkerOf = (vs: string, fs: string, name: string) => {
     const sh = (type: GLenum, src: string) => {
       const o = gl.createShader(type);
       if (!o) throw new Error(name + ': could not create a shader');
@@ -207,41 +211,54 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       gl.compileShader(o);
       return o;
     };
-    const p = gl.createProgram();
-    const vertexShader = sh(gl.VERTEX_SHADER, vs);
-    const fragmentShader = sh(gl.FRAGMENT_SHADER, fs);
-    gl.attachShader(p, vertexShader);
-    gl.attachShader(p, fragmentShader);
-    gl.linkProgram(p);
+    return (): LinkedProgram => {
+      const handle = gl.createProgram();
+      const shaders = [sh(gl.VERTEX_SHADER, vs), sh(gl.FRAGMENT_SHADER, fs)];
+      for (const shader of shaders) gl.attachShader(handle, shader);
+      gl.linkProgram(handle);
+      return { handle, shaders };
+    };
+  };
+  const programOf = ({ handle: p, shaders }: LinkedProgram, name: string): Program => {
     let checked = false;
     const u = new Map<string, WebGLUniformLocation | null>();
+    const check = () => {
+      if (checked) return;
+      checked = true;
+      if (gl.getProgramParameter(p, gl.LINK_STATUS)) return;
+      const reasons = shaders.map(shader => gl.getShaderInfoLog(shader));
+      throw new Error([name, gl.getProgramInfoLog(p), ...reasons].filter(Boolean).join(': '));
+    };
     return {
       p,
-      check() {
-        if (checked) return;
-        checked = true;
-        if (gl.getProgramParameter(p, gl.LINK_STATUS)) return;
-        const reasons = [vertexShader, fragmentShader].map(shader => gl.getShaderInfoLog(shader));
-        throw new Error([name, gl.getProgramInfoLog(p), ...reasons].filter(Boolean).join(': '));
-      },
+      check,
       u: n => {
         if (!u.has(n)) u.set(n, gl.getUniformLocation(p, n));
         return u.get(n) ?? null;
       },
     };
   };
+  const prog: LinkNow = (vs, fs, name) => programOf(linkerOf(vs, fs, name)(), name);
+  const progInTurn: LinkInTurn = async (vs, fs, name) => {
+    const program = programOf(await linkWithTwin(gl, linkerOf(vs, fs, name)), name);
+    program.check();
+    return program;
+  };
   const programs = {
-    form: prog(VS_TRI, FS_FORM, 'form'),
     draw: prog(VS_DRAW, FS_STREAK, 'draw'),
     down: prog(VS_TRI, FS_DOWN, 'down'),
     up: prog(VS_TRI, FS_UP, 'up'),
     comp: prog(VS_TRI, FS_COMP, 'comp'),
     front: prog(VS_DEPTH, FS_DEPTH, 'front depth'),
     close: prog(VS_TRI, FS_CLOSE, 'front depth closing'),
+    scene: prog(VS_TRI, FS_SCENE, 'scene'),
+    form: await progInTurn(VS_TRI, FS_FORM, 'form'),
   };
   let formEffects: Program | null = null;
-  const formEffectsProgram = () => (formEffects ??= prog(VS_TRI, FS_FORM_EFFECTS, 'form with effects'));
-  for (const program of Object.values(programs)) program.check();
+  let linkingEffects: Promise<void> | null = null;
+  const linkEffects = async () => {
+    formEffects = await progInTurn(VS_TRI, FS_FORM_EFFECTS, 'form with effects');
+  };
   const mkTex = (
     w: number,
     h: number,
@@ -305,7 +322,6 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
     gl.deleteTexture(s.c);
     gl.deleteFramebuffer(s.f);
   };
-  const evalSets = [evalSet(TARGET_HEIGHT), evalSet(TARGET_HEIGHT)];
   const dummy = mkTex(1, 1, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([128, 128, 128, 255]), gl.LINEAR);
   const zeroMask = mkTex(1, 1, gl.R8, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array([0]), gl.LINEAR);
   const zeroF = mkTex(1, 1, gl.RGBA32F, gl.RGBA, gl.FLOAT, new Float32Array(4), gl.NEAREST);
@@ -326,7 +342,6 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
     zTmp: RenderTarget;
   } | null = null;
   let occ: [number, number, number, number, number] = [0, 64, 0.03, 0.05, 0.03];
-  let sceneProgram: Program | null = null;
   let scenePicture: WebGLTexture | null = null;
   let sceneTargets: SceneTargets | null = null;
   let hasScene = false;
@@ -374,7 +389,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
   };
   const drawSceneLight = (): WebGLTexture => {
     const { light, kept } = sceneBuffers();
-    const pr = bindProgram((sceneProgram ??= prog(VS_TRI, FS_SCENE, 'scene')));
+    const pr = bindProgram(programs.scene);
     gl.bindFramebuffer(gl.FRAMEBUFFER, light.f);
     gl.viewport(0, 0, light.w, light.h);
     bindT(pr, 'uPicture', scenePicture, 0);
@@ -393,6 +408,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
     fallbackPicture: dummy,
     fallbackPoints: zeroF,
     prog,
+    progInTurn,
     bindProgram,
     bindT,
     f1,
@@ -406,6 +422,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
     },
     halfWidthOf: widestHalf,
   });
+  const evalSets = [evalSet(TARGET_HEIGHT), evalSet(TARGET_HEIGHT)];
   const engine: Engine = {
     gl,
     emitters,
@@ -488,9 +505,12 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       gl.bindTexture(gl.TEXTURE_2D, scenePicture);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, picture);
     },
+    async linkUsed({ clips, emitters: used }) {
+      if (used.length) await emitters.link();
+      if (clips.some(({ trans: { kind } }) => kind in TRANSITION_FX && kind !== 'none'))
+        await (linkingEffects ??= linkEffects());
+    },
     prepare(compiled) {
-      if (compiled.clips.some(clip => clip.trans.kind in TRANSITION_FX && clip.trans.kind !== 'none'))
-        formEffectsProgram();
       if (compiled.motStamp !== motStamp) {
         if (motTex) gl.deleteTexture(motTex);
         motTex = mkTex(compiled.tableLength, 4, gl.RGBA32F, gl.RGBA, gl.FLOAT, compiled.mot, gl.NEAREST);
@@ -513,7 +533,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       const sc = compiled.project.scene;
       const set = evalSets[slot];
       formCount = count;
-      const pr = bindProgram(frameState.fx === TRANSITION_FX.none ? programs.form : formEffectsProgram());
+      const pr = bindProgram((frameState.fx !== TRANSITION_FX.none && formEffects) || programs.form);
       const val = (p: string) => compiled.val(p, t);
       gl.bindFramebuffer(gl.FRAMEBUFFER, set.f);
       gl.viewport(0, 0, TARGET_WIDTH, Math.ceil(count / TARGET_WIDTH));

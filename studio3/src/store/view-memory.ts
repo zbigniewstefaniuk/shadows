@@ -1,6 +1,6 @@
 import { FIRST_OPENED_AT_S, LAYOUT_STORAGE_KEY, PLACE_STORAGE_PREFIX, TIMELINE_HEIGHT } from '../constants.ts';
 import { allClips } from '../model/layers.ts';
-import { clamp } from '../model/song.ts';
+import { clamp, tBar } from '../model/song.ts';
 import type { Project, Selection } from '../model/types.ts';
 import type { LaneFold, View } from './types.ts';
 
@@ -65,23 +65,25 @@ export function rememberLayout(view: View) {
   localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify({ ...Object.fromEntries(chosen), tlh, sectionsOpen }));
 }
 
-function readSelection(stored: unknown, project: Project): Selection {
+function readSelection(stored: unknown, project: Project, t: number): Selection {
   const { kind, id } = isStored(stored) ? stored : {};
   const emitter = kind === 'emitter' && project.emitters.find(entry => entry.id === id);
   if (emitter) return { kind: 'emitter', id: emitter.id };
-  const clip = allClips(project).find(entry => entry.id === id) ?? project.clips[0];
+  const clipAtPlayhead = project.clips.findLast(({ start }) => start <= tBar(t)) ?? project.clips[0];
+  const clip = allClips(project).find(entry => entry.id === id) ?? clipAtPlayhead;
   return { kind: 'clip', id: clip.id };
 }
 
 export function rememberedPlace(project: Project): Place {
-  const { t, pxPerBar, loop, selection } = read(PLACE_STORAGE_PREFIX + project.meta.id);
+  const { t: storedT, pxPerBar, loop, selection } = read(PLACE_STORAGE_PREFIX + project.meta.id);
+  const t = isNumber(storedT) ? storedT : FIRST_OPENED_AT_S;
   return {
-    t: isNumber(t) ? t : FIRST_OPENED_AT_S,
+    t,
     view: {
       pxPerBar: isNumber(pxPerBar) ? pxPerBar : 0,
       loop: isStored(loop) && isNumber(loop.a) && isNumber(loop.b) ? { a: loop.a, b: loop.b } : null,
     },
-    selection: readSelection(selection, project),
+    selection: readSelection(selection, project, t),
   };
 }
 

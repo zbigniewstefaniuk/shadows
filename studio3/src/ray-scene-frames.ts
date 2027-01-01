@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { RAY_PREVIEW } from './constants.ts';
+import { RAY_PREVIEW, RAY_TRACER } from './constants.ts';
 import type { Compiled } from './model/derive.ts';
 import { DUR } from './model/song.ts';
 import type { MediaItem } from './model/types.ts';
@@ -54,14 +54,21 @@ interface Search {
   readonly media: readonly MediaItem[];
   readonly time: number;
   readonly skipped: ReadonlySet<string>;
+  readonly isReady: (film: Film) => boolean;
+}
+
+interface ReadyPart {
+  readonly from: number;
+  readonly to: number;
 }
 
 interface Readiness {
   readonly ready: number;
   readonly total: number;
+  readonly parts: readonly ReadyPart[];
 }
 
-export const usePreviewReadiness = create<Readiness>(() => ({ ready: 0, total: 0 }));
+export const usePreviewReadiness = create<Readiness>(() => ({ ready: 0, total: 0, parts: [] }));
 
 export const useScenePictures = create<Readonly<Record<string, string>>>(() => ({}));
 
@@ -93,6 +100,8 @@ function fingerprint(text: string): string {
   return `${(first >>> 0).toString(36)}${(second >>> 0).toString(36)}`;
 }
 
+const drawnWith = fingerprint(JSON.stringify([SCENE_CODE, RAY_TRACER, RAY_PREVIEW.storedSamples]));
+
 function previewSize({ w, h }: { readonly w: number; readonly h: number }): PreviewSize {
   const share = Math.min(1, RAY_PREVIEW.storedLongSide / Math.max(w, h));
   return { width: Math.round((w * share) / 2) * 2, height: Math.round((h * share) / 2) * 2 };
@@ -105,7 +114,7 @@ function makePlan(compiled: Compiled, media: readonly MediaItem[]): Plan {
   const frames = new Map<number, PlannedFrame | null>();
   const namedFilmAt = (time: number): NamedFilm | null => {
     const film = sceneFilmAt(compiled, media, time);
-    return film && { film, folder: fingerprint(JSON.stringify([film, size, import.meta.url])) };
+    return film && { film, folder: fingerprint(JSON.stringify([film, size, drawnWith])) };
   };
   const filmOf = (time: number): NamedFilm | null => {
     const { id } = compiled.clipAt(time);
@@ -166,13 +175,24 @@ export function planFilm(compiled: Compiled, media: readonly MediaItem[]): FilmP
   return filmPlan;
 }
 
+function readyParts({ frames }: FilmPlan, stored: ReadonlySet<string>): readonly ReadyPart[] {
+  const areReady = frames.map(frame => frame !== null && stored.has(frame.address));
+  const starts = areReady.flatMap((isReady, index) => (isReady && !areReady[index - 1] ? [index] : []));
+  return starts.map(start => {
+    const end = areReady.indexOf(false, start);
+    return { from: start / RAY_PREVIEW.frameRate, to: (end < 0 ? frames.length : end) / RAY_PREVIEW.frameRate };
+  });
+}
+
 function countReady() {
   if (!filmPlan || shelf?.project !== filmPlan.plan.project) return;
   const { stored } = shelf;
   const { wanted, middleFrames } = filmPlan;
   let ready = 0;
   for (const address of wanted) if (stored.has(address)) ready++;
-  usePreviewReadiness.setState({ ready, total: wanted.size });
+  const isFinished = ready === wanted.size;
+  const parts = isFinished ? [] : readyParts(filmPlan, stored);
+  usePreviewReadiness.setState({ ready, total: wanted.size, parts });
   for (const [clip, frame] of middleFrames) {
     const shown = shownPictures.get(clip);
     if (shown?.address === frame.address) continue;
@@ -259,20 +279,17 @@ export function storedPictureAt(compiled: Compiled, media: readonly MediaItem[],
   return (wanted && loaded.get(wanted.address)) ?? null;
 }
 
-export function nextFrameToStore({ compiled, media, time, skipped }: Search): PlannedFrame | null {
+export function nextFrameToStore({ compiled, media, time, skipped, isReady }: Search): PlannedFrame | null {
   const current = planFilm(compiled, media);
   const stored = shelfFor(current.plan.project)?.stored;
   if (!stored || current === finishedPlan) return null;
   const { frames, middleFrames } = current;
-  const isMissing = (frame: PlannedFrame | null) =>
-    frame !== null && !stored.has(frame.address) && !skipped.has(frame.clip);
   const from = frameIndexAt(time);
-  return (
-    [...middleFrames.values()].find(isMissing) ??
-    frames.slice(from).find(isMissing) ??
-    frames.slice(0, from).find(isMissing) ??
-    null
+  const inOrder = [...middleFrames.values(), ...frames.slice(from), ...frames.slice(0, from)];
+  const missing = inOrder.flatMap(frame =>
+    frame && !stored.has(frame.address) && !skipped.has(frame.clip) ? [frame] : [],
   );
+  return missing.find(frame => isReady(frame.film)) ?? missing.at(0) ?? null;
 }
 
 export async function storeFrame({ address }: PlannedFrame, picture: Promise<Blob>) {

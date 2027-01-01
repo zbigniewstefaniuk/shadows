@@ -1,3 +1,5 @@
+import { type LinkedProgram, linkWithTwin } from '../../shader-twin.ts';
+
 export type UniformValue = number | readonly number[];
 export type Uniforms = Readonly<Record<string, UniformValue>>;
 
@@ -23,8 +25,6 @@ export interface TextureUse {
   readonly texture: WebGLTexture;
   readonly kind: number;
 }
-
-const COMPILE_CHECK_MS = 20;
 
 export function openContext(canvas: HTMLCanvasElement): WebGL2RenderingContext {
   const gl = canvas.getContext('webgl2', {
@@ -58,14 +58,16 @@ function readSlots(gl: WebGL2RenderingContext, handle: WebGLProgram): ReadonlyMa
   return slots;
 }
 
-export async function buildProgram(gl: WebGL2RenderingContext, vertex: string, fragment: string): Promise<Program> {
-  const parallel = gl.getExtension('KHR_parallel_shader_compile');
+function linkProgram(gl: WebGL2RenderingContext, vertex: string, fragment: string): LinkedProgram {
   const handle = gl.createProgram();
   const shaders = [compileShader(gl, gl.VERTEX_SHADER, vertex), compileShader(gl, gl.FRAGMENT_SHADER, fragment)];
   for (const shader of shaders) gl.attachShader(handle, shader);
   gl.linkProgram(handle);
-  const isCompiled = () => !parallel || Boolean(gl.getProgramParameter(handle, parallel.COMPLETION_STATUS_KHR));
-  while (!isCompiled()) await new Promise(resolve => setTimeout(resolve, COMPILE_CHECK_MS));
+  return { handle, shaders };
+}
+
+export async function buildProgram(gl: WebGL2RenderingContext, vertex: string, fragment: string): Promise<Program> {
+  const { handle, shaders } = await linkWithTwin(gl, () => linkProgram(gl, vertex, fragment));
   if (!gl.getProgramParameter(handle, gl.LINK_STATUS)) {
     const reasons = shaders.map(shader => gl.getShaderInfoLog(shader) ?? '').join('\n');
     throw new Error(`A shader did not compile: ${reasons} ${gl.getProgramInfoLog(handle) ?? ''}`);

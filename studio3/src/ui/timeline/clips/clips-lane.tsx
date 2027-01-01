@@ -27,7 +27,7 @@ export function ClipsLane() {
         <MainClip key={clip.id} clip={clip} />
       ))}
       {clips.slice(1).map((clip, index) => (
-        <CutHandle key={clip.id} index={index + 1} clip={clip} />
+        <CutHandle key={clip.id} index={index + 1} before={clips[index]} clip={clip} />
       ))}
       <SoundStrips clips={clips} height={LANE_HEIGHT.clips} />
     </LaneShell>

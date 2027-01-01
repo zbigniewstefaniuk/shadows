@@ -1,3 +1,4 @@
+import { create } from 'zustand';
 import { reportProblem } from './app/notices.ts';
 import { RAY_PREVIEW, SCENE_PROBLEM, SIGNS_OF_WORK } from './constants.ts';
 import type { Compiled } from './model/derive.ts';
@@ -20,6 +21,7 @@ import {
   traceQuietly,
   traceRoughly,
 } from './ray-scene-tracer.ts';
+import type { Film } from './ray-tracer/film/types.ts';
 import { clearAhead, isBusyWith } from './trace-queue.ts';
 import { errMsg, even } from './util.ts';
 
@@ -41,6 +43,8 @@ interface BrokenClips {
   readonly compiled: Compiled | null;
   readonly ids: Set<string>;
 }
+
+export const usePreviewWait = create<{ readonly isWaiting: boolean }>(() => ({ isWaiting: true }));
 
 let workedAt = 0;
 let broken: BrokenClips = { compiled: null, ids: new Set() };
@@ -77,18 +81,25 @@ async function draw({ compiled, clip, tracing }: { compiled: Compiled; clip: str
   }
 }
 
+function noteWaiting(isWaiting: boolean) {
+  if (usePreviewWait.getState().isWaiting !== isWaiting) usePreviewWait.setState({ isWaiting });
+}
+
+const isFilmPrepared = ({ shot, melt }: Film): boolean =>
+  isPrepared(shot.world) && (!melt || isPrepared(melt.shot.world));
+
 const roughView = (view: SceneView): SceneView => {
   const scale = view.film.shot.world === 'clip' ? 1 : RAY_PREVIEW.playingScale;
   return { ...view, width: even(view.width * scale), height: even(view.height * scale) };
 };
 
 function drawAhead({ compiled, media, time }: Moment) {
-  const frame = nextFrameToStore({ compiled, media, time, skipped: brokenIn(compiled) });
+  const frame = nextFrameToStore({ compiled, media, time, skipped: brokenIn(compiled), isReady: isFilmPrepared });
   if (!frame) {
     void dropOldFrames();
     return;
   }
-  if (!isPrepared(frame.film.shot.world)) return;
+  if (!isFilmPrepared(frame.film)) return;
   const tracing = traceQuietly({
     view: frame,
     samples: RAY_PREVIEW.storedSamples,
@@ -102,18 +113,20 @@ export function previewScene(moment: Moment) {
   const { compiled, media, time, width, height, isPlaying, isBeingEdited, hasScene, show } = moment;
   const roughly = isPlaying || isBeingEdited;
   if (!isBeingEdited) planFilm(compiled, media);
-  const stored = roughly ? storedPictureAt(compiled, media, time) : null;
+  const { id: clip, rayScene } = compiled.clipAt(time);
+  const isBroken = brokenIn(compiled).has(clip);
+  const isWaiting = rayScene !== undefined && !isBroken && !(hasScene && isPrepared(rayScene.world));
+  const stored = roughly || isWaiting ? storedPictureAt(compiled, media, time) : null;
+  noteWaiting(isWaiting && !stored);
   if (stored) {
     forgetRefined();
     show(stored);
     return;
   }
-  const clip = compiled.clipAt(time).id;
-  const isBroken = brokenIn(compiled).has(clip);
   if (isBroken && hasScene) show(null);
   if (isBusyWith('shown')) return;
   const film = isBroken ? null : sceneFilmAt(compiled, media, time);
-  if (film && !isPrepared(film.shot.world)) return;
+  if (film && !isFilmPrepared(film)) return;
   const view = film && { film, time, width, height };
   const needsRefining = view && !(hasScene && isRefined(view));
   if (view && roughly) void draw({ compiled, clip, tracing: traceRoughly(roughView(view), show) });

@@ -1,6 +1,6 @@
 import { QueryObserver } from '@tanstack/react-query';
 import { create } from 'zustand';
-import { compile, type Compiled } from './model/derive.ts';
+import { compile, type Compiled, type CompiledClip } from './model/derive.ts';
 import { createEngine, type Engine } from './engine/engine.ts';
 import { drawFrame, finishFrame, type FrameOptions } from './engine/frame.ts';
 import {
@@ -27,8 +27,9 @@ import { request, send, withJson } from './server/request.ts';
 import { errMsg, even } from './util.ts';
 import { hearClip, hushClip } from './clip-sound.ts';
 import { sceneFilmAt } from './ray-scene-film.ts';
-import { isPrepared, prepareWorlds, traceFully } from './ray-scene-tracer.ts';
-import { followHands, noteWork, previewScene } from './scene-preview.ts';
+import type { WorldId } from './ray-tracer/film/worlds.ts';
+import { isPrepared, prepareWorld, traceFully } from './ray-scene-tracer.ts';
+import { followHands, noteWork, previewScene, usePreviewWait } from './scene-preview.ts';
 import { followDepthJobs } from './app/depth-jobs.ts';
 import { notices, reportProblem } from './app/notices.ts';
 import {
@@ -45,6 +46,7 @@ import {
   PRORES_BYTES_PER_PHONE_FRAME,
   REFINE_MS,
   SCENE_PROBLEM,
+  SHADER_CHECK_MS,
   SERVER,
   STILL_JPEG_QUALITY,
   VIDEO_SEEK_TIMEOUT_MS,
@@ -137,6 +139,7 @@ export const runtime: Runtime = {
     const half = halfSize(currentFormat());
     const giveBack = borrowEngine(engine, w ?? half[0], h ?? half[1]);
     try {
+      await linkUsedPrograms();
       await seekVideos(t);
       await traceSceneAt(t, RAY_SAMPLES.final);
       runtime.drawAt(t, opts);
@@ -177,8 +180,9 @@ function borrowEngine(engine: Engine, w: number, h: number): () => void {
   };
 }
 
-function startRuntime() {
-  const engine = createEngine(runtime.canvas);
+async function startRuntime() {
+  enterOpenProject();
+  const engine = await createEngine(runtime.canvas);
   sizePreview(engine, currentFormat());
   runtime.engine = engine;
   const { setStatus, setUnreadable } = useStudio.getState();
@@ -197,13 +201,14 @@ function startRuntime() {
   requestAnimationFrame(loop);
 }
 
+let starting: Promise<void> | null = null;
 export function showPreviewIn(place: HTMLElement) {
   place.append(runtime.canvas);
-  try {
-    if (!runtime.engine) startRuntime();
-  } catch (e) {
+  starting ??= startRuntime().catch((e: unknown) => {
+    starting = null;
+    usePreviewWait.setState({ isWaiting: false });
     useStudio.getState().setError(`The preview cannot start: ${errMsg(e)}`);
-  }
+  });
   runtime.needDraw = true;
   return () => runtime.canvas.remove();
 }
@@ -260,7 +265,7 @@ function recompileOnEdits() {
 function syncProject(force = false) {
   const p = useStudio.getState().project;
   const targets = runtime.targets;
-  if (!p || !targets || (!force && p === runtime.lastProject)) return;
+  if (!p || (!force && p === runtime.lastProject)) return;
   setMedia(mediaNow());
   setTargetAccent(p.meta.accent.rgb);
   setTargetFormat(p.format);
@@ -270,8 +275,10 @@ function syncProject(force = false) {
   if (runtime.engine && !runtime.rendering) sizePreview(runtime.engine, p.format);
   const compiled = compile(p, force ? null : runtime.compiled);
   useCompiled.setState({ latest: compiled });
-  void prepareScenes(compiled);
+  void prepareScenes();
+  void linkPrograms();
   runtime.needDraw = true;
+  if (!targets) return;
   const ids = subjectsOf(p);
   targets.drop(
     Object.keys(targets.gpuTargets).filter(id => isElementSubject(id) && (recoloured || reshaped || !ids.has(id))),
@@ -374,18 +381,47 @@ function drawPreview(interacting: boolean) {
   countPreviewFrame();
 }
 
-async function prepareScenes(compiled: Compiled) {
-  const used = compiled.clips.flatMap(({ rayScene }) => (rayScene ? [rayScene.world] : []));
-  const worlds = [...new Set(used)].filter(world => !isPrepared(world));
-  if (!worlds.length) return;
-  const { setStatus } = useStudio.getState();
-  setStatus('Preparing the 3D scene…');
-  try {
-    await prepareWorlds(worlds);
-  } catch (e) {
-    reportProblem(SCENE_PROBLEM, errMsg(e));
+const begunWorlds = new Set<WorldId>();
+let isPreparing = false;
+function nextWorld(): WorldId | undefined {
+  const { t } = usePlay.getState();
+  const secondsAway = ({ t0, t1 }: CompiledClip) => Math.max(t0 - t, t - t1, 0);
+  const waiting = (runtime.compiled?.clips ?? []).filter(
+    ({ rayScene }) => rayScene && !begunWorlds.has(rayScene.world),
+  );
+  return waiting.toSorted((a, b) => secondsAway(a) - secondsAway(b)).at(0)?.rayScene?.world;
+}
+function isWaitingFor(isReady: (world: WorldId) => boolean): boolean {
+  const world = runtime.compiled?.clipAt(usePlay.getState().t).rayScene?.world;
+  return world !== undefined && usePreviewWait.getState().isWaiting && isReady(world);
+}
+async function pictureShown(isReady: (world: WorldId) => boolean = () => true) {
+  while (isWaitingFor(isReady)) await new Promise(resolve => setTimeout(resolve, SHADER_CHECK_MS));
+}
+async function prepareScenes() {
+  if (isPreparing) return;
+  isPreparing = true;
+  for (let world = nextWorld(); world; world = nextWorld()) {
+    begunWorlds.add(world);
+    await prepareWorld(world).catch((e: unknown) => reportProblem(SCENE_PROBLEM, errMsg(e)));
+    await pictureShown(isPrepared);
   }
-  setStatus('');
+  isPreparing = false;
+}
+async function linkUsedPrograms() {
+  const { engine, compiled } = runtime;
+  if (!engine || !compiled) return;
+  await engine.linkUsed(compiled);
+  runtime.needDraw = true;
+}
+async function linkPrograms() {
+  try {
+    await pictureShown();
+    await linkUsedPrograms();
+    await runtime.engine?.emitters.link();
+  } catch (e) {
+    useStudio.getState().setError(`The particles cannot be drawn: ${errMsg(e)}`);
+  }
 }
 async function traceSceneAt(t: number, samples: number) {
   const { engine, compiled } = runtime;
@@ -531,6 +567,7 @@ const missingSubjects = (t: number): string[] => {
   return targets && compiled ? [...shownSubjects(compiled, t)].filter(id => !targets.gpuTargets[id]) : [];
 };
 async function prepareFrame(t: number, sceneSamples: number) {
+  await linkUsedPrograms();
   const missing = missingSubjects(t);
   if (missing.length) await runtime.targets?.ensureAll(missing);
   await seekVideos(t);
@@ -603,6 +640,7 @@ export async function measureRender(opts: RenderOptions, t: number): Promise<num
   setPlaying(false);
   const giveBack = borrowEngine(engine, opts.w, opts.h);
   try {
+    await linkUsedPrograms();
     await seekVideos(t);
     const frame = async () => {
       await traceSceneAt(t, opts.sceneSamples);

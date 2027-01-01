@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { Dialog } from '@base-ui/react/dialog';
 import { useStudio } from '../store.ts';
 
@@ -80,6 +81,7 @@ const GROUPS: ShortcutGroup[] = [
 ];
 
 export function ShortcutSheet() {
+  const sheetRef = useRef<HTMLDivElement>(null);
   const open = useStudio(s => !!s.view.help);
   const setView = useStudio(s => s.setView);
   if (!open) return null;
@@ -92,7 +94,7 @@ export function ShortcutSheet() {
     >
       <Dialog.Portal>
         <Dialog.Backdrop className="scrim" />
-        <Dialog.Popup className="sheet keys-sheet">
+        <Dialog.Popup ref={sheetRef} className="sheet keys-sheet" initialFocus={sheetRef}>
           <Dialog.Title className="sheet-title">Keyboard shortcuts</Dialog.Title>
           <div className="keys-grid">
             {GROUPS.map(({ title, shortcuts }) => (

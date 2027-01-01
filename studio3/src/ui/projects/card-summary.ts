@@ -3,13 +3,15 @@ import { PROJECT_CARD_THUMBS } from '../../constants.ts';
 import { elementOf } from '../../model/elements.ts';
 import { allClips } from '../../model/layers.ts';
 import { ratioLabel, sanitize } from '../../model/project.ts';
-import type { MediaItem } from '../../model/types.ts';
-import { useMedia } from '../../server/media.ts';
+import { shownMediaOf } from '../../model/ray-scene.ts';
+import type { Clip, MediaItem } from '../../model/types.ts';
+import { stillOf, useMedia } from '../../server/media.ts';
 import { fetchProject, type ProjectEntry } from '../../server/projects.ts';
+import { scenePictureOf } from '../inspector/scene-pictures.ts';
 
 interface CardSummary {
   facts: string[];
-  thumbs: MediaItem[];
+  thumbs: string[];
 }
 
 const NOTHING_YET: CardSummary = { facts: [], thumbs: [] };
@@ -28,14 +30,20 @@ function mediaIdOf(subject: string): string {
   return element.kind === 'logo' ? element.logo : '';
 }
 
+function pictureOf({ subject, rayScene }: Clip, media: MediaItem[]): string | undefined {
+  const ids = [mediaIdOf(subject), rayScene && shownMediaOf(rayScene)];
+  const item = media.find(({ id }) => ids.includes(id));
+  return item ? stillOf(item) : rayScene && scenePictureOf(rayScene.world);
+}
+
 function summarize(stored: unknown, media: MediaItem[]): CardSummary {
   const project = sanitize(stored, media);
   if (!project) return { facts: ['cannot be read'], thumbs: [] };
-  const subjects = [...new Set(allClips(project).map(clip => mediaIdOf(clip.subject)))];
-  const thumbs = subjects.flatMap(subject => media.find(item => item.id === subject) ?? []);
+  const clips = allClips(project);
+  const pictures = new Set(clips.flatMap(clip => pictureOf(clip, media) ?? []));
   return {
-    facts: [`${allClips(project).length} clips`, ratioLabel(project.format)],
-    thumbs: thumbs.slice(0, PROJECT_CARD_THUMBS),
+    facts: [`${clips.length} clips`, ratioLabel(project.format)],
+    thumbs: [...pictures].slice(0, PROJECT_CARD_THUMBS),
   };
 }
 
